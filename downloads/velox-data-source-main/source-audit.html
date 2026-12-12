@@ -6,15 +6,15 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="HandheldFriendly" content="True">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="Velox DataSource 源码核对清单基线：origin&#x2F;main c52ff97b4b5b0f2d0f931f989e5f9c98020927ba，2026-10-21。 本文按真实 TableScan 调用者核对 Hive &#x2F; Iceberg 的 CPU 文件扫描。没有改动 Velox，也未运行完整引擎测试。13 个场景为源码推演；小型数据选择与桶号算例单独校验。">
+    <meta name="description" content="Velox DataSource 源码核对清单与边界矩阵基线：Velox origin&#x2F;main commit 05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae（2026-12-10）。 本清单配合主文 Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描 使用，集中归档 velox&#x2F;connectors&#x2F;common">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Macduan Notes">
 <meta property="og:url" content="https://duanmeng.github.io/downloads/velox-data-source-main/source-audit.html">
 <meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="Velox DataSource 源码核对清单基线：origin&#x2F;main c52ff97b4b5b0f2d0f931f989e5f9c98020927ba，2026-10-21。 本文按真实 TableScan 调用者核对 Hive &#x2F; Iceberg 的 CPU 文件扫描。没有改动 Velox，也未运行完整引擎测试。13 个场景为源码推演；小型数据选择与桶号算例单独校验。">
+<meta property="og:description" content="Velox DataSource 源码核对清单与边界矩阵基线：Velox origin&#x2F;main commit 05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae（2026-12-10）。 本清单配合主文 Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描 使用，集中归档 velox&#x2F;connectors&#x2F;common">
 <meta property="og:locale" content="en_US">
-<meta property="article:published_time" content="2026-10-24T06:28:30.357Z">
-<meta property="article:modified_time" content="2026-10-24T06:28:30.357Z">
+<meta property="article:published_time" content="2026-12-12T10:44:17.321Z">
+<meta property="article:modified_time" content="2026-12-12T10:44:17.321Z">
 <meta property="article:author" content="duanmeng">
 <meta name="twitter:card" content="summary">
     
@@ -93,128 +93,229 @@
 
   <div class="content" itemprop="articleBody">
       
-          <h1 id="Velox-DataSource-源码核对清单"><a href="#Velox-DataSource-源码核对清单" class="headerlink" title="Velox DataSource 源码核对清单"></a>Velox DataSource 源码核对清单</h1><p>基线：origin&#x2F;main c52ff97b4b5b0f2d0f931f989e5f9c98020927ba，2026-10-21。</p>
-<p>本文按真实 TableScan 调用者核对 Hive &#x2F; Iceberg 的 CPU 文件扫描。没有改动 Velox，也未运行完整引擎测试。13 个场景为源码推演；小型数据选择与桶号算例单独校验。</p>
-<h2 id="主调用链"><a href="#主调用链" class="headerlink" title="主调用链"></a>主调用链</h2><p>TableScanNode → TableScan::getSplit &#x2F; getOutput → registry-selected Connector → FileDataSource constructor → subclass createSplitReader → FileSplitReader&#x2F;override prepareSplit → DWIO Reader &#x2F; RowReader → subclass next → residual ExprSet → output projection → splitFinished &#x2F; next split &#x2F; takeover。</p>
-<h2 id="重点行为边界"><a href="#重点行为边界" class="headerlink" title="重点行为边界"></a>重点行为边界</h2><ul>
-<li>普通 split 复用 ScanSpec；extraction&#x2F;bucket&#x2F;preload 是不同创建或替换路径。</li>
-<li>moveAdaptationFrom 只处理直接 child，跳 constant，不递归、不清缓存、不复制 metadata&#x2F;extraction。</li>
-<li>MetadataFilter leaf 与创建时 ScanSpec 绑定；重建不自动重绑。</li>
-<li>DataSource 的 R、G、P 类型与实际 RowVector&#x2F;child.type 分开检查，前 N 列保持投影契约。</li>
-<li>zero-projection 带辅助列的非零行路径返回内部 RowVector；空 batch 使用计划类型。</li>
-<li>动态 Filter 在 Driver 合并，在 ScanSpec 替换；常量与 takeover 时序有独立边界。</li>
-<li>donor context、ExprSet listener 析构与 borrowed reader 状态应分别做寿命审计。</li>
-<li>Iceberg position&#x2F;DV 在 DWIO Mutation 阶段，equality delete 在读 key 后；changelog 分路。</li>
+          <h1 id="Velox-DataSource-源码核对清单与边界矩阵"><a href="#Velox-DataSource-源码核对清单与边界矩阵" class="headerlink" title="Velox DataSource 源码核对清单与边界矩阵"></a>Velox DataSource 源码核对清单与边界矩阵</h1><p>基线：Velox <code>origin/main</code> commit <code>05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae</code>（2026-12-10）。</p>
+<p>本清单配合主文 <a href="/2026/10/21/velox-data-source-main/">Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</a> 使用，集中归档 <code>velox/connectors/common/</code> 公共文件扫描层及 Hive &#x2F; Iceberg &#x2F; Paimon 路径上的行为边界矩阵、<code>FileScanState</code> 不变量核对项、固定版本源码入口与测试锚点。</p>
+<h2 id="主调用链"><a href="#主调用链" class="headerlink" title="主调用链"></a>主调用链</h2><p><code>TableScanNode</code> → <code>TableScan::getSplit</code> &#x2F; <code>getOutput</code> → registry 选定的 <code>Connector::createDataSource</code> → <code>FileDataSource</code> 构造函数（初始化 <code>FileScanState</code>）→ <code>addSplit</code>（<code>skipSplit</code> 分桶剪枝 → 子类 <code>createSplitReader</code> → <code>FileSplitReader::initialize</code> &#x2F; <code>prepareSplit</code>）→ DWIO <code>Reader</code> &#x2F; <code>RowReader</code> → 子类 <code>next</code> → 残余 <code>ExprSet</code> → 输出投影与后处理 → <code>resetSplit</code> &#x2F; 下一 split 或 preload takeover。</p>
+<h2 id="行为边界与组合核对矩阵（05d349e1e）"><a href="#行为边界与组合核对矩阵（05d349e1e）" class="headerlink" title="行为边界与组合核对矩阵（05d349e1e）"></a>行为边界与组合核对矩阵（<code>05d349e1e</code>）</h2><table>
+<thead>
+<tr>
+<th>源码可直接定位的事实</th>
+<th>影响范围与需要专项检验的组合</th>
+<th>源码依据（<code>05d349e1e</code>）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>extraction &#x2F; bucket 重建 <code>ScanSpec</code> 时未重新登记 <code>MetadataFilter</code> leaf</td>
+<td>新树缺少对应 metadata leaf 绑定，可能损失 residual 统计剪枝（结果正确性仍由 <code>ExprSet</code> 保证）</td>
+<td><code>FileDataSource.cpp:266</code>、<code>HiveDataSource.cpp:132</code>、<code>MetadataFilter.cpp:223</code></td>
+</tr>
+<tr>
+<td><code>setupBucketConversion</code> 重建只调用 <code>makeScanSpec</code> 与 <code>moveAdaptationFrom</code>，未重新执行 <code>configureExtractionColumns</code></td>
+<td>extraction 与 bucket 需求变更叠加时，需专项检查 <code>transform</code> 与产出类型一致性</td>
+<td><code>HiveDataSource.cpp:132</code>、<code>FileDataSource.cpp:293</code></td>
+</tr>
+<tr>
+<td><code>ScanSpec::moveAdaptationFrom</code> 非递归、跳过 constant、不自动清 reader 缓存</td>
+<td>takeover 与重建树时，嵌套反馈及作用于常量的晚到动态过滤不会完整迁移</td>
+<td><code>ScanSpec.cpp:209</code>、<code>FileDataSource.cpp:640</code></td>
+</tr>
+<tr>
+<td>非 null 常量在 selective reader 中直接通过常量过滤快路</td>
+<td><code>prepareSplit</code> 之后到达的动态过滤不重跑常量检查，当前 split 可能错过剪枝（下游算子仍校验精确语义）</td>
+<td><code>SelectiveStructColumnReader.cpp:826</code>、<code>ScanSpec.cpp:453</code></td>
+</tr>
+<tr>
+<td><code>FileDataSource::next</code> 对 <code>output_</code> 仅按“children 数量不足”重新分配</td>
+<td>takeover 后若 donor 与 receiver 同宽异名或异型，需分别核对外层 <code>RowVector.type</code> 与子列类型</td>
+<td><code>FileDataSource.cpp:481</code>、<code>SelectiveStructColumnReader.cpp:74</code></td>
+</tr>
+<tr>
+<td>Iceberg projected regular 列重现时清常量，但 filter-only 列“文件存在且未投影”未走同一分支</td>
+<td>前文件缺失&#x2F;取默认值、后文件存在且该列仅用于下推过滤的组合，需关注旧常量残留</td>
+<td><code>IcebergSplitReader::adaptColumns</code></td>
+</tr>
+<tr>
+<td>equality-augmented identity 常量跨 split 清理依赖 <code>ScanSpecState</code> 与句柄覆盖</td>
+<td>隐藏 equality key 无句柄、分区值&#x2F;identity 状态切换时，需核对旧常量清理与重装</td>
+<td><code>IcebergSplitReader.cpp:873</code>、<code>clearSplitConstants</code>、<code>configureIdentityPartitionColumns</code></td>
+</tr>
+<tr>
+<td><code>IcebergSplitReader::checkEqualityDeleteColumnsAreReadable</code> 允许 <code>constant</code> 或 <code>subscript &gt;= 0</code></td>
+<td>源码注明旧 split 残留的正 <code>subscript</code> 可能漏检，不能仅凭该断言替代 reader 树完整性检查</td>
+<td><code>IcebergSplitReader.cpp:1019</code></td>
+</tr>
+<tr>
+<td>donor 上下文由 preload maker 捕获，<code>ExprSet::~ExprSet</code> 在 listener 启用时读取 <code>ExecCtx</code></td>
+<td>maker 释放后再析构 donor 的寿命需在开启 <code>ExprSet</code> listener 时专项验证；<code>setConnectorQueryCtx</code> 不重绑表达式上下文</td>
+<td><code>AsyncSource.h:72</code>、<code>Expr.cpp:2261</code></td>
+</tr>
+<tr>
+<td>Iceberg changelog 内外 <code>ScanSpec</code> 分离，<code>MetadataFilter</code> 建在外层；动态常量仅在 <code>prepare</code> 测试</td>
+<td>外层 residual 统计剪枝不下推内层基础 reader；晚到动态过滤与 takeover 需独立时序验证</td>
+<td><code>IcebergChangelogSplitReader.cpp:97</code>、<code>IcebergDataSource::setFromDataSource</code></td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>注：早期快照（如 <code>c52ff97b4b</code>）中“零输出列早退调用 <code>exec::wrap</code> 泄露内部辅助列”的问题已在 commit <code>b3833a48d</code>（#19252）移除早退分支并统一走 <code>outputType_</code> 投影构造修复，对应回归测试见 <code>TableScanTest.remainingFilterWithNoProjectedColumns</code>。</p>
+</blockquote>
+<h2 id="connectors-common-与-FileScanState-六条核心不变量"><a href="#connectors-common-与-FileScanState-六条核心不变量" class="headerlink" title="connectors/common 与 FileScanState 六条核心不变量"></a><code>connectors/common</code> 与 <code>FileScanState</code> 六条核心不变量</h2><p>扩展新文件格式或新 Connector（如 Hive、Iceberg、Paimon）时，需同时维持以下六条不变量：</p>
+<ol>
+<li><strong>名称空间与 channel 前缀契约</strong>：计划名、表名、文件物理列&#x2F;field ID 各自独立；<code>readerOutputType_</code> 前 N 列严格对齐 <code>outputType_</code>，辅助列仅尾部追加，零列扫描稳定返回 <code>ROW&lt;&gt;</code>。</li>
+<li><strong>类型与执行表示一致</strong>：<code>schemaType</code>、<code>dataType</code>、<code>readerOutputType_</code>、<code>fileScanState_-&gt;readerProducedType</code> 与实际 <code>output_</code> child 类型全链路对齐，单链原生 extraction、多链 transform 与 Iceberg 尾列同步分别核对。</li>
+<li><strong>过滤语义与绑定同步</strong>：静态&#x2F;提取 <code>fileScanState_-&gt;filters</code> 与运行期动态过滤（存于 <code>ScanSpec</code> 节点）归属清晰；重建 <code>ScanSpec</code> 时关注 <code>metadataFilter</code> leaf 绑定及 Hive <code>allowedBuckets_</code> 位图刷新。</li>
+<li><strong>跨 split 状态切换完整</strong>：缺失列→重新出现、分区常量 A→B、相同&#x2F;不同桶列、identity→非 identity、equality delete key 集合变更、lineage 有&#x2F;无继承值均不泄漏上一文件状态。</li>
+<li><strong>Takeover 关联对象整块迁移</strong>：<code>FileDataSource::setFromDataSource</code> 先 <code>splitReader_.reset()</code> 再整体移动 <code>fileScanState_</code>，随后重绑 <code>ConnectorQueryCtx</code> 并采用 donor 的 I&#x2F;O 统计对象，避免旧 reader 悬空借用或后台 I&#x2F;O 记账丢失。</li>
+<li><strong>延迟加载与统计口径不变</strong>：<code>LazyVector</code> 受限于当前 reader read generation；共享 buffer 遵循引用计数与可写性规则；<code>rowsScanned</code>（游标推进量）与最终输出行数、DWIO 统计与 <code>ReadFile</code> 实际存储字节分层记录。</li>
+</ol>
+<h2 id="四组跨特性验证维度索引（对应正文-§15）"><a href="#四组跨特性验证维度索引（对应正文-§15）" class="headerlink" title="四组跨特性验证维度索引（对应正文 §15）"></a>四组跨特性验证维度索引（对应正文 §15）</h2><ul>
+<li><strong>组 1（别名、隐藏列、子字段裁剪与 Extraction）</strong>：输出别名还原、remaining filter 隐藏列、<code>projectOut=false</code> filter-only 节点、ROW&#x2F;ARRAY&#x2F;MAP 子字段裁剪、MAP→ARRAY <code>extraction</code> 及 <code>R</code>&#x2F;<code>G</code>&#x2F;<code>P</code> 三型同步。</li>
+<li><strong>组 2（虚拟列、缺失列恢复与 Hive 分桶&#x2F;RowID 跨 split）</strong>：纯分区&#x2F;<code>kRowIndex</code>&#x2F;<code>kRowId</code> 的 no-child 路径、文件缺列后重新出现、隐藏复合桶列连续 split 复用嵌套过滤反馈、<code>rowId</code> 常量在连续 split 与 preload takeover 中的切换。</li>
+<li><strong>组 3（Iceberg 删除、行溯源与 Changelog 分路）</strong>：equality delete 未投影 key 升级投影、position delete&#x2F;DV 与 V3 lineage <code>_row_id</code> 临时行号列及 post-read Filter、changelog 双 schema &#x2F; 双 <code>ScanSpec</code> 分路。</li>
+<li><strong>组 4（动态过滤时序、零输出列与空 split 协议）</strong>：动态过滤面对真实列&#x2F;缺失列&#x2F;非空常量与 preload takeover 时间窗、零输出列 <code>ROW&lt;&gt;</code> 契约、空 batch 与 split EOF 终止协议。</li>
 </ul>
-<h2 id="13-个场景"><a href="#13-个场景" class="headerlink" title="13 个场景"></a>13 个场景</h2><ul>
-<li>15.1 输出名称与表&#x2F;文件列名不同</li>
-<li>15.2 输出 c0，remaining filter 用未投影 c1</li>
-<li>15.3 某列仅做 reader 下推过滤</li>
-<li>15.4 ROW &#x2F; ARRAY &#x2F; MAP 子字段裁剪</li>
-<li>15.5 extraction 把 MAP 变成 ARRAY</li>
-<li>15.6 只输出分区列、row index 或 Hive row ID</li>
-<li>15.7 文件缺列后又重新出现</li>
-<li>15.8 相同隐藏桶列的连续 split，同时有嵌套 Filter</li>
-<li>15.9 Hive row ID 常量在连续 split 与 takeover 后变化</li>
-<li>15.10 Equality delete 需要未投影 key</li>
-<li>15.11 Position delete、lineage 与 changelog</li>
-<li>15.12 动态过滤遇到真实列、缺失列、常量与 preload</li>
-<li>15.13 零输出列、零 batch、空 split</li>
+<h2 id="固定版本源码入口（05d349e1e）"><a href="#固定版本源码入口（05d349e1e）" class="headerlink" title="固定版本源码入口（05d349e1e）"></a>固定版本源码入口（<code>05d349e1e</code>）</h2><ul>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/PlanNode.h#L1072">TableScanNode</a> — <code>velox/core/PlanNode.h:1072</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L91">TableScan 构造函数</a> — <code>velox/exec/TableScan.cpp:91</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L148">TableScan::getOutput</a> — <code>velox/exec/TableScan.cpp:148</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L322">TableScan::getSplit</a> — <code>velox/exec/TableScan.cpp:322</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L457">TableScan::preload</a> — <code>velox/exec/TableScan.cpp:457</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L528">TableScan::addDynamicFilterLocked</a> — <code>velox/exec/TableScan.cpp:528</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L539">TableScan::calculateBatchSize</a> — <code>velox/exec/TableScan.cpp:539</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/Connector.h#L356">DataSource 接口</a> — <code>velox/connectors/Connector.h:356</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/Connector.h#L134">ColumnHandle</a> — <code>velox/connectors/Connector.h:134</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/Connector.h#L178">ConnectorTableHandle</a> — <code>velox/connectors/Connector.h:178</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileConnector.h#L26">FileConnector</a> — <code>velox/connectors/common/FileConnector.h:26</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileScanState.h#L29">FileScanState</a> — <code>velox/connectors/common/FileScanState.h:29</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileTableHandle.h#L29">FileTableHandle</a> — <code>velox/connectors/common/FileTableHandle.h:29</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileColumnHandle.h#L179">FileColumnHandle</a> — <code>velox/connectors/common/FileColumnHandle.h:179</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileColumnHandle.cpp#L459">FileColumnHandle::checkConsistentWith</a> — <code>velox/connectors/common/FileColumnHandle.cpp:459</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileConnectorSplit.h#L31">FileConnectorSplit</a> — <code>velox/connectors/common/FileConnectorSplit.h:31</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L87">FileDataSource 构造函数</a> — <code>velox/connectors/common/FileDataSource.cpp:87</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L173">FileDataSource residual compile</a> — <code>velox/connectors/common/FileDataSource.cpp:173</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L293">FileDataSource::configureExtractionColumns</a> — <code>velox/connectors/common/FileDataSource.cpp:293</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L417">FileDataSource::addSplit</a> — <code>velox/connectors/common/FileDataSource.cpp:417</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L462">FileDataSource::next</a> — <code>velox/connectors/common/FileDataSource.cpp:462</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L533">FileDataSource::next 投影构造</a> — <code>velox/connectors/common/FileDataSource.cpp:533</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L552">FileDataSource::addDynamicFilter</a> — <code>velox/connectors/common/FileDataSource.cpp:552</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L627">FileDataSource::setFromDataSource</a> — <code>velox/connectors/common/FileDataSource.cpp:627</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L765">addSubfields</a> — <code>velox/connectors/common/FileDataSource.cpp:765</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L946">FileDataSource::makeScanSpec</a> — <code>velox/connectors/common/FileDataSource.cpp:946</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileSplitReader.cpp#L138">FileSplitReader::prepareSplit</a> — <code>velox/connectors/common/FileSplitReader.cpp:138</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileSplitReader.cpp#L651">FileSplitReader::configureReaderOptions</a> — <code>velox/connectors/common/FileSplitReader.cpp:651</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileSplitReader.cpp#L755">FileSplitReader::configureRowReaderOptions</a> — <code>velox/connectors/common/FileSplitReader.cpp:755</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/BufferedInputBuilder.cpp#L50">BufferedInputBuilder::createDefault</a> — <code>velox/connectors/common/BufferedInputBuilder.cpp:50</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveConnector.cpp#L48">HiveConnector::createDataSource</a> — <code>velox/connectors/hive/HiveConnector.cpp:48</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/TableHandle.h#L103">HiveTableHandle</a> — <code>velox/connectors/hive/TableHandle.h:103</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/TableHandle.cpp#L21">HiveColumnHandle 构造校验</a> — <code>velox/connectors/hive/TableHandle.cpp:21</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveConnectorSplit.h#L43">HiveConnectorSplit</a> — <code>velox/connectors/hive/HiveConnectorSplit.h:43</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveBucketPruning.h#L83">HiveBucketPruning::allowedBuckets</a> — <code>velox/connectors/hive/HiveBucketPruning.h:83</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L65">HiveDataSource::addDynamicFilter</a> — <code>velox/connectors/hive/HiveDataSource.cpp:65</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L84">HiveDataSource::skipSplit</a> — <code>velox/connectors/hive/HiveDataSource.cpp:84</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L97">HiveDataSource::setupBucketConversion</a> — <code>velox/connectors/hive/HiveDataSource.cpp:97</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L150">HiveDataSource::setupRowIdColumn</a> — <code>velox/connectors/hive/HiveDataSource.cpp:150</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HivePartitionFunction.cpp#L55">HivePartitionFunction</a> — <code>velox/connectors/hive/HivePartitionFunction.cpp:55</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveSplitReader.cpp#L78">HiveSplitReader::validateSynthesizedColumnFilters</a> — <code>velox/connectors/hive/HiveSplitReader.cpp:78</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergConnector.cpp#L123">IcebergConnector::createDataSource</a> — <code>velox/connectors/hive/iceberg/IcebergConnector.cpp:123</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergTableHandle.h#L33">IcebergTableHandle</a> — <code>velox/connectors/hive/iceberg/IcebergTableHandle.h:33</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergColumnHandle.h#L31">IcebergColumnHandle</a> — <code>velox/connectors/hive/iceberg/IcebergColumnHandle.h:31</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergSplit.h#L32">HiveIcebergSplit</a> — <code>velox/connectors/hive/iceberg/IcebergSplit.h:32</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L257">IcebergSplitReader::buildFieldIds</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:257</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L713">IcebergSplitReader::appendProjectedColumns</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:713</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L873">IcebergSplitReader::configureEqualityDeleteColumns</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:873</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L1019">IcebergSplitReader::checkEqualityDeleteColumnsAreReadable</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:1019</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L1095">IcebergSplitReader::next</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:1095</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/EqualityDeleteFileReader.cpp#L139">EqualityDeleteFileReader</a> — <code>velox/connectors/hive/iceberg/EqualityDeleteFileReader.cpp:139</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/IcebergChangelogSplitReader.cpp#L97">IcebergChangelogSplitReader::prepareSplit</a> — <code>velox/connectors/hive/iceberg/IcebergChangelogSplitReader.cpp:97</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/paimon/PaimonDataSource.h#L29">PaimonDataSource</a> — <code>velox/connectors/paimon/PaimonDataSource.h:29</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L297">Filter::merge</a> — <code>velox/type/Filter.h:297</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/ExprToSubfieldFilter.cpp#L490">ExprToSubfieldFilterParser::extractFilters</a> — <code>velox/expression/ExprToSubfieldFilter.cpp:490</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/ExprToSubfieldFilter.cpp#L468">ExprToSubfieldFilterParser::toSubfield</a> — <code>velox/expression/ExprToSubfieldFilter.cpp:468</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/Expr.cpp#L163">Expr::fieldsReadForAllPassingRows</a> — <code>velox/expression/Expr.cpp:163</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/Expr.cpp#L849">Expr::eval</a> — <code>velox/expression/Expr.cpp:849</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/Expr.cpp#L2261">ExprSet::~ExprSet</a> — <code>velox/expression/Expr.cpp:2261</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/Expr.cpp#L2482">SimpleExpressionEvaluator</a> — <code>velox/expression/Expr.cpp:2482</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/EvalCtx.cpp#L368">EvalCtx::ensureFieldLoaded</a> — <code>velox/expression/EvalCtx.cpp:368</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Operator.cpp#L75">OperatorCtx::createConnectorQueryCtx</a> — <code>velox/exec/Operator.cpp:75</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OperatorUtils.cpp#L406">OperatorUtils exec::wrap</a> — <code>velox/exec/OperatorUtils.cpp:406</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Driver.cpp#L1210">Driver::pushdownFilters</a> — <code>velox/exec/Driver.cpp:1210</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/AsyncSource.h#L72">AsyncSource::prepare</a> — <code>velox/common/base/AsyncSource.h:72</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ScanSpec.cpp#L68">ScanSpec::compareTimeToDropValue</a> — <code>velox/dwio/common/ScanSpec.cpp:68</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ScanSpec.cpp#L105">ScanSpec::newRead</a> — <code>velox/dwio/common/ScanSpec.cpp:105</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ScanSpec.cpp#L146">ScanSpec::stableChildren</a> — <code>velox/dwio/common/ScanSpec.cpp:146</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ScanSpec.cpp#L209">ScanSpec::moveAdaptationFrom</a> — <code>velox/dwio/common/ScanSpec.cpp:209</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ScanSpec.cpp#L453">testFilters</a> — <code>velox/dwio/common/ScanSpec.cpp:453</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/MetadataFilter.cpp#L223">MetadataFilter 构造</a> — <code>velox/dwio/common/MetadataFilter.cpp:223</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveRepeatedColumnReader.cpp#L373">SelectiveRepeatedColumnReader</a> — <code>velox/dwio/common/SelectiveRepeatedColumnReader.cpp:373</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ColumnLoader.cpp#L130">TransformColumnLoader</a> — <code>velox/dwio/common/ColumnLoader.cpp:130</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveStructColumnReader.cpp#L74">SelectiveStructColumnReader::prepareResult</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:74</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveStructColumnReader.cpp#L113">SelectiveStructColumnReader::setRowNumberField</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:113</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveStructColumnReader.cpp#L495">SelectiveStructColumnReaderBase::read</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:495</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveStructColumnReader.cpp#L670">SelectiveStructColumnReaderBase::getValues</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:670</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveStructColumnReader.cpp#L826">SelectiveStructColumnReaderBase::testFilterOnConstant</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:826</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L836">SelectiveNimbleRowReader::computeLazyIoColumns</a> — <code>velox/dwio/nimble/selective/SelectiveNimbleReader.cpp:836</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/nimble/selective/ReaderBase.cpp#L271">LazyInput::load</a> — <code>velox/dwio/nimble/selective/ReaderBase.cpp:271</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/dwrf/reader/StripeReaderBase.cpp#L29">StripeReaderBase::fetchStripe</a> — <code>velox/dwio/dwrf/reader/StripeReaderBase.cpp:29</code></li>
+<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/parquet/reader/ParquetReader.cpp#L1578">Parquet ReaderBase::scheduleRowGroups</a> — <code>velox/dwio/parquet/reader/ParquetReader.cpp:1578</code></li>
 </ul>
-<h2 id="固定版本源码入口"><a href="#固定版本源码入口" class="headerlink" title="固定版本源码入口"></a>固定版本源码入口</h2><ul>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/core/PlanNode.h#L1040">TableScanNode</a> — <code>velox/core/PlanNode.h:1040</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/TableScan.cpp#L90">TableScan 构造函数</a> — <code>velox/exec/TableScan.cpp:90</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/TableScan.cpp#L367">getSplit</a> — <code>velox/exec/TableScan.cpp:367</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveConnector.cpp#L64">HiveConnector::createDataSource</a> — <code>velox/connectors/hive/HiveConnector.cpp:64</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergConnector.cpp#L123">IcebergConnector::createDataSource</a> — <code>velox/connectors/hive/iceberg/IcebergConnector.cpp:123</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileDataSource.cpp#L449">FileDataSource::next</a> — <code>velox/connectors/hive/FileDataSource.cpp:449</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/TableScan.cpp#L147">TableScan::getOutput</a> — <code>velox/exec/TableScan.cpp:147</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/Connector.h#L178">ConnectorTableHandle</a> — <code>velox/connectors/Connector.h:178</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergTableHandle.h#L35">IcebergTableHandle</a> — <code>velox/connectors/hive/iceberg/IcebergTableHandle.h:35</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileTableHandle.h#L31">FileTableHandle</a> — <code>velox/connectors/hive/FileTableHandle.h:31</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/TableHandle.h#L183">TableHandle.h</a> — <code>velox/connectors/hive/TableHandle.h:183</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileConnectorUtil.cpp#L99">configureReaderOptions</a> — <code>velox/connectors/hive/FileConnectorUtil.cpp:99</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileConnectorUtil.cpp#L195">configureRowReaderOptions</a> — <code>velox/connectors/hive/FileConnectorUtil.cpp:195</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileColumnHandle.h#L175">FileColumnHandle</a> — <code>velox/connectors/hive/FileColumnHandle.h:175</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/Connector.h#L134">ColumnHandle</a> — <code>velox/connectors/Connector.h:134</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergColumnHandle.h#L31">IcebergColumnHandle</a> — <code>velox/connectors/hive/iceberg/IcebergColumnHandle.h:31</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveConnectorUtil.cpp#L351">checkColumnHandleConsistent</a> — <code>velox/connectors/hive/HiveConnectorUtil.cpp:351</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/TableHandle.cpp#L114">TableHandle.cpp</a> — <code>velox/connectors/hive/TableHandle.cpp:114</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileConnectorSplit.h#L31">FileConnectorSplit</a> — <code>velox/connectors/hive/FileConnectorSplit.h:31</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveConnectorSplit.h#L43">HiveConnectorSplit</a> — <code>velox/connectors/hive/HiveConnectorSplit.h:43</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergSplit.h#L32">HiveIcebergSplit</a> — <code>velox/connectors/hive/iceberg/IcebergSplit.h:32</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileDataSource.cpp#L128">构造函数</a> — <code>velox/connectors/hive/FileDataSource.cpp:128</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveDataSource.cpp#L46">setupBucketConversion</a> — <code>velox/connectors/hive/HiveDataSource.cpp:46</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L695">appendProjectedColumns</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:695</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileDataSource.cpp#L287">configureExtractionColumns</a> — <code>velox/connectors/hive/FileDataSource.cpp:287</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/SelectiveRepeatedColumnReader.cpp#L373">SelectiveRepeatedColumnReader</a> — <code>velox/dwio/common/SelectiveRepeatedColumnReader.cpp:373</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/ColumnLoader.cpp#L119">TransformColumnLoader</a> — <code>velox/dwio/common/ColumnLoader.cpp:119</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/type/Filter.h#L282">Filter::merge</a> — <code>velox/type/Filter.h:282</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveConnectorUtil.cpp#L761">extractFiltersFromRemainingFilter</a> — <code>velox/connectors/hive/HiveConnectorUtil.cpp:761</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/expression/ExprToSubfieldFilter.cpp#L491">TypedExpr parser 的 toSubfield</a> — <code>velox/expression/ExprToSubfieldFilter.cpp:491</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileDataSource.cpp#L170">FileDataSource.cpp:170</a> — <code>velox/connectors/hive/FileDataSource.cpp:170</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/Operator.cpp#L58">OperatorCtx::createConnectorQueryCtx</a> — <code>velox/exec/Operator.cpp:58</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/expression/Expr.cpp#L2480">按需创建自己的 ExecCtx</a> — <code>velox/expression/Expr.cpp:2480</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveConnectorUtil.cpp#L890">shouldEagerlyMaterialize</a> — <code>velox/connectors/hive/HiveConnectorUtil.cpp:890</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveConnectorUtil.cpp#L393">makeScanSpec</a> — <code>velox/connectors/hive/HiveConnectorUtil.cpp:393</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/ScanSpec.cpp#L143">stableChildren()</a> — <code>velox/dwio/common/ScanSpec.cpp:143</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveConnectorUtil.cpp#L99">addSubfields</a> — <code>velox/connectors/hive/HiveConnectorUtil.cpp:99</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/MetadataFilter.cpp#L231">MetadataFilter 构造</a> — <code>velox/dwio/common/MetadataFilter.cpp:231</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileDataSource.cpp#L410">FileDataSource::addSplit</a> — <code>velox/connectors/hive/FileDataSource.cpp:410</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileSplitReader.cpp#L137">FileSplitReader::prepareSplit</a> — <code>velox/connectors/hive/FileSplitReader.cpp:137</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/ScanSpec.cpp#L102">ScanSpec::newRead</a> — <code>velox/dwio/common/ScanSpec.cpp:102</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/ScanSpec.cpp#L65">compareTimeToDropValue</a> — <code>velox/dwio/common/ScanSpec.cpp:65</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/SelectiveStructColumnReader.cpp#L433">SelectiveStructColumnReaderBase::read</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:433</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/SelectiveStructColumnReader.cpp#L608">getValues</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:608</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/expression/Expr.cpp#L904">Expr::eval 的加载分支</a> — <code>velox/expression/Expr.cpp:904</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/expression/EvalCtx.cpp#L347">EvalCtx::ensureFieldLoaded</a> — <code>velox/expression/EvalCtx.cpp:347</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/OperatorUtils.cpp#L392">exec::wrap 的这个重载</a> — <code>velox/exec/OperatorUtils.cpp:392</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/SelectiveStructColumnReader.cpp#L46">prepareResult &#x2F; tryReuseResult</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:46</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/nimble/velox/selective/SelectiveNimbleReader.cpp#L884">SelectiveNimbleRowReader::computeLazyIoColumns</a> — <code>velox/dwio/nimble/velox/selective/SelectiveNimbleReader.cpp:884</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/nimble/velox/selective/ReaderBase.cpp#L240">LazyInput::load</a> — <code>velox/dwio/nimble/velox/selective/ReaderBase.cpp:240</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/dwrf/reader/StripeReaderBase.cpp#L29">fetchStripe</a> — <code>velox/dwio/dwrf/reader/StripeReaderBase.cpp:29</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/parquet/reader/ParquetReader.cpp#L1526">scheduleRowGroups</a> — <code>velox/dwio/parquet/reader/ParquetReader.cpp:1526</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HivePartitionFunction.cpp#L360">HivePartitionFunction</a> — <code>velox/connectors/hive/HivePartitionFunction.cpp:360</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/SelectiveStructColumnReader.cpp#L113">setRowNumberField</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:113</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L6299">rowNumberInRemainingFilter</a> — <code>velox/exec/tests/TableScanTest.cpp:6299</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L6484">TableScanTest.rowId</a> — <code>velox/exec/tests/TableScanTest.cpp:6484</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveDataSource.cpp#L98">setupRowIdColumn</a> — <code>velox/connectors/hive/HiveDataSource.cpp:98</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L243">IcebergSplitReader::buildFieldIds</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:243</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L855">configureEqualityDeleteColumns</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:855</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/EqualityDeleteFileReader.cpp#L139">EqualityDeleteFileReader</a> — <code>velox/connectors/hive/iceberg/EqualityDeleteFileReader.cpp:139</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergSplitReader.cpp#L1076">IcebergSplitReader::next</a> — <code>velox/connectors/hive/iceberg/IcebergSplitReader.cpp:1076</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/IcebergChangelogSplitReader.cpp#L96">源码明确记录</a> — <code>velox/connectors/hive/iceberg/IcebergChangelogSplitReader.cpp:96</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/HiveSplitReader.cpp#L74">validateSynthesizedColumnFilters</a> — <code>velox/connectors/hive/HiveSplitReader.cpp:74</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/Driver.cpp#L1215">Driver::pushdownFilters</a> — <code>velox/exec/Driver.cpp:1215</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/TableScan.cpp#L526">TableScan::addDynamicFilterLocked</a> — <code>velox/exec/TableScan.cpp:526</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileDataSource.cpp#L540">FileDataSource</a> — <code>velox/connectors/hive/FileDataSource.cpp:540</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/SelectiveStructColumnReader.cpp#L748">testFilterOnConstant</a> — <code>velox/dwio/common/SelectiveStructColumnReader.cpp:748</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/dwio/common/ScanSpec.cpp#L206">实现</a> — <code>velox/dwio/common/ScanSpec.cpp:206</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/FileDataSource.cpp#L613">FileDataSource::setFromDataSource</a> — <code>velox/connectors/hive/FileDataSource.cpp:613</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/common/base/AsyncSource.h#L72">AsyncSource::prepare</a> — <code>velox/common/base/AsyncSource.h:72</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/expression/Expr.cpp#L2239">ExprSet 析构</a> — <code>velox/expression/Expr.cpp:2239</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/tests/HiveConnectorTest.cpp#L92">HiveConnectorTest.makeScanSpecRequiredSubfields*</a> — <code>velox/connectors/hive/tests/HiveConnectorTest.cpp:92</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L701">TableScanTest.subfieldPruningRowType</a> — <code>velox/exec/tests/TableScanTest.cpp:701</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L4136">remainingFilterLazyWithMultiReferences</a> — <code>velox/exec/tests/TableScanTest.cpp:4136</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/tests/HiveConnectorUtilTest.cpp#L1011">shouldEagerlyMaterialize</a> — <code>velox/connectors/hive/tests/HiveConnectorUtilTest.cpp:1011</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L5027">readMissingFieldsFilesVary</a> — <code>velox/exec/tests/TableScanTest.cpp:5027</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L3609">bucketConversion</a> — <code>velox/exec/tests/TableScanTest.cpp:3609</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L3714">bucketConversionWithSubfieldPruning</a> — <code>velox/exec/tests/TableScanTest.cpp:3714</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L6402">rowIndexWithDynamicFilterOnPartitionKey</a> — <code>velox/exec/tests/TableScanTest.cpp:6402</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L7585">extractionMapKeys</a> — <code>velox/exec/tests/TableScanTest.cpp:7585</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/exec/tests/TableScanTest.cpp#L8288">extractionMultipleFormatsMultipleSplits</a> — <code>velox/exec/tests/TableScanTest.cpp:8288</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/tests/EqualityDeleteFileReaderTest.cpp#L437">equalityFilterOnlyColumnNotInProjection</a> — <code>velox/connectors/hive/iceberg/tests/EqualityDeleteFileReaderTest.cpp:437</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/tests/EqualityDeleteFileReaderTest.cpp#L611">nonSequentialEqualityFieldId</a> — <code>velox/connectors/hive/iceberg/tests/EqualityDeleteFileReaderTest.cpp:611</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp#L2412">rowLineageFilterOnUnprojectedColumnWithExtraction</a> — <code>velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp:2412</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp#L2738">rowLineageDynamicFilterMidSplit</a> — <code>velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp:2738</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp#L1217">identityPartitionConstantDoesNotLeakToNextSplit</a> — <code>velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp:1217</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp#L1000">partitionEnforcedFilterKeptForDynamicFilterOnAdoption</a> — <code>velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp:1000</code></li>
-<li><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c52ff97b4b5b0f2d0f931f989e5f9c98020927ba/velox/connectors/hive/iceberg/tests/IcebergChangelogE2ETest.cpp#L30">IcebergChangelogE2ETest</a> — <code>velox/connectors/hive/iceberg/tests/IcebergChangelogE2ETest.cpp:30</code></li>
-</ul>
-<h2 id="配图生成"><a href="#配图生成" class="headerlink" title="配图生成"></a>配图生成</h2><p>SVG 按 MacHexo 项目 lark-doc-diagram-style 与 nano-vLLM 图例绘制。下载同目录 draw.py 后使用 Python 3：</p>
-<figure class="highlight sh"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">python3 draw.py ./diagrams</span><br></pre></td></tr></table></figure>
-
-<p>生成后仍须用 whiteboard-cli 和中文字体浏览器检查，不能以 XML 合法代替语义与布局检查。</p>
+<h2 id="回归测试锚点（05d349e1e）"><a href="#回归测试锚点（05d349e1e）" class="headerlink" title="回归测试锚点（05d349e1e）"></a>回归测试锚点（<code>05d349e1e</code>）</h2><table>
+<thead>
+<tr>
+<th>主题</th>
+<th>现有测试锚点（<code>05d349e1e</code>）</th>
+<th>覆盖范围与边界</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>子字段裁剪</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/tests/HiveConnectorTest.cpp#L116">HiveConnectorTest.makeScanSpecRequiredSubfields*</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L758">TableScanTest.subfieldPruningRowType</a></td>
+<td>路径合并、ROW null-fill、ARRAY&#x2F;MAP 裁剪</td>
+</tr>
+<tr>
+<td>residual 依赖与零列输出</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L4137">remainingFilterWithNoProjectedColumns</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L4163">remainingFilterLazyWithMultiReferences</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/tests/ExprTest.cpp#L5532">ExprTest.fieldsReadForAllPassingRows</a></td>
+<td>零列扫描 <code>ROW&lt;&gt;</code> 契约、conditional 分支提前物化保护</td>
+</tr>
+<tr>
+<td>缺失列跨文件与 SplitReader</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L5003">readMissingFieldsFilesVary</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/tests/FileSplitReaderTest.cpp">FileSplitReaderTest</a></td>
+<td>Hive 连续不同 schema 文件及公共 SplitReader 适配行为</td>
+</tr>
+<tr>
+<td>分桶剪枝与 bucket conversion</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L3500">bucketPruning</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L3636">bucketConversion</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L3736">bucketConversionWithSubfieldPruning</a></td>
+<td>静态&#x2F;动态分桶跳过 split、旧&#x2F;新桶筛选与完整复合 key</td>
+</tr>
+<tr>
+<td>行号与 row ID</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L6046">rowNumberInRemainingFilter</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L6149">rowIndexWithDynamicFilterOnPartitionKey</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L6230">rowId</a></td>
+<td>文件坐标、no-child 输出一致性、preload 常量变化</td>
+</tr>
+<tr>
+<td>extraction</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L7690">extractionMapKeys</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L8398">extractionMultipleFormatsMultipleSplits</a></td>
+<td>MAP→ARRAY 与跨格式多 split 切换</td>
+</tr>
+<tr>
+<td>equality delete</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/tests/EqualityDeleteFileReaderTest.cpp#L437">equalityFilterOnlyColumnNotInProjection</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/tests/EqualityDeleteFileReaderTest.cpp#L619">nonSequentialEqualityFieldId</a></td>
+<td>未投影 key 升级投影与不连续 field ID 解析</td>
+</tr>
+<tr>
+<td>lineage 与辅助类型同步</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp#L2444">rowLineageFilterOnUnprojectedColumnWithExtraction</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp#L2745">rowLineageDynamicFilterMidSplit</a></td>
+<td><code>readerProducedType</code> 尾列扩展、补值后过滤与动态到达</td>
+</tr>
+<tr>
+<td>identity &#x2F; takeover</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp#L1255">identityPartitionConstantDoesNotLeakToNextSplit</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/tests/IcebergReadTest.cpp#L1002">partitionEnforcedFilterKeptForDynamicFilterOnAdoption</a></td>
+<td>identity 常量跨 split 清理与 partition-enforced 动态重启用</td>
+</tr>
+<tr>
+<td>changelog</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/iceberg/tests/IcebergChangelogE2ETest.cpp#L30">IcebergChangelogE2ETest</a></td>
+<td>外层 changelog 包装与过滤约束</td>
+</tr>
+</tbody></table>
 
         
   </div>

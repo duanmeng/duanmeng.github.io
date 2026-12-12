@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang=en>
+<head>
+    <!-- so meta -->
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="HandheldFriendly" content="True">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+    <meta name="description" content="body:has(.pretraining-article) #header-post #toc .toc-level-2::before, body:has(.pretraining-article) #toc-footer .toc-level-2::before { display: none; } .pretraining-article [id] { scroll-margin-top">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 Picotron 读懂 4D&#x2F;5D 分布式并行训练">
+<meta property="og:url" content="https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/index.html">
+<meta property="og:site_name" content="Macduan Notes">
+<meta property="og:description" content="body:has(.pretraining-article) #header-post #toc .toc-level-2::before, body:has(.pretraining-article) #toc-footer .toc-level-2::before { display: none; } .pretraining-article [id] { scroll-margin-top">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-18.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-19.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-37.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-21.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-29.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-22.svg">
+<meta property="article:published_time" content="2026-12-12T04:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-11T16:00:00.000Z">
+<meta property="article:author" content="duanmeng">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="Pretraining">
+<meta property="article:tag" content="Distributed Training">
+<meta property="article:tag" content="Picotron">
+<meta property="article:tag" content="TP">
+<meta property="article:tag" content="PP">
+<meta property="article:tag" content="CP">
+<meta property="article:tag" content="MoE">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-18.svg">
+    
+    
+      
+        
+          <link rel="shortcut icon" href="/images/favicon.ico">
+        
+      
+      
+        
+          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+        
+      
+      
+        
+          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+        
+      
+    
+    <!-- title -->
+    <title>从 Picotron 读懂 4D/5D 分布式并行训练</title>
+    <!-- styles -->
+    
+<link rel="stylesheet" href="/css/style.css">
+
+    <!-- persian styles -->
+    
+    <!-- rss -->
+    
+    
+	<!-- mathjax -->
+	
+<meta name="generator" content="Hexo 6.3.0"></head>
+
+<body class="max-width mx-auto px3 ltr theme-whiteboard">
+    
+      <div id="header-post">
+  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
+  <span id="menu">
+    
+    <span id="actions">
+      <ul>
+        
+        
+        <li><a class="icon" aria-label="Next post" href="/2026/12/12/llm-pretraining-pytorch-gpu-basics/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
+        
+        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
+        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
+      </ul>
+      <span id="i-prev" class="info" style="display:none;">Previous post</span>
+      <span id="i-next" class="info" style="display:none;">Next post</span>
+      <span id="i-top" class="info" style="display:none;">Back to top</span>
+      <span id="i-share" class="info" style="display:none;">Share post</span>
+    </span>
+    <br/>
+    <div id="share" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&text=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&is_video=false&description=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=从 Picotron 读懂 4D/5D 分布式并行训练&body=Check out this article: https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&name=从 Picotron 读懂 4D/5D 分布式并行训练&description="><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&t=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+    <div id="toc">
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#parallelism-taxonomy"><span class="toc-number">1.</span> <span class="toc-text">1. 多维分布式并行全景：从数据分片到 4D&#x2F;5D 分工</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#picotron-overview"><span class="toc-number">2.</span> <span class="toc-text">2. Picotron 架构与单卡训练闭环</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#parallel-insertion-points"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 并行改造究竟落在模型的哪里（兼论 nanoGPT 的 TP&#x2F;PP 边界）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#picotron-single-gpu-baseline"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 Picotron 单卡闭环与统一手算配置</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#data-parallel-bucket"><span class="toc-number">3.</span> <span class="toc-text">3. Data Parallelism（DP）：FP32 梯度桶与异步归约接力</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#tensor-and-sequence-parallel"><span class="toc-number">4.</span> <span class="toc-text">4. Tensor Parallelism（TP）与 Sequence Parallelism（SP）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#megatron-col-row-tp"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Megatron 列并行接行并行原理与通信消除</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#picotron-tp-modules-and-autograd"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 Picotron TP 模块替换表与 Autograd 通信对称性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sequence-parallelism-sp"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 延伸：Megatron 风格 Sequence Parallelism（SP）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#pipeline-and-context-parallel"><span class="toc-number">5.</span> <span class="toc-text">5. Pipeline Parallelism（PP）与 Context Parallelism（CP）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#pipeline-parallelism"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 Pipeline Parallelism（PP）：跨 Stage 梯度接力、AFAB 与 1F1B</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#context-parallelism"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 Context Parallelism（CP）：RingAttention、在线 Softmax 合并与 Zig-Zag 均衡</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#four-d-grid-and-moe-ep"><span class="toc-number">6.</span> <span class="toc-text">6. 4D 组合网格、Rank 跟踪与 5D 延伸（MoE + EP）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#four-d-grid-and-rank5"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 四维进程网格与 Rank 5 全生命周期跟踪</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#moe-and-ep-5d"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 5D 并行延伸：MoE 架构与 Expert Parallelism（EP）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#picotron-verification-roadmap"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 递进式验证路线与关键观测点</span></a></li></ol></li></ol>
+    </div>
+  </span>
+</div>
+
+      
+        <nav class="post-side-nav" aria-label="Site navigation">
+  <ul>
+    
+      <li><a href="/">Home</a></li>
+    
+      <li><a href="/categories/technology">Technology</a></li>
+    
+      <li><a href="/categories/life">Life</a></li>
+    
+      <li><a href="/archives/">Archives</a></li>
+    
+      <li><a href="/tags/">Tags</a></li>
+    
+      <li><a href="/about">About</a></li>
+    
+  </ul>
+</nav>
+
+      
+    
+    <div class="content index py4">
+        
+          <header class="post-site-header">
+  <a class="site-name" href="/">Macduan Notes</a>
+  <nav aria-label="Menu">
+    <ul>
+      
+        <li><a href="/">Home</a></li>
+      
+        <li><a href="/categories/technology">Technology</a></li>
+      
+        <li><a href="/categories/life">Life</a></li>
+      
+        <li><a href="/archives/">Archives</a></li>
+      
+        <li><a href="/tags/">Tags</a></li>
+      
+        <li><a href="/about">About</a></li>
+      
+    </ul>
+  </nav>
+</header>
+
+        
+        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  <header>
+    
+    <h1 class="posttitle" itemprop="name headline">
+        从 Picotron 读懂 4D/5D 分布式并行训练
+    </h1>
+
+
+
+    <div class="meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      
+    <div class="postdate">
+      
+        <time datetime="2026-12-12T04:00:00.000Z" itemprop="datePublished">2026-12-12</time>
+        
+      
+    </div>
+
+
+      
+    <div class="article-category">
+        <i class="fas fa-archive"></i>
+        <a class="category-link" href="/categories/technology/">technology</a>
+    </div>
+
+
+      
+    <div class="article-tag">
+        <i class="fas fa-tag"></i>
+        <a class="tag-link-link" href="/tags/CP/" rel="tag">CP</a>, <a class="tag-link-link" href="/tags/Distributed-Training/" rel="tag">Distributed Training</a>, <a class="tag-link-link" href="/tags/LLM/" rel="tag">LLM</a>, <a class="tag-link-link" href="/tags/MoE/" rel="tag">MoE</a>, <a class="tag-link-link" href="/tags/PP/" rel="tag">PP</a>, <a class="tag-link-link" href="/tags/Picotron/" rel="tag">Picotron</a>, <a class="tag-link-link" href="/tags/Pretraining/" rel="tag">Pretraining</a>, <a class="tag-link-link" href="/tags/TP/" rel="tag">TP</a>
+    </div>
+
+
+    </div>
+  </header>
+  
+
+  <div class="content" itemprop="articleBody">
+    <style>
+body:has(.pretraining-article) #header-post #toc .toc-level-2::before,
+body:has(.pretraining-article) #toc-footer .toc-level-2::before { display: none; }
+.pretraining-article [id] { scroll-margin-top: 1.5rem; }
+.pretraining-article .series-nav { margin: 1.2rem 0 1.6rem; padding: .95rem 1.15rem; background: #f7f2ea; border-left: 3px solid #c9bfb0; line-height: 1.8; }
+.pretraining-article .series-nav p { margin: .35rem 0; }
+.pretraining-article .series-nav ul { margin: .4rem 0 .2rem; padding-left: 1.3rem; }
+.pretraining-article .post-toc { margin: 1.5rem 0 2rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.pretraining-article .post-toc-title { margin: 0 0 .55rem; font-weight: 600; font-size: .95rem; color: #3c3832; }
+.pretraining-article .post-toc ol { margin: 0; padding-left: 1.3rem; line-height: 1.85; }
+.pretraining-article .doc-figure { margin: 1.9rem 0; }
+.pretraining-article .doc-diagram { max-width: 100%; overflow-x: auto; }
+.pretraining-article .doc-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
+.pretraining-article .doc-diagram:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
+.pretraining-article figcaption { margin-top: .6rem; color: #706B63; font-size: 13px; line-height: 1.7; }
+.pretraining-article .doc-table { max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+article.post .pretraining-article .doc-table > table { display: table; width: 100%; max-width: none; min-width: 680px; border-collapse: collapse; table-layout: auto; }
+.pretraining-article .doc-table th,
+.pretraining-article .doc-table td { min-width: 110px; overflow-wrap: anywhere; vertical-align: top; }
+.pretraining-article .doc-code-label { color: #777169; font-size: .82rem; margin: 1.15rem 0 .35rem; }
+.pretraining-article pre.doc-code { max-width: 100%; overflow-x: auto; white-space: pre; font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; color: #302e2b; background: #f2f1ed; padding: .9rem 1.05rem; border-radius: 4px; line-height: 1.55; }
+.pretraining-article pre.doc-code code { font-family: inherit; white-space: pre; overflow-wrap: normal; background: transparent; padding: 0; }
+.pretraining-article code { overflow-wrap: anywhere; }
+.pretraining-article .doc-math { max-width: 100%; overflow-x: auto; overflow-y: hidden; margin: 1.25rem 0; padding: .35rem 0; }
+.pretraining-article .doc-math .katex-display { margin: 0; text-align: left; }
+.pretraining-article .doc-math .katex-display > .katex { display: inline-block; text-align: left; white-space: nowrap; }
+.pretraining-article .doc-math .katex { font-size: 1.04em; line-height: normal; }
+.pretraining-article .doc-math .katex * { overflow-wrap: normal; word-break: normal; }
+.pretraining-article .doc-inline-math .katex { position: relative; font-size: 1.04em; }
+.pretraining-article .doc-inline-math .katex-mathml { left: 0; top: 0; }
+.pretraining-article .doc-callout { margin: 1.4rem 0; padding: .95rem 1.15rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; line-height: 1.75; }
+.pretraining-article .doc-callout p { margin: .4rem 0; }
+@media print {
+  .pretraining-article .doc-diagram img,
+  article.post .pretraining-article .doc-table > table { min-width: 0; }
+}
+</style>
+<link rel="stylesheet" href="/lib/katex-0.16.22/katex.min.css">
+
+<div class="post-body pretraining-article">
+
+<p>当预训练模型从亿级走向百亿、千亿参数，且上下文长度拉升至数万乃至百万 token 时，单靠数据并行（DDP）甚至状态分片（FSDP2）已不足以同时解决单层权重过大、层数过深、长序列激活爆炸与稀疏专家路由四类独立瓶颈。此时训练系统需要把模型、数据、层与序列沿多个正交维度同时拆开——即工业界常说的 <strong>4D/5D 分布式并行训练（DP / TP / SP / PP / CP / EP）</strong>。</p>
+<p>本文以 Hugging Face 的极简教学框架 <strong>Picotron</strong>（固定提交 <code>59714b1bf25541dbeb6f5a721ed15f6d0768e786</code>）为核心代码载体，自顶向下拆解每一种并行维度的数学切分、Autograd 梯度接力、通信原语与显存/气泡定量模型，最后用 8 进程四维网格跟踪一个具体 rank 从取样到落盘的完整生命周期，并延伸至 MoE 专家并行（EP）。前置单卡 GPT、DDP 与 FSDP2 工程主线见<a href="/2026/10/20/llm-pretraining-nanogpt/">主篇《大模型预训练入门与 nanoGPT 源码详解》</a>。</p>
+
+<div class="series-nav">
+  <p><strong>系列导览</strong>：大模型训练与推理专题由以下四篇独立长文组成，按需阅读或跳转：</p>
+  <ul>
+    <li><a href="/2026/12/12/llm-pretraining-pytorch-gpu-basics/">《PyTorch 训练与 GPU 执行基础》</a>：前置基础：Tensor 布局、Autograd、优化器状态、PyTorch Dispatcher、GPU/SM/显存层级、AMP 混合精度与显存/算力账本</li>
+    <li><a href="/2026/10/20/llm-pretraining-nanogpt/">《大模型预训练入门与 nanoGPT 源码详解》</a>：工程主线：Decoder-only GPT 架构、nanoGPT 源码与训练循环、单机 DDP、FSDP2 状态分片、多机扩展与现代 LLM 演进</li>
+    <li><strong>《从 Picotron 读懂 4D/5D 分布式并行训练》（本篇）</strong>：分布式进阶：从 Picotron 源码拆解 4D/5D 并行（DP / TP / SP / PP / CP / EP）、通信原语、通信/气泡定量模型与多维进程网格</li>
+    <li><a href="/2026/09/20/llm-inference-nano-vllm/">《大模型推理入门与 nano-vLLM 源码详解》</a>：推理衔接：训练完成后进入 Prefill/Decode、KV Cache、PagedAttention 与 nano-vLLM 源码详解</li>
+  </ul>
+  <p>配套实践脚本包：<a href="/downloads/llm-pretraining-nanogpt/nanogpt-learning-labs.zip"><code>nanogpt-learning-labs.zip</code></a>（统一基于 Python 3.12 与 PyTorch 2.9.x，含基础验证脚本、独立最小 GPT、nanoGPT 观测/DDP/FSDP2 验收脚本与通信探测工具）。</p>
+</div>
+
+<nav class="post-toc" aria-label="文章目录">
+  <div class="post-toc-title">目录</div>
+  <ol>
+    <li><a href="#parallelism-taxonomy">多维分布式并行全景：从数据分片到 4D/5D 分工</a></li>
+    <li><a href="#picotron-overview">Picotron 架构与单卡训练闭环</a></li>
+    <li><a href="#data-parallel-bucket">Data Parallelism（DP）：FP32 梯度桶与异步归约接力</a></li>
+    <li><a href="#tensor-and-sequence-parallel">Tensor Parallelism（TP）与 Sequence Parallelism（SP）</a></li>
+    <li><a href="#pipeline-and-context-parallel">Pipeline Parallelism（PP）与 Context Parallelism（CP）</a></li>
+    <li><a href="#four-d-grid-and-moe-ep">4D 组合网格、Rank 跟踪与 5D 延伸（MoE + EP）</a></li>
+  </ol>
+</nav>
+
+<h2 id="parallelism-taxonomy">1. 多维分布式并行全景：从数据分片到 4D/5D 分工</h2>
+
+<p>理解任何分布式并行策略，只需追问三个问题：<strong>每张 GPU 长期保存什么状态？本次前向/反向负责哪部分计算？在什么位置与哪些进程交换什么张量？</strong>先把已熟悉的 DDP、FSDP2 作为坐标原点，再向 TP、PP、CP、SP 与 EP 展开。</p>
+
+<figure class="doc-figure" id="fig-1-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 1-1 从 DDP 与 FSDP2 出发：两卡视角下的状态与数据分工基线（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-18.svg" alt="图 1-1 从 DDP 与 FSDP2 出发：两卡视角下的状态与数据分工基线：DDP 复制完整模型、同步梯度；FSDP2 分片参数、梯度与优化器状态，在计算单元前临时 AllGather 拼齐参数。二者都属于数据并行（各卡处理不同样本）。" loading="lazy">
+  </div>
+  <figcaption>图 1-1 从 DDP 与 FSDP2 出发：两卡视角下的状态与数据分工基线：DDP 复制完整模型、同步梯度；FSDP2 分片参数、梯度与优化器状态，在计算单元前临时 AllGather 拼齐参数。二者都属于数据并行（各卡处理不同样本）。（<a href="/images/llm-pretraining-nanogpt/figure-18.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<figure class="doc-figure" id="fig-1-2">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 1-2 进阶并行维度全景：TP、PP 与 CP 各自切分的对象与通信边界（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-19.svg" alt="图 1-2 进阶并行维度全景：TP、PP 与 CP 各自切分的对象与通信边界：TP 切分单层内部矩阵（合作算同一批样本）；PP 按连续层划分 stage（边界传激活与梯度）；CP 切分同一条长序列的位置轴（跨卡交换 K/V 完成完整因果注意力）。" loading="lazy">
+  </div>
+  <figcaption>图 1-2 进阶并行维度全景：TP、PP 与 CP 各自切分的对象与通信边界：TP 切分单层内部矩阵（合作算同一批样本）；PP 按连续层划分 stage（边界传激活与梯度）；CP 切分同一条长序列的位置轴（跨卡交换 K/V 完成完整因果注意力）。（<a href="/images/llm-pretraining-nanogpt/figure-19.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<div class="doc-table"><table>
+  <thead><tr><th>并行维度</th><th>切分对象（每 rank 持有）</th><th>核心通信原语</th><th>解决的主要瓶颈</th><th>是否放大 global batch</th></tr></thead>
+  <tbody>
+      <tr><td><strong>DDP</strong>（数据并行）</td><td>不同样本；完整模型/梯度/优化器副本</td><td>反向梯度桶 AllReduce</td><td>单卡放得下模型，提升数据吞吐</td><td><strong>是</strong>（乘 <code>DP</code>）</td></tr>
+      <tr><td><strong>FSDP2 / ZeRO-3</strong></td><td>不同样本；参数/梯度/优化器分片</td><td>前反向 AllGather + 反向 ReduceScatter</td><td>消除跨副本静态训练状态冗余</td><td><strong>是</strong>（乘 <code>DP</code>）</td></tr>
+      <tr><td><strong>TP</strong>（张量并行）</td><td>同一批样本；单层权重按列/行切分</td><td>层内 AllReduce / AllGather</td><td>单层矩阵计算与参数显存过大；优先节点内高速互联</td><td>否（合作算同批）</td></tr>
+      <tr><td><strong>SP</strong>（Megatron 序列并行）</td><td>配合 TP；在 Norm/Dropout 区域切序列 <code>(B, T/TP, C)</code></td><td>AllGather 与 ReduceScatter 衔接 TP 边界</td><td>消除 TP 区域间重复保存的激活与重复计算</td><td>否</td></tr>
+      <tr><td><strong>PP</strong>（流水线并行）</td><td>按模型层拆成多个 stage，多 micro-batch 流水穿过</td><td>跨 stage 点对点 Send / Recv 激活与边界梯度</td><td>分散深层模型参数与计算，可跨节点；需权衡气泡</td><td>否（微批数由 <code>A</code> 决定）</td></tr>
+      <tr><td><strong>CP</strong>（上下文并行）</td><td>同一条长序列的位置分片 <code>(B, T/CP, C)</code></td><td>Ring P2P 交换 K/V 与反向 dK/dV；复制参数需归约</td><td>超长上下文引起的 Attention 显存与计算爆炸</td><td>否（总长仍是 <code>T</code>）</td></tr>
+      <tr><td><strong>EP</strong>（专家并行）</td><td>MoE 层的不同专家放在不同 rank</td><td>Dispatch 与 Combine 两次 AllToAll</td><td>分担稀疏 MoE 庞大的专家参数与计算；需均衡负载</td><td>否（任务数非新样本）</td></tr>
+  </tbody>
+</table></div>
+
+<p>在 PyTorch 2.9 工程体系中，多维并行通过 <code>DeviceMesh</code> 显式表达逻辑进程拓扑，例如把 8 张 GPU 编排为 <code>2 × 4</code> 的 <code>(dp, tp)</code> 网格，再把 FSDP2 挂在 <code>mesh["dp"]</code>、TP 挂在 <code>mesh["tp"]</code> 上正交叠加（注意 <code>DeviceMesh</code> 只表达逻辑分组，物理高速互联对齐取决于 rank 顺序与集群拓扑）：</p>
+
+<p class="doc-code-label">使用 PyTorch DeviceMesh 表达二维 (DP, TP) 并行拓扑</p>
+<pre class="doc-code"><code class="language-python">from torch.distributed.device_mesh import init_device_mesh
+
+# 8 卡组织为 2(DP) × 4(TP) 逻辑网格；FSDP2 与 TP 各自消费对应的子网格
+mesh = init_device_mesh("cuda", (2, 4), mesh_dim_names=("dp", "tp"))
+# fully_shard(block, mesh=mesh["dp"])
+# parallelize_module(block.mlp, mesh["tp"], &#123;"fc1": ColwiseParallel(), "fc2": RowwiseParallel()&#125;)</code></pre>
+
+
+<h2 id="picotron-overview">2. Picotron 架构与单卡训练闭环</h2>
+
+<p>与生产级框架 Megatron-LM 或 torchtitan 不同，<strong>Picotron</strong> 的价值在于将 Llama 风格模型的 <code>DP × TP × PP × CP</code> 四维并行压缩到各自数百行可读 Python 中，让每一次通信调用、每一处 Autograd hook 和每一张张量形状都透明可查。需要注意两点版本边界：① Picotron 的 4D 指 <code>DP × TP × PP × CP</code>，其 DP 采用复制模型 + 桶化梯度 AllReduce，<strong>不包含 FSDP/ZeRO 参数分片</strong>；② 固定提交 <code>59714b1bf25541dbeb6f5a721ed15f6d0768e786</code> 依赖较旧版本（<code>torch==2.1.0</code>、<code>flash-attn==2.5.0</code>），学习时必须为其建立独立环境，勿与主篇的 PyTorch 2.9.x 环境混用（配套 <code>picotron_tutorial</code> 仓库则按 <code>step1_modeling -> step8_pipeline_parallel_1f1b</code> 分步拆解，适合与主仓库对照阅读）。</p>
+
+<h3 id="parallel-insertion-points">2.1 并行改造究竟落在模型的哪里（兼论 nanoGPT 的 TP/PP 边界）</h3>
+<p>把四种主流并行方式映射回同一个 Transformer 架构，可以清楚看到它们改造的粒度完全不同：DDP 包在整模型外围，FSDP2 划在 Block 单元边界，TP 切入单个线性层与 Attention 头内部，PP 则在相邻 Block 之间切断数据流：</p>
+
+<figure class="doc-figure" id="fig-2-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 2-1 Transformer 并行改造落点图：DDP、FSDP2、TP 与 PP 分别改动哪些模块（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-37.svg" alt="图 2-1 Transformer 并行改造落点图：DDP、FSDP2、TP 与 PP 分别改动哪些模块：以 nanoGPT 为对照标出四种并行的接入位置：DDP 复制整模型、FSDP2 按 Block 分片状态、TP 切分 MLP/Attention 内部矩阵、PP 跨层拆分阶段。" loading="lazy">
+  </div>
+  <figcaption>图 2-1 Transformer 并行改造落点图：DDP、FSDP2、TP 与 PP 分别改动哪些模块：以 nanoGPT 为对照标出四种并行的接入位置：DDP 复制整模型、FSDP2 按 Block 分片状态、TP 切分 MLP/Attention 内部矩阵、PP 跨层拆分阶段。（<a href="/images/llm-pretraining-nanogpt/figure-37.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>若尝试直接在主篇的 nanoGPT 上手改 TP 与 PP，会立即撞上两处极具启发性的架构边界（脚本包 <code>verify_model.py</code> 已在单机 CPU 上验证这两处数学边界）：</p>
+<ul>
+  <li><strong>融合 QKV 不可盲目对半切</strong>：nanoGPT 的 <code>c_attn</code> 一次输出 <code>[全量 Q, 全量 K, 全量 V]</code>（宽度 <code>3C</code>）。若直接对其第 0 维对半切分，每卡拿到的是残缺的 Q/K/V 通道，且原版 <code>split(self.n_embd)</code> 仍假设全局维度。正确做法是拆开独立的 <code>q_proj/k_proj/v_proj</code>（正如 Llama 与 Picotron 的写法）或按 head 交错重排权重，并同步更新局部头数 <code>n_head // tp_size</code>。</li>
+  <li><strong>PP 跨 stage 破坏权重共享别名</strong>：nanoGPT 中 <code>wte.weight</code> 与 <code>lm_head.weight</code> 指向同一对象；一旦按层切分把 <code>wte</code> 放到 stage 0、<code>lm_head</code> 放到末 stage，跨进程不会自动维持 Parameter 别名，必须显式同步两端初始化并在反向结束后通过点对点或跨首尾通信归约两处梯度（或明确解绑权重并建立对应 untied 基线）。</li>
+</ul>
+
+<h3 id="picotron-single-gpu-baseline">2.2 Picotron 单卡闭环与统一手算配置</h3>
+<p>先在单卡建立参考闭环。Picotron 的 <code>checkpoint.py</code> 在加载公开模型配置时有一个容易误判的行为：它先读取 <code>safetensors</code> 文件<strong>仅为了物化参数形状</strong>，随后立即调用 <code>init_model_parameters() -> reset_parameters()</code> 重新随机初始化权重——因此这是“借用架构形状从头训练”，而非继续预训练已有权重。此外，即使配置中将 <code>FLASH_ATTEN="0"</code>（走普通 SDPA 分支），<code>model.py</code> 顶部仍无条件导入 <code>flash_attn</code>；训练日志中的 <code>Memory usage</code> 打印的是 <code>memory_reserved</code> 而非张量实际 <code>allocated</code>。</p>
+
+<p class="doc-code-label">Picotron 独立环境检出与 4 层 SmolLM-360M 单卡基线启动</p>
+<pre class="doc-code"><code class="language-bash">git clone https://github.com/huggingface/picotron.git picotron-study
+cd picotron-study
+git checkout 59714b1bf25541dbeb6f5a721ed15f6d0768e786
+# 在独立虚拟环境中安装（其固定依赖为 torch==2.1.0 / triton==2.1.0 / flash-attn==2.5.0）
+python -m pip install -e .
+
+# 生成 4 层 SmolLM-360M 小配置并启动单卡基线（脚本已收拢在配套 zip 的 labs/picotron/）
+python /path/to/nanogpt-learning-labs/labs/picotron/make_study_config.py
+torchrun --standalone --nproc_per_node=1 train.py --config study_runs/single/config.json</code></pre>
+
+<p>为了把后续 DP、TP、SP、PP、CP 的张量形状与通信字节算得清清楚楚，下文统一沿用一组小尺寸手算规格：每个 micro-batch 含 <code>B=2</code> 条序列，完整序列长 <code>T=8</code>，隐藏维 <code>C=16</code>，词表 <code>V=64</code>，<code>H_q=4</code> 个 Query 头、<code>H_kv=2</code> 个 KV 头（GQA，<code>repeat_interleave=2</code>），单头维度 <code>D=4</code>，MLP 中间维 <code>I=32</code>，共 4 个 Decoder 层，每 rank 累积微批数记作 <code>A</code>。</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>Picotron 单卡前向阶段</th><th>张量 shape 变换（手算规格）</th><th>核心计算操作</th></tr></thead>
+  <tbody>
+      <tr><td><code>MicroBatchDataLoader</code></td><td><code>input_ids / target_ids: (2, 8)</code></td><td>切取 <code>T+1=9</code> 长度窗口并错开一位（<code>[0..7]</code> 预测 <code>[1..8]</code>）</td></tr>
+      <tr><td><code>Embedding</code></td><td><code>(2, 8) -&gt; (2, 8, 16)</code></td><td>整数 token ID 查表得初始隐藏表示</td></tr>
+      <tr><td><code>Attention</code>（GQA + RoPE）</td><td><code>Q: (2, 4, 8, 4)</code>；<code>K, V: (2, 2, 8, 4)</code> -&gt; <code>(2, 8, 16)</code></td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>←</mo><mi>x</mi><mo>+</mo><mi mathvariant="normal">Attention</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mi mathvariant="normal">RMSNorm</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">x\leftarrow x+\operatorname{Attention}\!\left(\operatorname{RMSNorm}(x)\right)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">Attention</span></span><span class="mspace" style="margin-right:-0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;">(</span><span class="mop"><span class="mord mathrm">RMSNorm</span></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mclose delimcenter" style="top:0em;">)</span></span></span></span></span></span>；Q/K 加 RoPE，K/V 复制对齐 4 头</td></tr>
+      <tr><td><code>MLP</code>（SwiGLU）</td><td><code>(2, 8, 16) -&gt; (2, 8, 32) -&gt; (2, 8, 16)</code></td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>←</mo><mi>x</mi><mo>+</mo><mi mathvariant="normal">MLP</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mi mathvariant="normal">RMSNorm</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">x\leftarrow x+\operatorname{MLP}\!\left(\operatorname{RMSNorm}(x)\right)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">MLP</span></span><span class="mspace" style="margin-right:-0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;">(</span><span class="mop"><span class="mord mathrm">RMSNorm</span></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mclose delimcenter" style="top:0em;">)</span></span></span></span></span></span>；门控计算 <span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">silu</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mi mathvariant="normal">gate_proj</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo fence="true">)</mo></mrow><mo>⊙</mo><mi mathvariant="normal">up_proj</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\operatorname{silu}\!\left(\operatorname{gate\_proj}(x)\right)\odot\operatorname{up\_proj}(x)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mop"><span class="mord mathrm">silu</span></span><span class="mspace" style="margin-right:-0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mop"><span class="mord mathrm">gate_proj</span></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊙</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mop"><span class="mord mathrm">up_proj</span></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span></span></span></td></tr>
+      <tr><td><code>final_norm / final_proj</code></td><td><code>(2, 8, 16) -&gt; (2, 8, 64)</code></td><td>输出词表 logits，展平为 <code>(16, 64)</code> 与 <code>(16,)</code> 计算 mean 交叉熵</td></tr>
+  </tbody>
+</table></div>
+
+<p class="doc-code-label">Picotron 单卡 train_step 损失缩放与反向核心片段</p>
+<pre class="doc-code"><code class="language-python"># picotron train_step 单卡前向与梯度累积核心（变量名沿用源码：S=T, V=vocab）
+outputs = model(input_ids=input_ids)                     # (B, S, V)
+batch_size, seq_len = input_ids.shape
+loss = F.cross_entropy(
+    outputs.view(seq_len * batch_size, -1),
+    target_ids.reshape(-1),
+    reduction="mean",
+) / data_loader.grad_acc_steps                           # 除以 A，供多 micro-batch 累积
+loss.backward()</code></pre>
+
+
+<h2 id="data-parallel-bucket">3. Data Parallelism（DP）：FP32 梯度桶与异步归约接力</h2>
+
+<p>进入分布式第一维：单独开启 <code>DP=2</code>（<code>TP=PP=CP=1</code>），并设每卡累积 <code>A=2</code> 个 micro-batch（全局每次更新共处理 <code>2 × 2 × 2 = 8</code> 条序列、64 个目标 token）。Picotron 先提供逐参数同步的教学类 <code>DataParallelNaive</code>，主入口则使用高效桶化的 <strong><code>DataParallelBucket</code></strong>。</p>
+<p><code>DataParallelBucket</code> 的设计精髓在于<strong>零冗余连续 FP32 梯度桶 + Autograd Hook 异步接力</strong>：启动时，<code>BucketManager</code> 为一组参数分配一整块连续的 FP32 缓冲区 <code>grad_data</code>，然后把每个参数的 <code>param.main_grad</code> 设为该缓冲区上按参数形状切出的 <strong>view</strong>（共享底层存储，不是第二份副本）。同时向每个参数的梯度累积节点注册 hook：每次局部反向产出 <code>param.grad</code> 后，hook 将其累加到 <code>param.main_grad</code> 并立即把 <code>param.grad</code> 置为 <code>None</code>。</p>
+
+<figure class="doc-figure" id="fig-3-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 3-1 Picotron 一次参数更新源码接力（DP=2, A=2, DataParallelBucket）（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-21.svg" alt="图 3-1 Picotron 一次参数更新源码接力（DP=2, A=2, DataParallelBucket）：展示从启动期建桶与注册 hook、前 A-1 个微批仅本地累积 main_grad、到末微批各桶就绪后即刻发起异步 AllReduce、以及 _post_backward 回填 .grad 并执行 optimizer.step() 与桶清零的完整控制流。" loading="lazy">
+  </div>
+  <figcaption>图 3-1 Picotron 一次参数更新源码接力（DP=2, A=2, DataParallelBucket）：展示从启动期建桶与注册 hook、前 A-1 个微批仅本地累积 main_grad、到末微批各桶就绪后即刻发起异步 AllReduce、以及 _post_backward 回填 .grad 并执行 optimizer.step() 与桶清零的完整控制流。（<a href="/images/llm-pretraining-nanogpt/figure-21.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<div class="doc-table"><table>
+  <thead><tr><th>执行时点</th><th>源码内部动作</th><th>工程语义与排障要点</th></tr></thead>
+  <tbody>
+      <tr><td>第 1 个 micro-batch 反向</td><td><code>main_grad += param.grad</code>；<code>param.grad = None</code></td><td>此时 <code>require_backward_grad_sync=False</code>，暂不发 DP 桶通信。中途打印 <code>.grad</code> 为 <code>None</code> 不代表没反传，应看 <code>main_grad</code></td></tr>
+      <tr><td>第 2 个（末）micro-batch 反向</td><td>继续累加 <code>main_grad</code>；触发 <code>mark_param_as_ready</code></td><td>单个桶内所有参数就绪后立刻启动同步，无需等待整网反向结束，从而与靠前层的反向计算重叠</td></tr>
+      <tr><td>单个梯度桶就绪</td><td><code>grad_data /= group_size</code>；<code>dist.all_reduce(grad_data, async_op=True)</code></td><td>先除以组大小再求和，通信在 <code>cp_dp_group</code> 上完成异步归约</td></tr>
+      <tr><td>末微批反向结束回调</td><td><code>_post_backward -> bucket_manager.wait() -> p.grad = p.main_grad.to(p.dtype)</code></td><td>等待所有异步句柄完成，再把归约好的梯度交回标准优化器接口（BF16 参数收到 BF16 <code>.grad</code>）</td></tr>
+      <tr><td><code>optimizer.step()</code> 后</td><td><code>model.reset() -> bucket_manager.reset()</code></td><td><code>optimizer.zero_grad()</code> 不会清空自定义 <code>main_grad</code>，必须由 <code>model.reset()</code> 将 FP32 桶与就绪集合归零</td></tr>
+  </tbody>
+</table></div>
+
+<p>由此得到的最终更新梯度严格对齐全局均值目标（前一个 <code>1/A</code> 来自 <code>train_step</code>，后一个 <code>1/DP</code> 来自梯度桶缩放；日志里的 <code>average_loss_across_dp_cp_ranks</code> 仅用于打印监控，不参与反向）：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="DP 与梯度累积组合后的目标梯度公式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mn>1</mn><mrow><mi mathvariant="normal">D</mi><mi mathvariant="normal">P</mi></mrow></mfrac><msub><mo>∑</mo><mi>d</mi></msub><mrow><mo fence="true">[</mo><mfrac><mn>1</mn><mi>A</mi></mfrac><msub><mo>∑</mo><mi>m</mi></msub><mi mathvariant="normal">∇</mi><msub><mi>L</mi><mrow><mi>d</mi><mo separator="true">,</mo><mi>m</mi></mrow></msub><mo fence="true">]</mo></mrow></mrow><annotation encoding="application/x-tex">\frac{1}{\mathrm{DP}}\sum_d\left[\frac{1}{A}\sum_m\nabla L_{d,m}\right]</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">DP</span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1864em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">d</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2997em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">[</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.0017em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2997em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">∇</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">d</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">m</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">]</span></span></span></span></span></span></span></div>
+
+<p>特别注意：关闭 <code>require_backward_grad_sync</code> 只暂停前 <code>A - 1</code> 个 micro-batch 的 <strong>DP 复制梯度同步</strong>；一旦叠加了 TP、PP 或 CP，它们为了完成单次前向/反向数学计算所必需的层内归约、激活收发与 K/V 传递仍会照常执行。</p>
+
+
+<h2 id="tensor-and-sequence-parallel">4. Tensor Parallelism（TP）与 Sequence Parallelism（SP）</h2>
+
+<p>当单层权重矩阵过大或需要拆分单层计算延迟时，进入<strong>张量并行（TP）</strong>：多张 GPU 接收<strong>同一批输入样本</strong>，把一层内部的矩阵乘按特征维切分，各自算出部分特征或部分和，再按需通信合成完整结果。</p>
+
+<h3 id="megatron-col-row-tp">4.1 Megatron 列并行接行并行原理与通信消除</h3>
+<p>Megatron-LM 张量并行的核心技巧，是把相邻两层线性变换配对成<strong>先列并行（按输出维切）、后行并行（按输入维切）</strong>。以 MLP（<code>fc1 -&gt; 激活 -&gt; fc2</code>）为例：第一层按输出特征切分，每卡拿到完整输入 <code>x</code>、各自算出不同的一半隐藏特征；由于 GELU / SiLU 是逐元素运算，各卡直接对本地分片计算激活，<strong>中间零通信</strong>；第二层恰好按输入特征切分，每卡用本地隐藏特征乘以对应权重分片，产出完整宽度的<strong>局部部分和</strong>，最后只需一次 <strong>AllReduce（SUM）</strong>把各卡部分和相加即得精确完整输出。</p>
+
+<figure class="doc-figure" id="fig-4-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 4-1 Megatron 风格张量并行 MLP：列并行接行并行消除层间通信（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-29.svg" alt="图 4-1 Megatron 风格张量并行 MLP：列并行接行并行消除层间通信：fc1 按输出特征切分（ColumnParallel），中间激活自然保持分片且逐元素非线性无需通信，fc2 按输入特征切分（RowParallel）后仅在末尾做一次 AllReduce 合并部分和。" loading="lazy">
+  </div>
+  <figcaption>图 4-1 Megatron 风格张量并行 MLP：列并行接行并行消除层间通信：fc1 按输出特征切分（ColumnParallel），中间激活自然保持分片且逐元素非线性无需通信，fc2 按输入特征切分（RowParallel）后仅在末尾做一次 AllReduce 合并部分和。（<a href="/images/llm-pretraining-nanogpt/figure-29.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>注意 PyTorch 权重存储布局：<code>nn.Linear(in, out).weight</code> 的物理形状是 <code>(out, in)</code>，因此论文中的“列并行（切输出维）”在 PyTorch 中切的是 <code>weight</code> 的<strong>第 0 维</strong>，“行并行（切输入维）”切的是<strong>第 1 维</strong>。同理，Attention 按头切分 Q/K/V 投影（列并行），各卡独立算完本地若干头的自注意力后，由行并行的 <code>out_proj</code> 做一次 AllReduce 合并——因此一个完整 Transformer Block 包含 Attention 与 MLP 两个“列→行”子块，前向与反向各产生两次关键集合通信（不可误说为整层总共两次）。</p>
+
+<h3 id="picotron-tp-modules-and-autograd">4.2 Picotron TP 模块替换表与 Autograd 通信对称性</h3>
+<p>沿统一小例（<code>B=2, T=8, C=16, H_q=4, H_kv=2, I=32, V=64</code>），在 <code>TP=2</code> 下打开 Picotron <code>apply_tensor_parallel</code> 的完整模块替换与通信清单（前提：<code>H_q</code>、<code>H_kv</code>、<code>I</code> 与词表维度须满足 TP 整除约束）：</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>模块</th><th><code>TP=2</code> 下每卡持有的权重与局部输出</th><th>前向与反向通信位置</th></tr></thead>
+  <tbody>
+      <tr><td><code>q_proj</code>；<code>k_proj/v_proj</code>（Column）</td><td><code>W_q: (8, 16)</code> -> <code>Q: (2, 2, 8, 4)</code>；<code>W_kv: (4, 16)</code> -> 各 <code>(2, 1, 8, 4)</code></td><td>前向零通信（本地留各自头）；<strong>反向 AllReduce</strong> 合并各分片对共享输入 <code>x</code> 的梯度 <code>dX</code></td></tr>
+      <tr><td><code>attention.out_proj</code>（Row）</td><td><code>W_o: (16, 8)</code>；本地 2 头合并为 <code>(2, 8, 8)</code> 后乘出 <code>(2, 8, 16)</code> 部分和</td><td><strong>前向 AllReduce</strong> 还原完整隐藏状态；反向零通信直接传梯度</td></tr>
+      <tr><td><code>MLP up/gate</code> -&gt; <code>down</code></td><td><code>up/gate</code> 产出 <code>(2, 8, 16)</code>；<code>down: (16, 16)</code> 产出 <code>(2, 8, 16)</code> 部分和</td><td><code>up/gate</code> 反向 AllReduce；<code>down</code> 前向 AllReduce（FP32 下单次发送 <code>2×8×16×4 = 1,024 B</code>）</td></tr>
+      <tr><td><code>embedding</code>（VocabParallel）</td><td>各持一半词表 <code>(32, 16)</code>（rank 0 持 <code>0..31</code>，rank 1 持 <code>32..63</code>）</td><td>越界 token ID 查表输出置零，随后<strong>前向 AllReduce</strong> 拼出完整嵌入向量</td></tr>
+      <tr><td><code>final_proj</code>（<code>gather_output=True</code>）</td><td>各持 <code>(32, 16)</code> 先算 <code>(2, 8, 32)</code></td><td><strong>前向 AllGather</strong> 汇齐完整 <code>(2, 8, 64)</code> logits 供常规交叉熵；反向只切回本 rank 词表梯度</td></tr>
+  </tbody>
+</table></div>
+
+<p>支撑上述前后向通信对称性的，是 <code>tp_communications.py</code> 中两个自定义 <code>torch.autograd.Function</code>：① <strong><code>CopyToModelParallelRegion</code></strong> 用于列并行入口：前向直接恒等返回 <code>X</code>，反向对各卡算出的局部输入梯度 <code>dX_i = dY_i @ W_i</code> 做 <strong>AllReduce（SUM）</strong>以补全真实输入梯度；② <strong><code>ReduceFromModelParallelRegion</code></strong> 用于行并行出口：前向对各卡部分和做 <strong>AllReduce（SUM）</strong>，反向直接恒等透传上游梯度。注意这里的 AllReduce 是<strong>求和补全同一数学运算</strong>，不同于 DP 对不同样本梯度取平均。</p>
+<p>此外，阅读 Picotron 源码能看到两处重要细节：① <code>final_proj</code> 打开了 <code>gather_output=True</code>，意味着虽然输出权重分片了，但每张 TP 卡仍物化完整的 <code>(B, T, V)</code> logits（未采用词表并行交叉熵）；② 源码虽实现了先发起 <code>dX</code> 异步归约再算 <code>dW</code> 的 <code>LinearWithAsyncAllReduce</code>，但默认 <code>apply_tensor_parallel</code> 并未传入 <code>async_all_reduce=True</code>，读源码时切忌把仓库里存在的优化类默认当作已开启行为。若想在 PyTorch 2.9 上用官方 <code>parallelize_module</code> 亲手复现两卡 MLP 切分并与单卡 <code>assert_close</code> 核对，可直接运行配套脚本包的 <code>labs/distributed/tp_mlp_demo.py</code>。</p>
+
+<h3 id="sequence-parallelism-sp">4.3 延伸：Megatron 风格 Sequence Parallelism（SP）</h3>
+<p>在纯 TP 中，行并行 AllReduce 之后，每张 TP 卡都持有一份完全相同的完整激活 <code>(B, T, C)</code>，并各自重复执行后续的 RMSNorm、Dropout 与残差加法——不仅浪费算力，还把这些区域的激活完整复制了 <code>TP</code> 份。<strong>SP（Megatron 风格 Sequence Parallelism）</strong>专门消除这一冗余：它在 Norm/Dropout 等逐 token 区域把激活沿序列维切分为 <code>(B, T/TP, C)</code>（每个 token 仍保留完整隐藏维 <code>C</code>，因此 RMSNorm 归约完全精确无需通信）；进入列并行层前用 <strong>AllGather</strong> 拼齐完整序列，离开行并行层时把原本的 AllReduce 替换为 <strong>ReduceScatter</strong>，一次通信同时完成部分和求和与序列分片！</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>TP + SP 前向区域（<code>B=2, T=8, C=16, I=32, TP=2</code>）</th><th>每 rank 激活 shape</th><th>通信转换与意义</th></tr></thead>
+  <tbody>
+      <tr><td>SP 区域（RMSNorm / Dropout / 残差）</td><td><code>(2, 4, 16)</code></td><td>无跨卡通信；激活显存与逐 token 计算按 TP 缩减</td></tr>
+      <tr><td>进入列并行层前</td><td>AllGather -&gt; <code>(2, 8, 16)</code></td><td>向列并行权重分片提供完整序列输入</td></tr>
+      <tr><td>列并行 -&gt; 激活 -&gt; 行并行</td><td>中间 <code>(2, 8, 16)</code> -&gt; 局部部分和 <code>(2, 8, 16)</code></td><td>层内计算按特征维切分</td></tr>
+      <tr><td>返回 SP 区域</td><td>ReduceScatter -&gt; <code>(2, 4, 16)</code></td><td>归约部分和并直接切回序列分片（通信量与原 AllReduce 等价：AllGather + ReduceScatter = AllReduce）</td></tr>
+  </tbody>
+</table></div>
+
+<p>务必分清 <strong>SP 与 CP</strong>：SP 配套 TP 工作，只切 Norm/Dropout 等层间激活，进入 TP 矩阵乘前仍会 AllGather 回完整序列；CP 则切分长序列 Attention 本身，让不同 rank 持续负责不同位置的 Query 并跨卡交换 K/V。反向中 SP 区域内复制的 Norm 权重还须对各序列分片的梯度做归约同步。</p>
+
+
+<h2 id="pipeline-and-context-parallel">5. Pipeline Parallelism（PP）与 Context Parallelism（CP）</h2>
+
+<p>当模型层数极深（需要跨节点分散模型层）或上下文极长（需要跨卡分担 <code>T²</code> 注意力压力）时，系统引入<strong>流水线并行（PP）</strong>与<strong>上下文并行（CP）</strong>。</p>
+
+<h3 id="pipeline-parallelism">5.1 Pipeline Parallelism（PP）：跨 Stage 梯度接力、AFAB 与 1F1B</h3>
+<p>将 4 层 Decoder 切给 <code>PP=2</code>：<code>stage 0</code> 持有 <code>embedding</code> 与第 0、1 层，<code>stage 1</code> 持有第 2、3 层、<code>final_norm</code> 与 <code>final_proj</code>。前向时，<code>stage 0</code> 将边界激活 <code>(2, 8, 16)</code> 经 <code>send_forward</code> 发给 <code>stage 1</code>；<code>stage 1</code> 用 <code>requires_grad=True</code> 接收该张量并继续算出标量 loss。</p>
+<p><strong>跨进程 <code>send/recv</code> 不会自动把两张 PyTorch 计算图焊在一起</strong>。反向时必须显式接力：<code>stage 1</code> 对本地标量 loss 反向，取出边界输入张量的梯度 <code>dH (2, 8, 16)</code> 经 <code>send_backward</code> 传回 <code>stage 0</code>；<code>stage 0</code> 从前向保存的队列中弹出对应的局部输出张量，调用 <code>torch.autograd.backward(output_tensor, grad_tensors=dH)</code>（向量—雅可比积），继续把梯度反传至第 0–1 层与 embedding。</p>
+<p>为了减少各阶段彼此等待，一次参数更新被拆为 <code>A</code> 个 micro-batch 流水穿过所有阶段。以 <code>PP=2, A=4</code> 为例，对比 Picotron 实现的两种经典调度（<code>AFAB</code> 与 <code>1F1B</code>，其中 1F1B 的热身前向数为 <code>warmup = min(PP - pp_rank - 1, A)</code>）：</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>调度策略（<code>PP=2, A=4</code>）</th><th>各 stage 本地执行序列</th><th>何时打开 DP 桶同步与核心差异</th></tr></thead>
+  <tbody>
+      <tr><td><strong>AFAB</strong>（All-Forward All-Backward）</td><td>两 stage 均执行：<span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mn>0</mn></msub><mo>→</mo><msub><mi>F</mi><mn>1</mn></msub><mo>→</mo><msub><mi>F</mi><mn>2</mn></msub><mo>→</mo><msub><mi>F</mi><mn>3</mn></msub><mo>→</mo><msub><mi>B</mi><mn>0</mn></msub><mo>→</mo><msub><mi>B</mi><mn>1</mn></msub><mo>→</mo><msub><mi>B</mi><mn>2</mn></msub><mo>→</mo><msub><mi>B</mi><mn>3</mn></msub></mrow><annotation encoding="application/x-tex">F_0\rightarrow F_1\rightarrow F_2\rightarrow F_3\rightarrow B_0\rightarrow B_1\rightarrow B_2\rightarrow B_3</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></td><td>均在末微批 <code>B_3</code> 打开 DP 同步；需同时在显存中保存全部 <code>A=4</code> 个微批的局部计算图与激活</td></tr>
+      <tr><td><strong>1F1B</strong> — stage 0（<code>warmup=1</code>）</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mn>0</mn></msub><mo>→</mo><msub><mi>F</mi><mn>1</mn></msub><mo>→</mo><msub><mi>B</mi><mn>0</mn></msub><mo>→</mo><msub><mi>F</mi><mn>2</mn></msub><mo>→</mo><msub><mi>B</mi><mn>1</mn></msub><mo>→</mo><msub><mi>F</mi><mn>3</mn></msub><mo>→</mo><msub><mi>B</mi><mn>2</mn></msub><mo>→</mo><msub><mi>B</mi><mn>3</mn></msub></mrow><annotation encoding="application/x-tex">F_0\rightarrow F_1\rightarrow B_0\rightarrow F_2\rightarrow B_1\rightarrow F_3\rightarrow B_2\rightarrow B_3</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></td><td>在 cooldown 的 <code>B_3</code> 同步；稳态期每做一次前向立刻跟一次反向并释放已完成微批的激活</td></tr>
+      <tr><td><strong>1F1B</strong> — stage 1（<code>warmup=0</code>）</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mn>0</mn></msub><mo>→</mo><msub><mi>B</mi><mn>0</mn></msub><mo>→</mo><msub><mi>F</mi><mn>1</mn></msub><mo>→</mo><msub><mi>B</mi><mn>1</mn></msub><mo>→</mo><msub><mi>F</mi><mn>2</mn></msub><mo>→</mo><msub><mi>B</mi><mn>2</mn></msub><mo>→</mo><msub><mi>F</mi><mn>3</mn></msub><mo>→</mo><msub><mi>B</mi><mn>3</mn></msub></mrow><annotation encoding="application/x-tex">F_0\rightarrow B_0\rightarrow F_1\rightarrow B_1\rightarrow F_2\rightarrow B_2\rightarrow F_3\rightarrow B_3</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></td><td>在 steady 的 <code>B_3</code> 同步；同时驻留激活数上限从 <code>O(A)</code> 压低至 <code>O(PP)</code></td></tr>
+  </tbody>
+</table></div>
+
+<p>量化分析 PP 必须分清<strong>激活驻留收益</strong>与<strong>流水线气泡（bubble）</strong>：经典 1F1B 相比 AFAB 的核心收益是大幅降低同时驻留的激活显存，但因为首尾仍存在填充（warmup）与排空（cooldown），在各阶段均衡且忽略通信的理想模型下，<code>P</code> 个 stage、<code>A</code> 个 micro-batch 的气泡时间占比仍为：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="理想流水线气泡时间占比公式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mi>P</mi><mo>−</mo><mn>1</mn></mrow><mrow><mi>A</mi><mo>+</mo><mi>P</mi><mo>−</mo><mn>1</mn></mrow></mfrac></mrow><annotation encoding="application/x-tex">\frac{P-1}{A+P-1}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.2757em;vertical-align:-0.4033em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8723em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">A</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.13889em;">P</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">P</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4033em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+
+<p>当 <code>P=2, A=4</code> 时，理论气泡占比为 <code>1/5 = 20%</code>。增大 <code>A</code> 能摊薄气泡，但在固定 global batch 下会迫使单个 micro-batch <code>b</code> 变小、降低单次 GEMM 算力利用率；更进一步压低气泡需要交错虚拟 stage（Interleaved 1F1B）或 Zero-Bubble 调度。通信账本方面，单条 FP32 边界激活 <code>(2, 8, 16)</code> 占 <code>1,024 B</code>，反向 <code>dH</code> 同为 <code>1,024 B</code>，<code>A=4</code> 时双方向合计传输 <code>8 KiB</code>（叠加 TP 时，由于 RowParallel 已还原完整 <code>C</code>，每个 TP rank 与下 stage 对应 TP rank 仍传输完整 <code>(B, T/CP, C)</code>）。</p>
+<div class="doc-callout">
+  <p><strong>Picotron 固定版本 PP 源码缺陷提示</strong>：静态核对提交 <code>59714b1b</code> 可发现，普通 <code>train_step</code> 将反传 loss 除以了 <code>grad_acc_steps</code>，而 <code>train_step_pipeline_afab</code> 与 <code>train_step_pipeline_1f1b</code> 仅在 <code>logging_loss</code> 中做了该除法，传入 <code>backward()</code> 的损失张量并未除以 <code>A</code>。因此在 <code>A &gt; 1</code> 时，打印 loss 看似正常，参数梯度却会被放大 <code>A</code> 倍。验证 PP 数值等价时，应先在 <code>A=1</code> 对齐单卡参考，修正反传缩放后再验证多 micro-batch 调度。</p>
+</div>
+
+<h3 id="context-parallelism">5.2 Context Parallelism（CP）：RingAttention、在线 Softmax 合并与 Zig-Zag 均衡</h3>
+<p>当单条序列长到单卡连激活都放不下时，<strong>CP</strong> 将同一条序列沿位置轴切分到多张卡。仍以长度 <code>T=8</code>（9 个 token 错位切片）、<code>CP=2</code> 为例：<code>cp_rank=0</code> 持有位置 <code>0..3</code>（输入 <code>[10..13]</code>，目标 <code>[11..14]</code>），<code>cp_rank=1</code> 持有位置 <code>4..7</code>（输入 <code>[14..17]</code>，目标 <code>[15..18]</code>）。后半段 Query 必须看到前半段的 Key/Value，且 RoPE 必须使用全局位置索引 <code>4..7</code> 而非从 0 重编（Picotron 在构造 <code>DecoderLayer</code> 时先生成完整 cos/sin，再由 <code>update_rope_for_context_parallel</code> 按 <code>cp_rank</code> 切片）。</p>
+<p><strong>RingAttention 前向与反向机制</strong>：各 rank 让自己的 <code>Q</code> 留在本地，把 <code>K, V</code> 沿 CP 逻辑环逐跳传递给邻居。<code>step=0</code> 时各卡计算本地块并施加因果 mask；后续轮次只汇总历史块（两卡例中，rank 0 收到 rank 1 的未来块 <code>4..7</code> 时跳过计算，rank 1 收到 rank 0 的历史块 <code>0..3</code> 时做全可见注意力；即便跳过计算，环上的配对收发也必须严格同步以防死锁）。由于各块的局部 Softmax 分母不同，绝不能直接平均输出，必须记录每块的 <code>log-sum-exp</code>（<code>l_1, l_2</code>）并按在线 Softmax 精确合并：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="RingAttention 合并 log-sum-exp 归一化项"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">ℓ</mi><mo>=</mo><mi>log</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi mathvariant="normal">ℓ</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo>+</mo><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi mathvariant="normal">ℓ</mi><mn>2</mn></msub><mo stretchy="false">)</mo><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">\ell=\log\!\left(\exp(\ell_1)+\exp(\ell_2)\right)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">ℓ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">lo<span style="margin-right:0.01389em;">g</span></span><span class="mspace" style="margin-right:-0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;">(</span><span class="mop">exp</span><span class="mopen">(</span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mop">exp</span><span class="mopen">(</span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mclose delimcenter" style="top:0em;">)</span></span></span></span></span></span></div>
+<div class="doc-math" tabindex="0" role="region" aria-label="RingAttention 在线 Softmax 输出合并公式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi mathvariant="normal">ℓ</mi><mn>1</mn></msub><mo>−</mo><mi mathvariant="normal">ℓ</mi><mo stretchy="false">)</mo><msub><mi>O</mi><mn>1</mn></msub><mo>+</mo><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi mathvariant="normal">ℓ</mi><mn>2</mn></msub><mo>−</mo><mi mathvariant="normal">ℓ</mi><mo stretchy="false">)</mo><msub><mi>O</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\exp(\ell_1-\ell)O_1+\exp(\ell_2-\ell)O_2</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">exp</span><span class="mopen">(</span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">ℓ</span><span class="mclose">)</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">exp</span><span class="mopen">(</span><span class="mord"><span class="mord">ℓ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">ℓ</span><span class="mclose">)</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+
+<p>反向传播中，本地 <code>Q</code> 的梯度直接累加在本 rank，而本地对远端 <code>K, V</code> 产生的梯度贡献 <code>dK, dV</code> 沿环累积并送回各自归属的 rank。同时注意两条独立通信链的分工：Ring 反向只解决了单次 Attention 内部的跨位置求导，而 <code>q_proj/k_proj/MLP</code> 等模型参数在 CP 各卡间仍是完整副本，必须跨 <code>cp_dp_group</code> 归约梯度——在固定版本 Picotron 的 <code>train.py</code> 中，仅在 <code>dp_world_size &gt; 1</code> 时才包装 <code>DataParallelBucket</code>，导致纯 CP（<code>DP=1, CP &gt; 1</code>）配置会漏掉复制参数的梯度同步，实验纯 CP 前需把包装条件改为检查 <code>dp_world_size * cp_world_size &gt; 1</code>。</p>
+<p><strong>因果三角负载不均与 Zig-Zag Ring Attention</strong>：连续切片在因果掩码下天然不均衡——对 <code>T=8</code>，位置 <code>0..3</code> 仅需计算 <code>1+2+3+4 = 10</code> 个有效 Q–K 对，而位置 <code>4..7</code> 需计算 <code>5+6+7+8 = 26</code> 个有效对（差 2.6 倍）。Ultrascale Playbook 给出的解法是 <strong>Zig-Zag 对称切分</strong>：将首尾位置配对分给各卡，例如两卡分别持有 <code>&#123;0, 1, 6, 7&#125;</code> 与 <code>&#123;2, 3, 4, 5&#125;</code>，双方有效 Q–K 对数立刻精准拉平为 <strong>18 vs 18</strong>（工程落地需同步调整输入/目标切片、RoPE 索引、因果 mask 与输出还原）。</p>
+
+
+<h2 id="four-d-grid-and-moe-ep">6. 4D 组合网格、Rank 跟踪与 5D 延伸（MoE + EP）</h2>
+
+<h3 id="four-d-grid-and-rank5">6.1 四维进程网格与 Rank 5 全生命周期跟踪</h3>
+<p>当同时打开四种并行时，系统遵守两条核心恒等式：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="Picotron 四维进程网格恒等式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">w</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">_</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">z</mi><mi mathvariant="normal">e</mi></mrow><mo>=</mo><mrow><mi mathvariant="normal">D</mi><mi mathvariant="normal">P</mi></mrow><mo>×</mo><mrow><mi mathvariant="normal">P</mi><mi mathvariant="normal">P</mi></mrow><mo>×</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi></mrow><mo>×</mo><mrow><mi mathvariant="normal">T</mi><mi mathvariant="normal">P</mi></mrow></mrow><annotation encoding="application/x-tex">\mathrm{world\_size}=\mathrm{DP}\times\mathrm{PP}\times\mathrm{CP}\times\mathrm{TP}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord"><span class="mord mathrm">world_size</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">DP</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">PP</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">CP</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">TP</span></span></span></span></span></span></div>
+<div class="doc-math" tabindex="0" role="region" aria-label="多维并行下的全局 Batch 计数公式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">g</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">_</mi><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">h</mi></mrow><mo>=</mo><mrow><mi mathvariant="normal">D</mi><mi mathvariant="normal">P</mi></mrow><mo>×</mo><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">_</mi><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">h</mi><mi mathvariant="normal">_</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">z</mi><mi mathvariant="normal">e</mi></mrow><mo>×</mo><mrow><mi mathvariant="normal">g</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">_</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">_</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">s</mi></mrow></mrow><annotation encoding="application/x-tex">\mathrm{global\_batch}=\mathrm{DP}\times\mathrm{micro\_batch\_size}\times\mathrm{gradient\_accumulation\_steps}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord"><span class="mord mathrm">global_batch</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">DP</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord"><span class="mord mathrm">micro_batch_size</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord"><span class="mord mathrm">gradient_accumulation_steps</span></span></span></span></span></span></div>
+
+<p>以 8 进程（<code>DP=2, PP=2, CP=1, TP=2</code>）为例，Picotron 的 <code>ProcessGroupManager</code> 按 <code>(DP, PP, CP, TP)</code> 行主序铺开全局 rank <code>0..7</code>，沿各个轴切出正交通信组：</p>
+
+<figure class="doc-figure" id="fig-6-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 6-1 Picotron 8 进程四维通信网格（DP=2, PP=2, CP=1, TP=2）（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-22.svg" alt="图 6-1 Picotron 8 进程四维通信网格（DP=2, PP=2, CP=1, TP=2）：内层最紧凑的维度是 TP（[0,1], [2,3], [4,5], [6,7]），其次是 PP（[0,2], [1,3], [4,6], [5,7]），最外层是 DP（[0,4], [1,5], [2,6], [3,7]）。" loading="lazy">
+  </div>
+  <figcaption>图 6-1 Picotron 8 进程四维通信网格（DP=2, PP=2, CP=1, TP=2）：内层最紧凑的维度是 TP（[0,1], [2,3], [4,5], [6,7]），其次是 PP（[0,2], [1,3], [4,6], [5,7]），最外层是 DP（[0,4], [1,5], [2,6], [3,7]）。（<a href="/images/llm-pretraining-nanogpt/figure-22.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>这一排布顺序暗含了关键的硬件拓扑直觉：若将该作业部署到 <strong>2 台机器 × 每台 4 GPU</strong>，连续 global rank 会自动把 <code>0..3</code> 放在节点 0、<code>4..7</code> 放在节点 1——于是<strong>高频层内通信的 TP 与激活传输的 PP 全部留在节点内高速 NVLink 域，而可与反向计算充分重叠的 DP 梯度桶通信才跨越节点间网络</strong>（验证网格坐标的独立脚本见 <code>labs/picotron/rank_grid_check.py</code>）。</p>
+
+<p class="doc-code-label">2 节点 × 4 GPU 启动 8 进程 DP=2, PP=2, CP=1, TP=2 组合并行作业</p>
+<pre class="doc-code"><code class="language-bash"># 2 台节点 × 每台 4 GPU（总 8 进程）：DP=2, PP=2, CP=1, TP=2
+# 节点 0 设置 NODE_RANK=0，节点 1 设置 NODE_RANK=1；MASTER_ADDR 设为节点 0 可达地址
+torchrun --nnodes=2 --nproc_per_node=4 --node_rank "$NODE_RANK" \
+  --master_addr "$MASTER_ADDR" --master_port 29570 \
+  train.py --config study_runs/eight/config.json</code></pre>
+
+<p><strong>端到端跟踪 <code>rank 5</code>（位于节点 1 的 <code>local_rank=1</code>，坐标 <code>dp=1, pp=0, cp=0, tp=1</code>）</strong>，把启动、前向、反向、更新与落盘全部串成一条线：</p>
+<ol>
+  <li><strong>启动与建模顺序</strong>：先在 <code>meta</code> 设备构建模型结构（避免完整参数常驻），再依次执行 TP 模块替换与 PP 层裁剪（<code>rank 5</code> 只留词表后半段 <code>[32, 64)</code> 的 embedding 与第 0、1 层的第 2 份 TP 分片，负责 2 个 Q 头与 1 个 KV 头），随后物化本卡参数、调用 <code>reset_parameters()</code>、挂接 DP 梯度桶，<strong>最后才把最终参数对象交给 AdamW</strong>（若先建优化器再做 TP 替换，优化器会握着失效的旧参数）。</li>
+  <li><strong>前向接力</strong>：<code>DistributedSampler</code> 仅按 <code>dp_rank=1</code> 分配样本（与 <code>rank 4/6/7</code> 共享同批数据）；<code>rank 5</code> 与本机 <code>rank 4</code> 协作完成词表 AllReduce 与前两层 TP 运算，将 <code>(2, 8, 16)</code> 边界激活发给本机 <code>rank 7</code>（<code>pp=1, tp=1</code>）；<code>rank 7</code> 算完后两层并与 <code>rank 6</code> AllGather 完整词表 logits 计算 loss。</li>
+  <li><strong>反向与更新</strong>：<code>rank 7</code> 将边界梯度 <code>dH</code> 传回 <code>rank 5</code>；<code>rank 5</code> 对本地前两层反传，期间与 <code>rank 4</code> 做 TP 反向 AllReduce，同时参数 hook 把局部梯度写入 FP32 桶并与跨机节点 0 上持有同一参数分片的 <code>rank 1</code>（<code>dp=0, pp=0, tp=1</code>）做 DP 桶归约。等待桶完成后，<code>rank 5</code> 独立执行本地 <code>optimizer.step()</code> 更新自己持有的参数分片与优化器状态，随后调用 <code>model.reset()</code> 清桶。</li>
+  <li><strong>保存与日志分工</strong>：<code>CheckpointManager</code> 按 <code>(tp, pp)</code> 分片落盘，仅由 <code>dp=0, cp=0</code> 的 <code>rank 0..3</code> 写出四份分片文件，<code>rank 5</code> 不重复写副本；训练 loss 日志由处于末 stage 的 <code>(dp=0, pp=1, cp=0, tp=0)</code> 即 <strong><code>rank 2</code></strong> 负责打印，而非固定 global rank 0。注意源码默认只让 global rank 0 下载 <code>safetensors</code>，多机运行前必须确保共享目录对全部节点可见。</li>
+</ol>
+
+<h3 id="moe-and-ep-5d">6.2 5D 并行延伸：MoE 架构与 Expert Parallelism（EP）</h3>
+<p>当稠密模型继续扩大算力成本过高时，现代超大规模模型普遍转向 <strong>稀疏 Top-k MoE（Mixture of Experts）</strong>：用多个独立的专家 MLP 替代稠密 MLP，每个 token 由可学习路由器（router）仅激活少数 <code>K</code> 个专家，从而解耦“总参数容量”与“单 token 计算量”。<strong>EP（Expert Parallelism，专家并行）</strong>则是把不同专家分布到不同 rank 上执行的分布式机制（MoE 是模型结构，EP 是并行执行方式；单卡也能跑 MoE，EP 也不同于把单个专家矩阵切开的 TP）。</p>
+<p>设源 rank 本地有 <code>N = B × T</code> 个 token 隐藏向量 <code>X (N, C)</code>，总专家数 <code>E=4</code>、每 token 选 <code>K=2</code> 个专家，分布于 2 个 EP rank（各持 2 个专家），一次 MoE/EP 前向走完四步数据流：</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>EP 阶段</th><th>张量变换与通信操作</th><th>必须保存的路由与反向元数据</th></tr></thead>
+  <tbody>
+      <tr><td>1. Router 路由打分</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mi>X</mi><msubsup><mi>W</mi><mi>R</mi><mi mathvariant="sans-serif">T</mi></msubsup><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><mi>N</mi><mo>×</mo><mi>E</mi></mrow></msup></mrow><annotation encoding="application/x-tex">R=XW_R^{\mathsf T}\in\mathbb{R}^{N\times E}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.1244em;vertical-align:-0.2753em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-2.4247em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.00773em;">R</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathsf mtight">T</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2753em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8413em;"></span><span class="mord"><span class="mord mathbb">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8413em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.10903em;">N</span><span class="mbin mtight">×</span><span class="mord mathnormal mtight" style="margin-right:0.05764em;">E</span></span></span></span></span></span></span></span></span></span></span></span></span> -&gt; 选 top-k 专家编号 <code>(N, K)</code> 与归一化合并权重 <code>(N, K)</code></td><td>区分整数编号（路由分发用）与浮点权重（合并及反传用）</td></tr>
+      <tr><td>2. Dispatch 分发</td><td>按选中专家展开为 <code>NK</code> 行任务，经 <strong>AllToAll</strong>（可变长）发往目标专家所在 rank</td><td>记录源 rank、原 token 下标与置换索引；各对 rank 收发计数必须严格匹配</td></tr>
+      <tr><td>3. 专家计算</td><td>专家 <code>e</code> 独立处理收到的 <span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>X</mi><mi>e</mi></msub><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><msub><mi>n</mi><mi>e</mi></msub><mo>×</mo><mi>C</mi></mrow></msup></mrow><annotation encoding="application/x-tex">X_e\in\mathbb{R}^{n_e\times C}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">e</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8413em;"></span><span class="mord"><span class="mord mathbb">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8413em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1645em;"><span style="top:-2.357em;margin-left:0em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">e</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span><span class="mbin mtight">×</span><span class="mord mathnormal mtight" style="margin-right:0.07153em;">C</span></span></span></span></span></span></span></span></span></span></span></span></span>，输出同形状</td><td><code>n_e</code> 随数据动态变化，各专家负载不等甚至可能为 0</td></tr>
+      <tr><td>4. Combine 送回合并</td><td>经第二次 <strong>AllToAll</strong> 送回源 rank，逆置换后按权重加权求和还原 <code>(N, C)</code></td><td>恢复原 token 顺序；展开的 <code>NK</code> 项任务绝不计为额外的 global batch</td></tr>
+  </tbody>
+</table></div>
+
+<p>合并输出严格表达为（其中 <span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>∑</mo><mrow><mi>e</mi><mo>∈</mo><msub><mi mathvariant="script">K</mi><mi>i</mi></msub></mrow></msub><msub><mi>α</mi><mrow><mi>i</mi><mo separator="true">,</mo><mi>e</mi></mrow></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\sum_{e\in\mathcal{K}_i}\alpha_{i,e}=1</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.1498em;vertical-align:-0.3998em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1786em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">e</span><span class="mrel mtight">∈</span><span class="mord mtight"><span class="mord mathcal mtight" style="margin-right:0.01445em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3281em;"><span style="top:-2.357em;margin-left:-0.0144em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3998em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0037em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">e</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>，且跨所有源 rank 的专家任务总数满足 <span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>∑</mo><mi>e</mi></msub><msub><mi>n</mi><mi>e</mi></msub><mo>=</mo><mi>K</mi><msub><mo>∑</mo><mi>r</mi></msub><msub><mi>N</mi><mi>r</mi></msub></mrow><annotation encoding="application/x-tex">\sum_e n_e=K\sum_r N_r</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.0497em;vertical-align:-0.2997em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.0017em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">e</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2997em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">e</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0497em;vertical-align:-0.2997em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.0017em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2997em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.02778em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>）：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="稀疏 Top-k MoE 加权合并公式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>=</mo><msub><mo>∑</mo><mrow><mi>e</mi><mo>∈</mo><msub><mi mathvariant="script">K</mi><mi>i</mi></msub></mrow></msub><msub><mi>α</mi><mrow><mi>i</mi><mo separator="true">,</mo><mi>e</mi></mrow></msub><msub><mi>f</mi><mi>e</mi></msub><mo stretchy="false">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">y_i=\sum_{e\in\mathcal{K}_i}\alpha_{i,e}f_e(x_i)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.1498em;vertical-align:-0.3998em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1786em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">e</span><span class="mrel mtight">∈</span><span class="mord mtight"><span class="mord mathcal mtight" style="margin-right:0.01445em;">K</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3281em;"><span style="top:-2.357em;margin-left:-0.0144em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3998em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0037em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight">e</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">e</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></div>
+
+<p>EP 的两大工程难点在于<strong>反向双路径与负载不均</strong>：① 反向传播时，输出梯度既要沿 Combine/Dispatch 逆链路回传给各专家生成专家权重梯度和输入梯度，还要把输入梯度累加来自 Router 连续路由权重的梯度贡献（离散 top-k 编号本身不可微）；② 热门专家收到过多 token（<code>n_e</code> 远高于均值）会成为拖慢整组同步的瓶颈，因此生产 MoE 系统普遍引入辅助负载均衡损失（aux loss）、无辅助损失偏置调节或 token capacity 策略，同时<strong>专家参数的梯度同步组（仅在持有同名专家副本的 rank 间归约）与 Attention/Norm/Router 等非专家参数的同步组相互独立</strong>。</p>
+
+<h3 id="picotron-verification-roadmap">6.3 递进式验证路线与关键观测点</h3>
+<p>不论阅读 Picotron 还是自研多维并行训练器，遵循“先数学对齐，再看吞吐”的四阶验证纪律，并优先固定追踪同一参数（如 <code>decoder_layers.0.attention.q_proj.weight</code>，注意 DP 包装后带 <code>module.</code> 前缀、PP 保留全局层号）：</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>验证阶段</th><th>配置（DP/TP/PP/CP）</th><th>验收证据与核对重点</th></tr></thead>
+  <tbody>
+      <tr><td>1. 单卡基线</td><td><code>1 / 1 / 1 / 1</code>（1 进程）</td><td>记录首步 loss、指定参数初值/梯度/更新量及 checkpoint 恢复</td></tr>
+      <tr><td>2. 单项两卡</td><td>分别将 DP、TP、PP 设为 2（各 2 进程）</td><td>同一份初始权重切分与相同样本下，拼回参数梯度与单卡参考逐值核对；PP 首轮先用 <code>A=1</code></td></tr>
+      <tr><td>3. CP 专项</td><td><code>1 / 1 / 1 / 2</code>（2 进程）</td><td>先修补纯 CP 复制参数梯度同步入口，再分别校验 Attention 前向、<code>dQ/dK/dV</code> 与全参数更新</td></tr>
+      <tr><td>4. 多维与跨机组合</td><td><code>2/2/1/1</code> -&gt; <code>2/2/2/1</code>（8 进程）</td><td>核对 <code>ProcessGroupManager</code> 组映射、各阶段耗时分布与气泡占比；跨机确认共享存储可见性</td></tr>
+  </tbody>
+</table></div>
+
+<p>配套的 Picotron 配置生成脚本（<code>labs/picotron/make_study_config.py</code>）、4D 网格检验脚本（<code>labs/picotron/rank_grid_check.py</code>）、TP 两卡 MLP 对照脚本（<code>labs/distributed/tp_mlp_demo.py</code>）以及四大集合原语验证与带宽探测工具（<code>labs/distributed/collective_probe.py</code>），均已收拢于 <a href="/downloads/llm-pretraining-nanogpt/nanogpt-learning-labs.zip"><code>nanogpt-learning-labs.zip</code></a>。</p>
+
+
+<div class="series-nav">
+  <p><strong>系列延伸阅读</strong>：大模型训练与推理专题由以下四篇独立长文组成，按需阅读或跳转：</p>
+  <ul>
+    <li><a href="/2026/12/12/llm-pretraining-pytorch-gpu-basics/">《PyTorch 训练与 GPU 执行基础》</a>：前置基础：Tensor 布局、Autograd、优化器状态、PyTorch Dispatcher、GPU/SM/显存层级、AMP 混合精度与显存/算力账本</li>
+    <li><a href="/2026/10/20/llm-pretraining-nanogpt/">《大模型预训练入门与 nanoGPT 源码详解》</a>：工程主线：Decoder-only GPT 架构、nanoGPT 源码与训练循环、单机 DDP、FSDP2 状态分片、多机扩展与现代 LLM 演进</li>
+    <li><strong>《从 Picotron 读懂 4D/5D 分布式并行训练》（本篇）</strong>：分布式进阶：从 Picotron 源码拆解 4D/5D 并行（DP / TP / SP / PP / CP / EP）、通信原语、通信/气泡定量模型与多维进程网格</li>
+    <li><a href="/2026/09/20/llm-inference-nano-vllm/">《大模型推理入门与 nano-vLLM 源码详解》</a>：推理衔接：训练完成后进入 Prefill/Decode、KV Cache、PagedAttention 与 nano-vLLM 源码详解</li>
+  </ul>
+  <p>配套实践脚本包：<a href="/downloads/llm-pretraining-nanogpt/nanogpt-learning-labs.zip"><code>nanogpt-learning-labs.zip</code></a>（统一基于 Python 3.12 与 PyTorch 2.9.x，含基础验证脚本、独立最小 GPT、nanoGPT 观测/DDP/FSDP2 验收脚本与通信探测工具）。</p>
+</div>
+
+</div>
+
+  </div>
+</article>
+
+        
+          <div id="footer-post-container">
+  <div id="footer-post">
+
+    <div id="nav-footer" style="display: none">
+      <ul>
+         
+          <li><a href="/">Home</a></li>
+         
+          <li><a href="/categories/technology">Technology</a></li>
+         
+          <li><a href="/categories/life">Life</a></li>
+         
+          <li><a href="/archives/">Archives</a></li>
+         
+          <li><a href="/tags/">Tags</a></li>
+         
+          <li><a href="/about">About</a></li>
+        
+      </ul>
+    </div>
+
+    <div id="toc-footer" style="display: none">
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#parallelism-taxonomy"><span class="toc-number">1.</span> <span class="toc-text">1. 多维分布式并行全景：从数据分片到 4D&#x2F;5D 分工</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#picotron-overview"><span class="toc-number">2.</span> <span class="toc-text">2. Picotron 架构与单卡训练闭环</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#parallel-insertion-points"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 并行改造究竟落在模型的哪里（兼论 nanoGPT 的 TP&#x2F;PP 边界）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#picotron-single-gpu-baseline"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 Picotron 单卡闭环与统一手算配置</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#data-parallel-bucket"><span class="toc-number">3.</span> <span class="toc-text">3. Data Parallelism（DP）：FP32 梯度桶与异步归约接力</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#tensor-and-sequence-parallel"><span class="toc-number">4.</span> <span class="toc-text">4. Tensor Parallelism（TP）与 Sequence Parallelism（SP）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#megatron-col-row-tp"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Megatron 列并行接行并行原理与通信消除</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#picotron-tp-modules-and-autograd"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 Picotron TP 模块替换表与 Autograd 通信对称性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sequence-parallelism-sp"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 延伸：Megatron 风格 Sequence Parallelism（SP）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#pipeline-and-context-parallel"><span class="toc-number">5.</span> <span class="toc-text">5. Pipeline Parallelism（PP）与 Context Parallelism（CP）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#pipeline-parallelism"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 Pipeline Parallelism（PP）：跨 Stage 梯度接力、AFAB 与 1F1B</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#context-parallelism"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 Context Parallelism（CP）：RingAttention、在线 Softmax 合并与 Zig-Zag 均衡</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#four-d-grid-and-moe-ep"><span class="toc-number">6.</span> <span class="toc-text">6. 4D 组合网格、Rank 跟踪与 5D 延伸（MoE + EP）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#four-d-grid-and-rank5"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 四维进程网格与 Rank 5 全生命周期跟踪</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#moe-and-ep-5d"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 5D 并行延伸：MoE 架构与 Expert Parallelism（EP）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#picotron-verification-roadmap"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 递进式验证路线与关键观测点</span></a></li></ol></li></ol>
+    </div>
+
+    <div id="share-footer" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&text=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&is_video=false&description=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=从 Picotron 读懂 4D/5D 分布式并行训练&body=Check out this article: https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&title=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&name=从 Picotron 读懂 4D/5D 分布式并行训练&description="><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/12/12/llm-pretraining-picotron-parallelism/&t=从 Picotron 读懂 4D/5D 分布式并行训练"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+
+    <div id="actions-footer">
+        
+        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+        
+        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
+        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
+        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
+        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
+    </div>
+
+  </div>
+</div>
+
+        
+        <footer id="footer">
+  <div class="footer-left">
+    Copyright &copy;
+    
+    
+    2017-2026
+    duanmeng
+  </div>
+  <div class="footer-right">
+    <nav>
+      <ul>
+        <!--
+       --><li><a href="/">Home</a></li><!--
+     --><!--
+       --><li><a href="/categories/technology">Technology</a></li><!--
+     --><!--
+       --><li><a href="/categories/life">Life</a></li><!--
+     --><!--
+       --><li><a href="/archives/">Archives</a></li><!--
+     --><!--
+       --><li><a href="/tags/">Tags</a></li><!--
+     --><!--
+       --><li><a href="/about">About</a></li><!--
+     -->
+      </ul>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <!-- styles -->
+
+
+ 
+  <link
+    rel="preload"
+    href="/lib/font-awesome/css/all.min.css"
+    as="style"
+    onload="this.onload=null;this.rel='stylesheet'"
+  />
+  <noscript
+    ><link
+      rel="stylesheet"
+      href="/lib/font-awesome/css/all.min.css"
+  /></noscript>
+
+
+
+  
+    <script defer src="/lib/mermaid/mermaid.min.js"></script>
+  
+  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
+  <script defer src="/js/mermaid-init.js"></script>
+
+
+    <!-- jquery -->
+ 
+  
+<script src="/lib/jquery/jquery.min.js"></script>
+
+
+
+
+
+<!-- clipboard -->
+
+   
+    
+<script src="/lib/clipboard/clipboard.min.js"></script>
+
+  
+  <script type="text/javascript">
+  $(function() {
+    // copy-btn HTML
+    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
+    btn += '<i class="far fa-clone"></i>';
+    btn += '</span>'; 
+    // mount it!
+    $(".highlight table").before(btn);
+    var clip = new ClipboardJS('.btn-copy', {
+      text: function(trigger) {
+        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
+      }
+    });
+    clip.on('success', function(e) {
+      e.trigger.setAttribute('aria-label', "Copied!");
+      e.clearSelection();
+    })
+  })
+  </script>
+
+
+<script src="/js/main.js"></script>
+
+<!-- search -->
+
+<!-- Google Analytics -->
+
+<!-- Baidu Analytics -->
+
+<!-- Cloudflare Analytics -->
+
+<!-- Umami Analytics -->
+
+<!-- Disqus Comments -->
+
+<!-- utterances Comments -->
+
+</body>
+</html>

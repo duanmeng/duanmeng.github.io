@@ -16,7 +16,6 @@
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-01.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-02.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-03.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-04.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-05.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-06.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-07.svg">
@@ -29,12 +28,12 @@
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-14.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-15.svg">
 <meta property="article:published_time" content="2026-09-29T04:00:00.000Z">
-<meta property="article:modified_time" content="2026-09-28T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-11T16:00:00.000Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="C++">
 <meta property="article:tag" content="Velox">
-<meta property="article:tag" content="Vectorization">
 <meta property="article:tag" content="Hive">
+<meta property="article:tag" content="Vectorization">
 <meta property="article:tag" content="Query Engine">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-01.svg">
@@ -133,15 +132,15 @@
 @media(max-width:680px) { .hive-data-source-article .hive-toc ol { columns:1; } }
 &lt;/style&gt;
 &lt;div class=&#34;hive-data-source-article&#34;&gt;
-&lt;p&gt;&lt;strong&gt;HiveDataSource 是 Velox Hive connector 中执行文件扫描的对象。&lt;/strong&gt;它把 TableScan 提供的输出列、过滤条件和列句柄，转换成文件 reader 能执行的读取要求；再把一个个 split 中的文件数据、分区值和文件信息，组织成下游算子使用的 RowVector。它处在查询执行与文件格式之间：向上遵守 DataSource 的 split / batch 协议，向下通过 DWIO 接口使用 Parquet、DWRF、Nimble 等 reader。&lt;/p&gt;
-&lt;p&gt;读这层代码，需要同时看 &lt;code&gt;HiveDataSource&lt;/code&gt; 与它的基类 &lt;code&gt;FileDataSource&lt;/code&gt;。当前实现已经把表达式处理、ScanSpec 构造、输出整理、动态过滤和统计放在公共基类中；Hive 子类主要补充 bucket conversion、rowId 和 HiveSplitReader 的创建。本文从查询进入 TableScan 开始，解释这些对象如何协作，以及“先读过滤列、再读表达式依赖、最后物化输出列”究竟由哪一层实现。&lt;/p&gt;
-&lt;p class=&#34;source-note&#34;&gt;源码基准：2026-09-29 从 Velox 上游 main 抓取的 &lt;a href=&#34;https://github.com/facebookincubator/velox/commit/48883e8521b2aea36149f910843a7bbc737e8492&#34;&gt;48883e8521b2&lt;/a&gt;。正文以普通 CPU Hive 扫描为主；公共扩展点与格式专属能力分别注明。C++ 块是该版本的源码连续片段；SQL、schema 和行号算例用于说明语义，算例由独立脚本核对，未为本文编译整个 Velox。Parquet 的 page、levels、decoder 与 I/O 细节见配套文章 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader&lt;/a&gt;。&lt;/p&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
+&lt;p&gt;&lt;strong&gt;&lt;code&gt;HiveDataSource&lt;/code&gt; 是 Velox Hive connector 中连接 &lt;code&gt;TableScan&lt;/code&gt; 调度层与 DWIO 文件读取器的执行节点。&lt;/strong&gt;它继承自 &lt;code&gt;velox/connectors/common/&lt;/code&gt; 下的公共文件扫描基类 &lt;code&gt;connector::FileDataSource&lt;/code&gt;：公共基类掌管查询契约、&lt;code&gt;FileScanState&lt;/code&gt;（静态过滤、&lt;code&gt;ScanSpec&lt;/code&gt;、&lt;code&gt;MetadataFilter&lt;/code&gt; 与 &lt;code&gt;readerProducedType&lt;/code&gt;）、残余表达式求值、输出包装与 I/O 统计汇总；&lt;code&gt;HiveDataSource&lt;/code&gt; 在此之上叠加分桶剪枝（&lt;code&gt;skipSplit&lt;/code&gt;）、动态过滤触发的分桶位图刷新、分桶转换（&lt;code&gt;setupBucketConversion&lt;/code&gt;）、五字段 &lt;code&gt;rowId&lt;/code&gt; 组装以及 &lt;code&gt;HiveSplitReader&lt;/code&gt; 构造。&lt;/p&gt;
+&lt;p&gt;本文是 Velox 文件扫描三篇专题的第二篇，聚焦 &lt;strong&gt;TableScan ↔ Driver 驱动循环、Split 生命周期与动态 Filter 交互、&lt;code&gt;AsyncSource&lt;/code&gt; 异步预取/取消状态机，以及 &lt;code&gt;RuntimeMetric&lt;/code&gt; 与 I/O 观测排查&lt;/strong&gt;。文中所有源码、路径与行号均核对并固定至 2026-12-10 的 Velox &lt;code&gt;origin/main&lt;/code&gt; commit &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae&#34;&gt;&lt;code&gt;05d349e1e5ed&lt;/code&gt;&lt;/a&gt;。&lt;/p&gt;
+&lt;p class=&#34;source-note&#34;&gt;专题分工：多 Connector 抽象契约、&lt;code&gt;FileScanState&lt;/code&gt; 通用主干以及 Hive / Iceberg / Paimon 横向对照见第一篇 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描&lt;/a&gt;；Parquet 侧的 RowGroup 预取、&lt;code&gt;ColumnVisitor&lt;/code&gt;、&lt;code&gt;PageReader&lt;/code&gt; 与 &lt;code&gt;DirectCoalescedLoad&lt;/code&gt; 见第三篇 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader&lt;/a&gt;；Driver 调度线程模型可配套参阅 &lt;a href=&#34;/2026/03/13/velox-task-driver/&#34;&gt;Velox Task &amp;amp; Driver&lt;/a&gt;。&lt;/p&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
   <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&t=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
 </ul>
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. HiveDataSource 的位置与职责</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-split-batch-walkthrough"><span class="toc-number">2.</span> <span class="toc-text">2. 从一条 SQL 走到最终 RowVector</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#lifetimes"><span class="toc-number">3.</span> <span class="toc-text">3. 查询、split 与 batch 的三种生命周期</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-schema"><span class="toc-number">4.</span> <span class="toc-text">4. 一条查询如何变成四种 schema 视图</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#alias-identity"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 别名改变输出名字，不改变文件字段身份</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#logical-schema"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 这里的 Type 都是 Velox 逻辑类型</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#filter-compilation"><span class="toc-number">5.</span> <span class="toc-text">5. 把 WHERE 拆成 reader filters 与 ExprSet</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#extract-predicates"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 能否下推取决于表达能力与布尔语义</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#hidden-inputs"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 表达式依赖必须变成内部可见的列</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-spec"><span class="toc-number">6.</span> <span class="toc-text">6. ScanSpec：列要求、裁剪与读取反馈放在一棵树中</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#subfield-union"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 裁剪的输入是全部使用需求的并集</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#channel-order"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 channel、subscript 与遍历顺序不能混为一谈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#materialization"><span class="toc-number">7.</span> <span class="toc-text">7. 过滤列、表达式列、payload 怎样依次物化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#who-reads"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 谁负责“先读什么”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#reuse-filter-values"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 已读过的过滤值直接复用</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lazy-index"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 两套行号通过 ColumnLoader 关联</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#eager-conditionals"><span class="toc-number">7.4.</span> <span class="toc-text">7.4 条件表达式为什么有时需要提前加载</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#prepare-split"><span class="toc-number">8.</span> <span class="toc-text">8. addSplit：打开文件之前和之后各做什么</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#open-file"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 从文件路径到格式 Reader</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#prune-position"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 分区剪枝不自动等于“完全没打开文件”</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#schema-evolution"><span class="toc-number">9.</span> <span class="toc-text">9. Schema evolution 不只是“缺一列补 null”</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#mapping-mode"><span class="toc-number">9.1.</span> <span class="toc-text">9.1 先回答字段身份，再谈类型适配</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#adapt-columns"><span class="toc-number">9.2.</span> <span class="toc-text">9.2 Hive 顶层适配的四个分支</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#nested-evolution"><span class="toc-number">9.3.</span> <span class="toc-text">9.3 嵌套结构与类型转换继续交给格式实现</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#partition-values"><span class="toc-number">10.</span> <span class="toc-text">10. 分区值、文件信息与 rowId 怎样成为向量</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#parse-partitions"><span class="toc-number">10.1.</span> <span class="toc-text">10.1 分区值是有类型的常量</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#constant-filters"><span class="toc-number">10.2.</span> <span class="toc-text">10.2 常量过滤决定整个 split 是否可能有结果</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#synthesized-row-id"><span class="toc-number">10.3.</span> <span class="toc-text">10.3 文件信息校验、row index 与 rowId</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#bucket-conversion"><span class="toc-number">11.</span> <span class="toc-text">11. Bucket conversion 为什么会改变读取列</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#next-protocol"><span class="toc-number">12.</span> <span class="toc-text">12. next 如何返回数据、空 batch 与结束信号</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#next-steps"><span class="toc-number">12.1.</span> <span class="toc-text">12.1 一个 batch 在 FileDataSource 中的顺序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#counts"><span class="toc-number">12.2.</span> <span class="toc-text">12.2 rowsScanned、reader 行数、最终输出行数</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#dynamic-filters"><span class="toc-number">13.</span> <span class="toc-text">13. 动态过滤怎样更新已经建立的扫描</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#merge-and-install"><span class="toc-number">13.1.</span> <span class="toc-text">13.1 合并在上游，安装在 DataSource</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#migration-filter"><span class="toc-number">13.2.</span> <span class="toc-text">13.2 已经在后台准备好的 split 怎么收到新条件</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#preload"><span class="toc-number">14.</span> <span class="toc-text">14. Split preload 如何提前准备下一个文件</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schedule-preload"><span class="toc-number">14.1.</span> <span class="toc-text">14.1 谁创建任务，谁真正执行</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#take-prepared"><span class="toc-number">14.2.</span> <span class="toc-text">14.2 接管 prepared DataSource 的三种情况</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-errors"><span class="toc-number">15.</span> <span class="toc-text">15. AsyncSource 的异常、通知与关闭</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#async-failure"><span class="toc-number">15.1.</span> <span class="toc-text">15.1 通知完成不等于执行成功</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#async-close"><span class="toc-number">15.2.</span> <span class="toc-text">15.2 cancel 与 close 不是强制打断 I&#x2F;O</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#memory-lifetime"><span class="toc-number">16.</span> <span class="toc-text">16. 上下文、内存池与延迟加载的安全边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#loaded-data"><span class="toc-number">16.1.</span> <span class="toc-text">16.1 保存已加载值与保存未执行的 loader 不同</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#extractions"><span class="toc-number">17.</span> <span class="toc-text">17. Subfield pruning、extraction 与输出后处理</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#io-metrics"><span class="toc-number">18.</span> <span class="toc-text">18. I&#x2F;O 统计怎样跨 split 与预加载累计</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-callback"><span class="toc-number">18.1.</span> <span class="toc-text">18.1 为什么 ScanBatchCallback 不能只量 next 前后的字节差</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-scheduling"><span class="toc-number">19.</span> <span class="toc-text">19. TableScan 如何控制 batch 与扫描并发</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#batch-sizing"><span class="toc-number">19.1.</span> <span class="toc-text">19.1 batch 大小同时考虑字节、行数与过滤率</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#yield-and-scale"><span class="toc-number">19.2.</span> <span class="toc-text">19.2 没有输出时也要让执行框架获得调度机会</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design"><span class="toc-number">20.</span> <span class="toc-text">20. 从这些实现看扫描层的设计取舍</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#design-contract"><span class="toc-number">20.1.</span> <span class="toc-text">20.1 把查询语义压到合适的位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#design-two-stages"><span class="toc-number">20.2.</span> <span class="toc-text">20.2 推迟物化，把已经做的工作留下来</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#design-adaptation"><span class="toc-number">20.3.</span> <span class="toc-text">20.3 静态计划加运行反馈，比固定列顺序更适应数据</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#design-preload"><span class="toc-number">20.4.</span> <span class="toc-text">20.4 把文件准备与消费解耦，但保持一次性所有权</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#source-guide"><span class="toc-number">21.</span> <span class="toc-text">21. 源码阅读路径与测试索引</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. HiveDataSource 与 FileDataSource 的继承分工</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-split-batch-walkthrough"><span class="toc-number">2.</span> <span class="toc-text">2. 一条 Hive SQL 的端到端执行与三级生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#lifetimes"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 查询、Split 与 Batch 三级生命周期</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-schema"><span class="toc-number">3.</span> <span class="toc-text">3. 查询契约衔接：Schema、谓词拆分、ScanSpec 与物化接力</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#alias-identity"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 四种 Schema 视图与隐藏依赖列</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-spec"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 子字段裁剪并集与三阶段物化接力</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#prepare-split"><span class="toc-number">4.</span> <span class="toc-text">4. Split 准备与 Hive 专属语义：开文件、Schema 演进、分区与分桶</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-evolution"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Schema Evolution：字段映射模式与跨 split 缺失列恢复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#partition-values"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 分区常量、Synthesized 校验、RowId 与 Bucket Conversion</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#next-protocol"><span class="toc-number">5.</span> <span class="toc-text">5. DataSource::next 四态协议与计数口径</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-scheduling"><span class="toc-number">6.</span> <span class="toc-text">6. TableScan 与 Driver 驱动循环：阻塞、Yield、Batch 缩放与并发</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#driver-loop"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 TableScan::getOutput 内部循环与四种 BlockingReason</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#batch-sizing"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Batch 动态缩放与 Scan Scale-Up 反馈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#dynamic-filters"><span class="toc-number">7.</span> <span class="toc-text">7. 动态过滤与运行期扫描更新：锁协调、分桶位图与缓存失效</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#preload"><span class="toc-number">8.</span> <span class="toc-text">8. Split Preload：后台准备与前台接管的完整时序</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schedule-preload"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 预加载配额与闭包捕获寿命</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#take-prepared"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 前台接管与 setFromDataSource 安全顺序</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-errors"><span class="toc-number">9.</span> <span class="toc-text">9. AsyncSource 状态机：异常传递、取消语义与关闭清理</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#memory-lifetime"><span class="toc-number">10.</span> <span class="toc-text">10. 上下文、内存池、延迟加载与 Extraction 安全边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#ctx-pools"><span class="toc-number">10.1.</span> <span class="toc-text">10.1 ConnectorQueryCtx 的双内存池与串行约束</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#extractions"><span class="toc-number">10.2.</span> <span class="toc-text">10.2 Extraction、输出后处理与格式边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#io-metrics"><span class="toc-number">11.</span> <span class="toc-text">11. RuntimeMetric、ScanBatchCallback 与 I&#x2F;O 观测排查</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-callback"><span class="toc-number">11.1.</span> <span class="toc-text">11.1 ScanBatchCallback 全读累计口径（05d349e1e5ed）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting"><span class="toc-number">11.2.</span> <span class="toc-text">11.2 典型扫描性能排障决策表</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design"><span class="toc-number">12.</span> <span class="toc-text">12. 调度与预取层的设计取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#source-guide"><span class="toc-number">13.</span> <span class="toc-text">13. 源码阅读路径、测试索引与三篇联动</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -259,378 +258,114 @@
 @media(max-width:680px) { .hive-data-source-article .hive-toc ol { columns:1; } }
 </style>
 <div class="hive-data-source-article">
-<p><strong>HiveDataSource 是 Velox Hive connector 中执行文件扫描的对象。</strong>它把 TableScan 提供的输出列、过滤条件和列句柄，转换成文件 reader 能执行的读取要求；再把一个个 split 中的文件数据、分区值和文件信息，组织成下游算子使用的 RowVector。它处在查询执行与文件格式之间：向上遵守 DataSource 的 split / batch 协议，向下通过 DWIO 接口使用 Parquet、DWRF、Nimble 等 reader。</p>
-<p>读这层代码，需要同时看 <code>HiveDataSource</code> 与它的基类 <code>FileDataSource</code>。当前实现已经把表达式处理、ScanSpec 构造、输出整理、动态过滤和统计放在公共基类中；Hive 子类主要补充 bucket conversion、rowId 和 HiveSplitReader 的创建。本文从查询进入 TableScan 开始，解释这些对象如何协作，以及“先读过滤列、再读表达式依赖、最后物化输出列”究竟由哪一层实现。</p>
-<p class="source-note">源码基准：2026-09-29 从 Velox 上游 main 抓取的 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/commit/48883e8521b2aea36149f910843a7bbc737e8492">48883e8521b2</a>。正文以普通 CPU Hive 扫描为主；公共扩展点与格式专属能力分别注明。C++ 块是该版本的源码连续片段；SQL、schema 和行号算例用于说明语义，算例由独立脚本核对，未为本文编译整个 Velox。Parquet 的 page、levels、decoder 与 I/O 细节见配套文章 <a href="/2026/09/26/velox-parquet-selective-reader/">Velox Parquet SelectiveReader</a>。</p>
+<p><strong><code>HiveDataSource</code> 是 Velox Hive connector 中连接 <code>TableScan</code> 调度层与 DWIO 文件读取器的执行节点。</strong>它继承自 <code>velox/connectors/common/</code> 下的公共文件扫描基类 <code>connector::FileDataSource</code>：公共基类掌管查询契约、<code>FileScanState</code>（静态过滤、<code>ScanSpec</code>、<code>MetadataFilter</code> 与 <code>readerProducedType</code>）、残余表达式求值、输出包装与 I/O 统计汇总；<code>HiveDataSource</code> 在此之上叠加分桶剪枝（<code>skipSplit</code>）、动态过滤触发的分桶位图刷新、分桶转换（<code>setupBucketConversion</code>）、五字段 <code>rowId</code> 组装以及 <code>HiveSplitReader</code> 构造。</p>
+<p>本文是 Velox 文件扫描三篇专题的第二篇，聚焦 <strong>TableScan ↔ Driver 驱动循环、Split 生命周期与动态 Filter 交互、<code>AsyncSource</code> 异步预取/取消状态机，以及 <code>RuntimeMetric</code> 与 I/O 观测排查</strong>。文中所有源码、路径与行号均核对并固定至 2026-12-10 的 Velox <code>origin/main</code> commit <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae"><code>05d349e1e5ed</code></a>。</p>
+<p class="source-note">专题分工：多 Connector 抽象契约、<code>FileScanState</code> 通用主干以及 Hive / Iceberg / Paimon 横向对照见第一篇 <a href="/2026/10/21/velox-data-source-main/">Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</a>；Parquet 侧的 RowGroup 预取、<code>ColumnVisitor</code>、<code>PageReader</code> 与 <code>DirectCoalescedLoad</code> 见第三篇 <a href="/2026/09/26/velox-parquet-selective-reader/">Velox Parquet SelectiveReader</a>；Driver 调度线程模型可配套参阅 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>。</p>
 <span id="more"></span>
-<nav aria-label="文章目录" class="hive-toc"><p>阅读目录</p><ol><li><a href="#architecture">1. HiveDataSource 的位置与职责</a></li><li><a href="#lifetimes">3. 查询、split 与 batch 的三种生命周期</a></li><li><a href="#query-schema">4. 一条查询如何变成四种 schema 视图</a></li><li><a href="#filter-compilation">5. 把 WHERE 拆成 reader filters 与 ExprSet</a></li><li><a href="#scan-spec">6. ScanSpec：列要求、裁剪与读取反馈放在一棵树中</a></li><li><a href="#materialization">7. 过滤列、表达式列、payload 怎样依次物化</a></li><li><a href="#prepare-split">8. addSplit：打开文件之前和之后各做什么</a></li><li><a href="#schema-evolution">9. Schema evolution 不只是“缺一列补 null”</a></li><li><a href="#partition-values">10. 分区值、文件信息与 rowId 怎样成为向量</a></li><li><a href="#bucket-conversion">11. Bucket conversion 为什么会改变读取列</a></li><li><a href="#next-protocol">12. next 如何返回数据、空 batch 与结束信号</a></li><li><a href="#dynamic-filters">13. 动态过滤怎样更新已经建立的扫描</a></li><li><a href="#preload">14. Split preload 如何提前准备下一个文件</a></li><li><a href="#async-errors">15. AsyncSource 的异常、通知与关闭</a></li><li><a href="#memory-lifetime">16. 上下文、内存池与延迟加载的安全边界</a></li><li><a href="#extractions">17. Subfield pruning、extraction 与输出后处理</a></li><li><a href="#io-metrics">18. I/O 统计怎样跨 split 与预加载累计</a></li><li><a href="#scan-scheduling">19. TableScan 如何控制 batch 与扫描并发</a></li><li><a href="#design">20. 从这些实现看扫描层的设计取舍</a></li><li><a href="#source-guide">21. 源码阅读路径与测试索引</a></li></ol></nav>
-<p>执行流程与相关实现核对于 2026-09-29，Velox 源码版本为 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/48883e8521b2aea36149f910843a7bbc737e8492"><code>48883e8521b2</code></a>。下文源码节选、历史资料和宿主集成引用各自注明版本；教学输入用于解释状态变化，未作为性能基准运行。</p><h2 id="architecture">1. HiveDataSource 的位置与职责</h2>
-<p>TableScan 是执行计划里的源算子，DataSource 是 connector 提供的扫描对象。一个 TableScan 从 Task 取得 split，把 split 交给 DataSource，再反复调用 <code>next()</code> 取 batch。HiveDataSource 并不负责把 SQL 解析成执行计划，也不会自行枚举整个表的目录、询问 metastore 后决定扫描哪些分区；表句柄、列句柄和 split 的构造来自宿主系统及其计划转换、split 生成过程。</p>
-<figure class="doc-figure" id="figure-01"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="Hive connector 的公共基类、Hive 扩展与格式 reader 的边界" loading="lazy" src="/images/velox-hive-data-source/figure-01.svg" width="1280"></div><figcaption>图 1 · Hive connector 的公共基类、Hive 扩展与格式 reader 的边界　<a href="/images/velox-hive-data-source/figure-01.svg">打开原图</a></figcaption></figure>
-<div class="doc-table" tabindex="0"><table><thead><tr><th>对象</th><th>输入</th><th>主要责任</th><th>不应混入本层的责任</th></tr></thead><tbody>
-<tr><td>TableScan</td><td>计划节点、Task 的 split 队列</td><td>创建 DataSource、推进 split、选择 batch 大小、记录阻塞与扫描统计</td><td>解析 Parquet page、直接调度每个 leaf decoder</td></tr>
-<tr><td>HiveConnector</td><td>outputType、TableHandle、assignments、ConnectorQueryCtx</td><td>创建 HiveDataSource，提供配置、文件句柄工厂和 I/O executor</td><td>保存某个 batch 的选择向量</td></tr>
-<tr><td>FileDataSource</td><td>查询级列要求与表达式</td><td>构造 ScanSpec / ExprSet，管理 splitReader，执行 remaining filter，返回计划要求的输出</td><td>决定所有格式的物理列布局与编码</td></tr>
-<tr><td>HiveDataSource</td><td>Hive split 的附加属性</td><td>准备 bucket 依赖与 rowId，创建 HiveSplitReader</td><td>重复实现公共文件扫描逻辑</td></tr>
-<tr><td>HiveSplitReader / FileSplitReader</td><td>当前文件、范围、分区信息与 ScanSpec</td><td>打开文件、适配 schema 与常量、判断 split 是否可跳过、创建 Reader / RowReader</td><td>推进 Task 的 split 队列</td></tr>
-<tr><td>格式 Reader / RowReader / ColumnReader</td><td>文件元数据、类型视图、ScanSpec、候选行</td><td>选择读取单元，执行列过滤、解码、向量构造与延迟物化</td><td>决定 SQL 别名与计划输出列集合</td></tr>
+
+<nav aria-label="文章目录" class="hive-toc"><p>阅读目录</p><ol>
+<li><a href="#architecture">1. HiveDataSource 与 FileDataSource 的继承分工</a></li>
+<li><a href="#query-split-batch-walkthrough">2. 一条 Hive SQL 的端到端执行与三级生命周期</a></li>
+<li><a href="#query-schema">3. 查询契约衔接：Schema、谓词拆分、ScanSpec 与物化接力</a></li>
+<li><a href="#prepare-split">4. Split 准备与 Hive 专属语义：开文件、Schema 演进、分区与分桶</a></li>
+<li><a href="#next-protocol">5. DataSource::next 四态协议与计数口径</a></li>
+<li><a href="#scan-scheduling">6. TableScan 与 Driver 驱动循环：阻塞、Yield、Batch 缩放与并发</a></li>
+<li><a href="#dynamic-filters">7. 动态过滤与运行期扫描更新：锁协调、分桶位图与缓存失效</a></li>
+<li><a href="#preload">8. Split Preload：后台准备与前台接管的完整时序</a></li>
+<li><a href="#async-errors">9. AsyncSource 状态机：异常传递、取消语义与关闭清理</a></li>
+<li><a href="#memory-lifetime">10. 上下文、内存池、延迟加载与 Extraction 安全边界</a></li>
+<li><a href="#io-metrics">11. RuntimeMetric、ScanBatchCallback 与 I/O 观测排查</a></li>
+<li><a href="#design">12. 调度与预取层的设计取舍</a></li>
+<li><a href="#source-guide">13. 源码阅读路径、测试索引与三篇联动</a></li>
+</ol></nav>
+
+<h2 id="architecture">1. HiveDataSource 与 FileDataSource 的继承分工</h2>
+<p>在最新主干（<code>05d349e1e5ed</code>）中，原本耦合在 <code>velox/connectors/hive/</code> 的文件扫描公共骨架已统一迁至 <code>velox/connectors/common/</code>（<code>namespace facebook::velox::connector</code>），原先的自由函数集合 <code>HiveConnectorUtil</code> / <code>FileConnectorUtil</code> 也已拆解归位到 <code>FileDataSource</code>、<code>FileSplitReader</code>、<code>ExprToSubfieldFilterParser</code> 与 <code>ScanSpec</code> 的成员方法中。从 <code>TableScan</code> 往下，Hive 扫描对象的职责切分如下：</p>
+<figure class="doc-figure" id="figure-01"><div aria-label="图 1 · Hive connector 的公共基类、Hive 扩展与格式 reader 的边界" class="doc-diagram" role="region" tabindex="0"><img alt="Hive connector 层次边界图：TableScan、HiveConnector、FileDataSource、HiveDataSource、HiveSplitReader 与 DWIO Reader 的职责划分" loading="lazy" src="/images/velox-hive-data-source/figure-01.svg" width="1280"></div><figcaption>图 1 · Hive connector 的公共基类、Hive 扩展与格式 reader 的边界　<a href="/images/velox-hive-data-source/figure-01.svg">打开原图</a></figcaption></figure>
+<div class="doc-table" tabindex="0"><table><thead><tr><th>层次 / 类</th><th>源码位置（<code>05d349e1e5ed</code>）</th><th>本层核心职责</th></tr></thead><tbody>
+<tr><td><code>TableScan</code></td><td><code>velox/exec/TableScan.cpp</code></td><td>驱动 split 队列与 <code>DataSource</code>、管理 <code>BlockingReason</code> 与 yield、动态缩放 batch 大小、协调 split preload 与 scan scale-up</td></tr>
+<tr><td><code>HiveConnector</code>（继承 <code>FileConnector</code>）</td><td><code>velox/connectors/hive/HiveConnector.cpp</code></td><td>持有 <code>FileHandleFactory</code>、<code>ioExecutor_</code> 与 <code>HiveConfig</code>，通过 <code>createDataSource</code> 工厂构造 <code>HiveDataSource</code></td></tr>
+<tr><td><code>connector::FileDataSource</code></td><td><code>velox/connectors/common/FileDataSource.cpp</code></td><td>管理 <code>FileScanState</code>（filters / <code>ScanSpec</code> / <code>MetadataFilter</code> / <code>readerProducedType</code>）、编译残余 <code>ExprSet</code>、执行 <code>addSplit</code> / <code>next</code> 公共骨架、接管预加载与汇总 I/O 统计</td></tr>
+<tr><td><code>hive::HiveDataSource</code></td><td><code>velox/connectors/hive/HiveDataSource.cpp</code></td><td>覆盖 <code>skipSplit()</code>（分桶剪枝）、<code>addDynamicFilter()</code>（同步刷新 <code>allowedBuckets_</code>）、<code>createSplitReader()</code>（分桶转换、<code>rowId</code> 常量、创建 <code>HiveSplitReader</code>）与格式计数统计</td></tr>
+<tr><td><code>HiveSplitReader</code>（继承 <code>FileSplitReader</code>）</td><td><code>velox/connectors/hive/HiveSplitReader.cpp</code></td><td>校验 synthesized 过滤、执行分区/info/缺列适配、打开文件创建 DWIO <code>Reader / RowReader</code>、读后执行 bucket conversion</td></tr>
+<tr><td>DWIO <code>Reader / RowReader</code></td><td><code>velox/dwio/parquet/</code> 等</td><td>解析 footer、RowGroup/Stripe 裁剪与预取、选择性列解码与延迟物化（详见 <a href="/2026/09/26/velox-parquet-selective-reader/">第三篇</a>）</td></tr>
 </tbody></table></div>
-<p>图中的 <code>Reader</code> 与 <code>RowReader</code> 也有区别：前者提供文件级 schema、行数与统计等能力，后者带着本次读取范围和 options 推进实际数据读取。FileSplitReader 持有两者；具体格式可以在内部共享文件元数据对象。某个对象持有 shared_ptr，不代表它的读取游标可以被多个 Driver 同时推进。</p>
-<p>入口可从 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/TableScan.cpp#L317">TableScan::getSplit</a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveDataSource.cpp#L136">HiveDataSource::createSplitReader</a> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileSplitReader.cpp#L137">FileSplitReader::prepareSplit</a> 连起来阅读。看到某项能力时继续追 override 和调用者，尤其不能只读基类就认定 Hive 的行为。</p>
-<h2 id="query-split-batch-walkthrough">2. 从一条 SQL 走到最终 RowVector</h2><p>把后面会反复使用的 nation 查询先走完：文件有 nationkey、name、regionkey、comment，split 带 VARCHAR 分区值 ds=2026-09-01。输出 country（name 的别名）、comment、ds；过滤 ds 等于该日期、nationkey BETWEEN 0 AND 3，以及 nationkey + regionkey &gt;= 4。假设这一批取原 nation 的前 11 行，主例最终只输出 CANADA。</p><div class="doc-table"><table><thead><tr><th>阶段</th><th>参与者与交接</th><th>主例的状态变化</th></tr></thead><tbody><tr><td>查询建立</td><td>TableScan → HiveConnector::createDataSource → HiveDataSource / FileDataSource</td><td>assignments 把 country 还原为文件字段 name；只用于表达式的 nationkey、regionkey 加入内部 reader schema。</td></tr><tr><td>编译读取要求</td><td>extractFiltersFromRemainingFilter → ExprSet / makeScanSpec</td><td>ds 与 nationkey 的可下推条件成为 Filter；两列相加保留为 remaining expression。</td></tr><tr><td>绑定 split</td><td>addSplit → HiveSplitReader → FileSplitReader::prepareSplit</td><td>ds 从 split 常量获取；匹配本文件 schema、处理缺列和类型适配，并建立格式 RowReader。</td></tr><tr><td>reader 内过滤</td><td>ParquetRowReader / StructColumnReader 推进 11 行</td><td>nationkey 过滤留下 reader row set [0,1,2,3]；reader 输出的四行还不是最终输出。</td></tr><tr><td>剩余表达式</td><td>FileDataSource::evaluateRemainingFilter → ExprSet</td><td>regionkey 在这四行是 [0,1,1,1]，与 nationkey 相加为 [0,2,3,4]，仅保留内部输出下标 3。</td></tr><tr><td>组装输出</td><td>exec::wrapChild / ColumnLoader / columnPostProcessors</td><td>映射回 reader 原 row 3，输出 CANADA、该行 comment 与 ds 常量；不把内部过滤依赖列带给下游。</td></tr><tr><td>继续或结束</td><td>FileDataSource::next → TableScan → Driver</td><td>本批扫描数 11、reader 输出数 4、最终输出数 1；下次无剩余输入才结束 split，空过滤结果本身不代表 EOF。</td></tr></tbody></table></div><p>name/comment 能否继续保持 LazyVector，取决于 reader 的类型、层级、过滤与 lazy 生成条件。若保持延迟，读取 name/comment 时才把最终选择映射给 ColumnLoader；若已经物化，包装选择仍可复用值，但不能声称省掉了已经发生的解码或 I/O。ds 是有类型的常量，不需要从文件页里读。</p><p>沿着 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/TableScan.cpp#L146">TableScan::getOutput</a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L432">FileDataSource::next</a> 阅读，再看 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/ColumnLoader.cpp#L93">ColumnLoader</a> 的行号映射，就能把上层列调度、表达式与底层选择性读取接成一条链。后面按查询、split、batch 三种生命周期展开这些模块。</p><h2 id="lifetimes">3. 查询、split 与 batch 的三种生命周期</h2>
-<p>一个 DataSource 通常连续消费多个 split。其构造阶段可以确定输出要求、表达式结构和字段依赖，因此这部分工作跨 split 复用；具体文件名、分区值、文件 schema 和读取游标则必须在 addSplit 时确定。batch 又是更短的单位：每次 next 推进一段输入，得到这段输入的候选行与列向量。</p>
-<figure class="doc-figure" id="figure-02"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="DataSource 复用查询要求，SplitReader 绑定文件，LazyVector 绑定读取批次" loading="lazy" src="/images/velox-hive-data-source/figure-02.svg" width="1280"></div><figcaption>图 2 · DataSource 复用查询要求，SplitReader 绑定文件，LazyVector 绑定读取批次　<a href="/images/velox-hive-data-source/figure-02.svg">打开原图</a></figcaption></figure>
-<p><code>FileDataSource::resetSplit()</code> 清掉当前 split 引用，并通知 splitReader 重置 split；它暂时保留 reader，以持有适配状态。下一次 addSplit 会销毁旧 splitReader 再创建新的 reader。ScanSpec 本身则仍在 DataSource 中，过滤条件和代价反馈可以延续；分区值与缺失字段常量必须重新绑定。预加载路径不是简单原地 addSplit，而是把另一个已准备 DataSource 的文件状态接管过来。</p>
-<p class="code-caption">split 完成时暂时保留 reader 状态（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L655">FileDataSource.cpp:655</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::resetSplit</span><span class="params">()</span> </span>{
-  split_.<span class="built_in">reset</span>();
-  splitReader_-&gt;<span class="built_in">resetSplit</span>();
-  <span class="comment">// Keep readers around to hold adaptation.</span>
-}
-</code></pre>
-<p>生命周期还决定哪些指针可以保存。ColumnLoader 保存父 reader 和当前读取版本；即使一个旧 LazyVector 仍被 shared_ptr 引用，也不能在 reader 已推进之后再随意加载。<strong>向量对象还活着，与它依赖的读取状态仍有效，是两个条件。</strong>这条约束对下游算子的批次消费、预加载移交和异常清理都很重要。</p>
-<h2 id="query-schema">4. 一条查询如何变成四种 schema 视图</h2>
-<p>以下查询贯穿正文。假设 nation 文件包含 nationkey、name、regionkey、comment，ds 是由 split 提供的 VARCHAR 分区列。示例取前 11 行，nationkey 为 0 到 10；这只是便于观察行号的教学数据。</p>
+<p>查看 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.h#L25"><code>HiveDataSource</code> 类声明</a>即可确认：它几乎不重写 <code>next()</code> 与 <code>addSplit()</code>，而是精准挂钩基类留出的虚扩展点（<code>skipSplit</code>、<code>createSplitReader</code>、<code>addDynamicFilter</code>、<code>getRuntimeStats</code>、<code>setFromDataSource</code>）。关于公共基类与 Iceberg / Paimon 的跨 Connector 契约，可对照 <a href="/2026/10/21/velox-data-source-main/#s1">第一篇 §1</a>。</p>
+
+<h2 id="query-split-batch-walkthrough">2. 一条 Hive SQL 的端到端执行与三级生命周期</h2>
+<p>用一条具体的 <code>nation</code> 分区表查询贯穿全文的调度与状态追踪：文件包含 <code>nationkey</code>、<code>name</code>、<code>regionkey</code>、<code>comment</code> 四列，split 携带 <code>VARCHAR</code> 分区键 <code>ds = '2026-09-01'</code>；假设本批覆盖 <code>nation</code> 前 11 行（<code>nationkey = 0..10</code>，<code>regionkey = [0,1,1,1,4,0,3,3,2,2,4]</code>）：</p>
 <pre class="plain-code"><code class="language-sql">SELECT name AS country, comment, ds
 FROM nation
 WHERE ds = '2026-09-01'
   AND nationkey BETWEEN 0 AND 3
   AND nationkey + regionkey &gt;= 4;</code></pre>
-<p>查询有三个不同的问题：最终要给下游哪些字段，内部求值还需要哪些字段，以及文件实际存了哪些字段。FileDataSource 不用一个 RowType 同时回答这三个问题。</p>
-<figure class="doc-figure" id="figure-03"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="计划输出、内部 reader 输出、文件 schema 与 requestedType 的映射" loading="lazy" src="/images/velox-hive-data-source/figure-03.svg" width="1280"></div><figcaption>图 3 · 计划输出、内部 reader 输出、文件 schema 与 requestedType 的映射　<a href="/images/velox-hive-data-source/figure-03.svg">打开原图</a></figcaption></figure>
-<div class="doc-table" tabindex="0"><table><thead><tr><th>类型 / 描述</th><th>主例内容</th><th>谁使用它</th></tr></thead><tbody>
-<tr><td>outputType_</td><td>ROW(country VARCHAR, comment VARCHAR, ds VARCHAR)</td><td>TableScan 与下游算子；名字是执行计划的输出名字</td></tr>
-<tr><td>assignments</td><td>country → 名为 name 的 regular handle；ds → partition handle</td><td>FileDataSource 用它还原实际列名、列角色、subfield 要求与后处理函数</td></tr>
-<tr><td>tableHandle_-&gt;dataColumns()</td><td>表的数据列 schema</td><td>解析未投影过滤字段的类型，并作为文件读取适配的表 schema 来源</td></tr>
-<tr><td>readerOutputType_</td><td>name、comment、ds，然后追加表达式需要的 nationkey 与 regionkey</td><td>reader 返回给 connector 的内部 RowVector；追加次序取决于 distinctFields 的遍历</td></tr>
-<tr><td>baseReader_-&gt;rowType()</td><td>当前文件经所选字段映射规则解释后的 schema</td><td>描述本 split 能从文件读取的字段；不能直接用 SQL 别名匹配</td></tr>
-<tr><td>RowReaderOptions::requestedType</td><td>getAdaptedRowType() 返回的文件字段目标类型视图</td><td>创建格式 reader；它不直接等于 readerOutputType_</td></tr>
+<div class="doc-table" tabindex="0"><table><thead><tr><th>阶段</th><th>参与者与调用交接</th><th>主例状态变化</th></tr></thead><tbody>
+<tr><td>1. 查询建立</td><td><code>TableScan::getSplit</code> → <code>HiveConnector::createDataSource</code> → <code>FileDataSource</code> 构造</td><td>按 <code>assignments</code> 将 <code>country</code> 还原为 <code>name</code>；编译残余表达式发现依赖 <code>nationkey</code>、<code>regionkey</code> 并追加到 <code>readerOutputType_</code></td></tr>
+<tr><td>2. 谓词拆分</td><td><code>ExprToSubfieldFilterParser::extractFilters</code> → <code>makeScanSpec</code> / <code>ExprSet</code></td><td><code>ds</code> 与 <code>nationkey BETWEEN 0 AND 3</code> 落入 <code>fileScanState_-&gt;filters</code> 和 <code>ScanSpec</code>；<code>nationkey + regionkey &gt;= 4</code> 编译为 <code>remainingFilterExprSet_</code></td></tr>
+<tr><td>3. 绑定 split</td><td><code>addSplit</code> → <code>skipSplit</code> → <code>HiveDataSource::createSplitReader</code> → <code>FileSplitReader::prepareSplit</code></td><td>打开文件，<code>ds</code> 装入分区常量，匹配文件 schema 与目标类型，<code>testFilters</code> 通过后创建格式 <code>RowReader</code></td></tr>
+<tr><td>4. reader 下推</td><td><code>RowReader::next(11)</code> → <code>SelectiveStructColumnReader::read</code></td><td><code>nationkey</code> 范围过滤留下原始行 <code>[0, 1, 2, 3]</code>；返回 4 行内部 <code>RowVector</code>，其中 <code>regionkey / name / comment</code> 保持 <code>LazyVector</code></td></tr>
+<tr><td>5. 残余求值</td><td><code>FileDataSource::evaluateRemainingFilter</code> → <code>ExprSet</code></td><td>按需加载 <code>regionkey = [0, 1, 1, 1]</code>，求和得 <code>[0, 2, 3, 4]</code>，仅内部下标 <code>3</code> 通过</td></tr>
+<tr><td>6. 输出交付</td><td><code>exec::wrapChild</code> → <code>columnPostProcessors_</code> → <code>TableScan::getOutput</code></td><td>仅截取前 3 列包装为 <code>ROW(country, comment, ds)</code>，返回 1 行（<code>CANADA</code>）；更新 <code>rawInputPositions += 11</code> 并触发 <code>ScanBatchCallback</code></td></tr>
 </tbody></table></div>
-<h3 id="alias-identity">4.1 别名改变输出名字，不改变文件字段身份</h3>
-<p>FileDataSource 先遍历 assignments 建立以实际列名为键的 handle 集合，再按 outputType 的输出次序生成 readColumnNames / readColumnTypes。主例中 reader 的第 0 个字段叫 name，但最终输出的第 0 个字段叫 country。channel 位置维持一致，因此最后整理输出时可以取内部向量前缀，再用 outputType 构造对外 RowVector。</p>
-<p>这不是任意重复投影的通用实现。当前构造代码对“同一普通表列映射到不同 TableScan 输出”进行检查，要求通过 Project 完成；一致的重复 partition handle 有专门例外。不能因为 aliases 可映射，就推导出一个 TableScan 能无条件把同一普通列复制成多个输出。</p>
-<p class="code-caption">把计划输出名字映射成文件侧列名，并收集 subfields 与 postProcessor（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L128">FileDataSource.cpp:128</a></p><pre class="cpp-highlight"><code class="language-cpp">  std::vector&lt;std::string&gt; readColumnNames;
-  <span class="keyword">auto</span> readColumnTypes = outputType_-&gt;<span class="built_in">children</span>();
-  <span class="keyword">for</span> (<span class="type">const</span> <span class="keyword">auto</span>&amp; outputName : outputType_-&gt;<span class="built_in">names</span>()) {
-    <span class="keyword">auto</span> it = assignments.<span class="built_in">find</span>(outputName);
-    <span class="built_in">VELOX_CHECK</span>(
-        it != assignments.<span class="built_in">end</span>(),
-        <span class="string">"ColumnHandle is missing for output column: {}"</span>,
-        outputName);
 
-    <span class="keyword">auto</span>* handle = <span class="built_in">static_cast</span>&lt;<span class="type">const</span> FileColumnHandle*&gt;(it-&gt;second.<span class="built_in">get</span>());
-    readColumnNames.<span class="built_in">push_back</span>(handle-&gt;<span class="built_in">name</span>());
-    <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; subfield : handle-&gt;<span class="built_in">requiredSubfields</span>()) {
-      <span class="built_in">VELOX_USER_CHECK_EQ</span>(
-          <span class="built_in">getColumnName</span>(subfield),
-          handle-&gt;<span class="built_in">name</span>(),
-          <span class="string">"Required subfield does not match column name"</span>);
-      subfields_[handle-&gt;<span class="built_in">name</span>()].<span class="built_in">push_back</span>(&amp;subfield);
-    }
-    columnPostProcessors_.<span class="built_in">push_back</span>(handle-&gt;<span class="built_in">postProcessor</span>());
-  }</code></pre>
-<h3 id="logical-schema">4.2 这里的 Type 都是 Velox 逻辑类型</h3>
-<p>上述 RowType 视图描述逻辑 schema：VARCHAR、BIGINT、ARRAY、MAP、ROW 都是 Velox Type。Parquet 的 INT32 / INT64 存储、字典编码、DWRF stream，以及 C++ 的 int32_t / int64_t / StringView，是下层实现需要关联的表示。schema 适配不是把一个 C++ struct 强制转换成另一个 struct，也不意味着上层算子会看到文件的压缩编码。</p>
-<p>特别要看清 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileSplitReader.cpp#L286">getAdaptedRowType</a>：它从 baseReader 的字段名字出发，调用 adaptColumns 调整类型，再构造 ROW。这份 requestedType 能覆盖文件侧 reader 的类型需求，包括一些不需要产出值的 filter-only 字段；readerOutputType 则描述内部结果列。extraction 改变产出类型时，还会出现 readerProducedType，后文单独解释。</p>
-<h2 id="filter-compilation">5. 把 WHERE 拆成 reader filters 与 ExprSet</h2>
-<p>FileTableHandle 已经可以带 subfieldFilters，也可以带 remainingFilter。FileDataSource 并不直接把 remainingFilter 全部留给通用表达式执行：它先复制已有 subfield filters，再尝试从表达式中继续提取可以由 reader Filter 表达的条件。只有未能提取的部分才编译成 remainingFilterExprSet。</p>
-<figure class="doc-figure" id="figure-04"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="投影需求、可提取条件与剩余表达式共同决定 ScanSpec" loading="lazy" src="/images/velox-hive-data-source/figure-04.svg" width="1280"></div><figcaption>图 4 · 投影需求、可提取条件与剩余表达式共同决定 ScanSpec　<a href="/images/velox-hive-data-source/figure-04.svg">打开原图</a></figcaption></figure>
-<h3 id="extract-predicates">5.1 能否下推取决于表达能力与布尔语义</h3>
-<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveConnectorUtil.cpp#L761">extractFiltersFromRemainingFilter</a> 首先尝试 leafToSubfieldFilter；同一字段已有过滤器时合并。AND 中可表示的子条件可以分别提取。OR 则要求每个分支都能完整提取成同一 subfield 的单个 filter，且可以组合成 OR filter；NOT 通过 negated 状态递归处理。失败或不支持的表达式保留给通用求值路径，而不是删去。</p>
-<div class="doc-table" tabindex="0"><table><thead><tr><th>表达式</th><th>处理方式</th><th>原因</th></tr></thead><tbody>
-<tr><td>nationkey BETWEEN 0 AND 3</td><td>可转为该字段的范围过滤</td><td>整数区间可由 reader Filter 表达</td></tr>
-<tr><td>nationkey = 1 OR nationkey = 3</td><td>在 parser 支持的条件下合成为同一字段的 OR filter</td><td>两个分支选择同一列的值集合</td></tr>
-<tr><td>nationkey = 1 OR regionkey = 3</td><td>不能拆成两列都要满足的 reader filters</td><td>跨列 OR 拆成逐列交集会改变结果</td></tr>
-<tr><td>nationkey + regionkey &gt;= 4</td><td>主例保留为 remaining ExprSet</td><td>需要两列值参与表达式计算</td></tr>
-<tr><td>受支持的采样表达式</td><td>提取采样率，构建 RandomSkipTracker</td><td>采样单独通过 RowReader 的 Mutation 通道传入</td></tr>
-</tbody></table></div>
-<p>“单列都是 pushdown、多列都是 remaining”只能作粗略直觉。正确边界是表达式 parser、Filter 类型和布尔重写能否保持原语义。即便某个表达式不能完成 reader 行过滤，MetadataFilter 也可能从中提取可用于统计判断的部分；这种剪枝只能证明一个读取单元不可能匹配，仍不能代替最终逐行求值。</p>
-<h3 id="hidden-inputs">5.2 表达式依赖必须变成内部可见的列</h3>
-<p>编译 remaining ExprSet 后，构造函数遍历 distinctFields。主例中 nationkey、regionkey 不在 SELECT 中，却是加法的输入，因此要补进 readerOutputType。nationkey 兼任 reader filter 列与表达式输入列，读取时既要筛行又要保留值。相比之下，单纯 <code>SELECT name WHERE nationkey BETWEEN 0 AND 3</code> 中的 nationkey 可以只输出通过的行号，不必形成供 connector 使用的值向量。</p>
-<p class="code-caption">收集 remaining filter 依赖；缺失的字段追加到内部 reader 输出（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L169">FileDataSource.cpp:169</a></p><pre class="cpp-highlight"><code class="language-cpp">  <span class="keyword">if</span> (remainingFilter) {
-    remainingFilterExprSet_ = expressionEvaluator_-&gt;<span class="built_in">compile</span>(remainingFilter);
-    <span class="keyword">auto</span>&amp; remainingFilterExpr = remainingFilterExprSet_-&gt;<span class="built_in">expr</span>(<span class="number">0</span>);
-    folly::F14FastMap&lt;std::string, <span class="type">column_index_t</span>&gt; columnNames;
-    <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; readColumnNames.<span class="built_in">size</span>(); ++i) {
-      columnNames[readColumnNames[i]] = i;
-    }
-    <span class="comment">// Capture top-level column names referenced by the remaining filter.</span>
-    <span class="comment">// These columns must be loaded eagerly (not lazily) so the filter</span>
-    <span class="comment">// can evaluate before lazy columns are accessed.</span>
-    folly::F14FastSet&lt;std::string&gt; remainingFilterColumns;
-    <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; input : remainingFilterExpr-&gt;<span class="built_in">distinctFields</span>()) {
-      remainingFilterColumns.<span class="built_in">insert</span>(input-&gt;<span class="built_in">field</span>());
-      <span class="keyword">auto</span> it = columnNames.<span class="built_in">find</span>(input-&gt;<span class="built_in">field</span>());
-      <span class="keyword">if</span> (it != columnNames.<span class="built_in">end</span>()) {
-        <span class="keyword">if</span> (<span class="built_in">shouldEagerlyMaterialize</span>(*remainingFilterExpr, *input)) {
-          multiReferencedFields_.<span class="built_in">push_back</span>(it-&gt;second);
-        }
-        <span class="keyword">continue</span>;
-      }
-      <span class="comment">// Remaining filter may reference columns that are not used otherwise,</span>
-      <span class="comment">// e.g. are not being projected out and are not used in range filters.</span>
-      <span class="comment">// Make sure to add these columns to readerOutputType_.</span>
-      readColumnNames.<span class="built_in">push_back</span>(input-&gt;<span class="built_in">field</span>());
-      readColumnTypes.<span class="built_in">push_back</span>(input-&gt;<span class="built_in">type</span>());
-    }
-    remainingFilterColumns_ = std::<span class="built_in">move</span>(remainingFilterColumns);
-    remainingFilterSubfields_ = remainingFilterExpr-&gt;<span class="built_in">extractSubfields</span>();</code></pre>
-<p>源码中有一段注释把 remainingFilterColumns 概括为需要 eager 的列，但这不能替代对消费者的检查。该字段会传进 RowReaderOptions；例如 Nimble 会用它约束 lazy column I/O，而公共 SelectiveStructColumnReader 仍按自身条件创建 LazyVector。<strong>表达式求值前必须能取得输入值，不等于所有格式都在第一次 reader read 中提前读出所有表达式列。</strong></p>
-<h2 id="scan-spec">6. ScanSpec：列要求、裁剪与读取反馈放在一棵树中</h2>
-<p>ScanSpec 的节点对应字段或 subfield。它记录 filter、projectOut、channel、constantValue、列种类和子节点；reader 建成后还会关联实际 child reader 的 subscript，并累计过滤选择率和耗时。它既是查询的读取要求，也是部分自适应执行状态，不能把它当成只读的 Parquet schema 树。</p>
-<p><code>makeScanSpec</code> 先处理 readerOutputType 中需要产出的列，为它们分配 channel，添加全部或必要的 subfields；再处理只存在于 subfieldFilters 的字段，从 dataColumns 取得类型并添加不产出值的节点；最后把 filter 安装到对应节点。字段是否出现在最终 SELECT、是否出现在内部 RowVector、是否有 reader，分别是三个问题。</p>
-<p class="code-caption">只参与过滤的字段也需要进入 ScanSpec（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveConnectorUtil.cpp#L461">HiveConnectorUtil.cpp:461</a></p><pre class="cpp-highlight"><code class="language-cpp">  <span class="comment">// Now process the columns that will not be projected out.</span>
-  <span class="keyword">if</span> (!filterSubfields.<span class="built_in">empty</span>()) {
-    <span class="built_in">VELOX_CHECK_NOT_NULL</span>(dataColumns);
-    <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; [fieldName, subfields] : filterSubfields) {
-      <span class="keyword">for</span> (<span class="keyword">auto</span>* subfield : subfields) {
-        subfieldSpecs.<span class="built_in">push_back</span>({subfield, <span class="literal">true</span>});
-      }
-      <span class="keyword">auto</span>&amp; type = dataColumns-&gt;<span class="built_in">findChild</span>(fieldName);
-      <span class="keyword">auto</span>* fieldSpec = spec-&gt;<span class="built_in">getOrCreateChild</span>(fieldName);
-      <span class="built_in">addSubfields</span>(*type, subfieldSpecs, <span class="number">1</span>, pool, *fieldSpec);
-      <span class="built_in">processFieldSpec</span>(dataColumns, type, *fieldSpec);
-      subfieldSpecs.<span class="built_in">clear</span>();
-    }
-  }</code></pre>
-<h3 id="subfield-union">6.1 裁剪的输入是全部使用需求的并集</h3>
-<p>如果计划只需要 <code>s.a</code>，而 remainingFilter 又引用 <code>s.b</code>，就必须同时保留 a 和 b。FileDataSource 提取 remainingFilterSubfields 并和 projected requiredSubfields 合并。只看 SELECT 做子字段裁剪，会把表达式输入变成 null，产生错误结果。</p>
-<figure class="doc-figure" id="figure-05"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="ROW、MAP、ARRAY 的 subfield pruning 采用不同结构约束" loading="lazy" src="/images/velox-hive-data-source/figure-05.svg" width="1280"></div><figcaption>图 5 · ROW、MAP、ARRAY 的 subfield pruning 采用不同结构约束　<a href="/images/velox-hive-data-source/figure-05.svg">打开原图</a></figcaption></figure>
-<p>ROW 的裁剪仍保留请求的结构形状：不需要的 child 可以在查询内部用 null constant 占位。这里的 null 表示该查询不会观察这一字段，并不表示文件原始值就是 null。如果调用方之后还要整个 s，就必须把整个父字段要求纳入 requiredSubfields，不能同时假定 c 被裁掉却仍可任意读取它。</p>
-<p>MAP 会保留 key / value 的结构，并可在 key 上安装集合过滤来保留需要的 entries；这属于 map 内容裁剪，不能直接解释为“父行是否通过 WHERE”。ARRAY 对固定正下标需求取最大下标，例如只用 arr[2] 与 arr[5]，可以设置 maxArrayElementsCount=5；这是元素前缀限制，不是对压缩文件随机取两个位置。通配符需求会阻止该限制，非正下标不允许这样下推。逻辑依据分别见 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveConnectorUtil.cpp#L99">addSubfields</a> 的 ROW、MAP 和 ARRAY 分支。</p>
-<h3 id="channel-order">6.2 channel、subscript 与遍历顺序不能混为一谈</h3>
-<p>channel 指结果向量中的列位置；subscript 指已建立的 child reader 下标；children 的遍历次序则可以因过滤代价而调整。初始化过程还会用 stableChildren 保持建树所需的稳定顺序。若把这些索引当成同一个数字，动态过滤可能装到错误字段，读取顺序调整后也可能取错 reader。</p>
-<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/ScanSpec.cpp#L65">compareTimeToDropValue</a> 优先安排带 filter 的字段。在有反馈时比较 timeToDropValue；没有反馈时使用过滤种类、是否简单字段与字段名等规则建立顺序。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/SelectiveStructColumnReader.cpp#L509">SelectiveStructColumnReader::read</a> 对每个过滤 child 计时、减去初始化代价，再用 reader.outputRows 缩小 activeRows。代价目标是“排除一行需要多少时间”，不是仅按列大小或 SQL 中条件的书写顺序排列。</p>
-<h2 id="materialization">7. 过滤列、表达式列、payload 怎样依次物化</h2>
-<p>主例的 regionkey 数组为 <code>[0,1,1,1,4,0,3,3,2,2,4]</code>。假设这 11 行属于同一次候选批次，没有先被读取单元的元数据剪枝排除。先经过 nationkey 的范围过滤，留下原始行 0、1、2、3；再计算两列和得到 0、2、3、4，只有 reader 输出位置 3 满足条件。name 与 comment 最终只需要原始第 3 行；name 的值是 CANADA。</p>
-<figure class="doc-figure" id="figure-06"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="同一 batch 中的 reader 筛行、表达式筛行与 payload 加载" loading="lazy" src="/images/velox-hive-data-source/figure-06.svg" width="1280"></div><figcaption>图 6 · 同一 batch 中的 reader 筛行、表达式筛行与 payload 加载　<a href="/images/velox-hive-data-source/figure-06.svg">打开原图</a></figcaption></figure>
-<h3 id="who-reads">7.1 谁负责“先读什么”</h3>
-<p>FileDataSource 负责收集列角色和依赖，构造 ScanSpec / ExprSet。SelectiveStructColumnReader 在 read 中按 ScanSpec 顺序执行 reader filters，逐步收缩 RowSet；getValues 负责按最终 reader 选择整理已读列，或为可延迟的列生成 LazyVector。FileDataSource 随后调用 ExprSet；表达式访问 LazyVector 时触发对应 ColumnLoader。最终只用于输出的 payload 可以等下游真正访问时才加载。</p>
-<p class="code-caption">普通顶层 child 延迟物化的条件（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/SelectiveStructColumnReader.cpp#L500">SelectiveStructColumnReader.cpp:500</a></p><pre class="cpp-highlight"><code class="language-cpp">    <span class="keyword">auto</span>* reader = children_.<span class="built_in">at</span>(fieldIndex);
-    <span class="keyword">if</span> (reader-&gt;<span class="built_in">isTopLevel</span>() &amp;&amp; childSpec-&gt;<span class="built_in">projectOut</span>() &amp;&amp;
-        !childSpec-&gt;<span class="built_in">hasFilter</span>() &amp;&amp; generateLazyChildren_) {
-      <span class="comment">// Will make a LazyVector (with or without transform).</span>
-      <span class="keyword">continue</span>;
-    }
-</code></pre>
-<p>这段条件限定为 top-level、需要 projectOut、没有 filter，并且允许 generateLazyChildren。嵌套列、常量、特殊列、delta 更新、extraction、bucket conversion 等路径需要分别看。即使满足 lazy 条件，也只是推迟向量值的物化；I/O 合并、RowGroup 预取和压缩 page 的粒度，仍可能让较多字节提前进入内存。不能用“只物化一行”推导“远端只读取这一行的字节”。</p>
-<h3 id="reuse-filter-values">7.2 已读过的过滤值直接复用</h3>
-<p>nationkey 已因范围过滤而被读取；因为内部 readerOutputType 还要求它，reader 保留通过行的值，ExprSet 直接使用。regionkey 没有 reader filter，可以先以 LazyVector 表示，由加法表达式加载。这两类字段都参与 expression，但实际物化时机不同。同一列在条件与输出中重复出现，也不等于必须重新解码一次。</p>
-<p>文件读取一次批次后，所有列必须对应同一组最终行。较早读取的过滤列可能暂存了较多通过值，getValues 需要按后续过滤后的 RowSet 再 compact；没有读取的 payload 则只保存可加载行的映射。并不是每个 child 各自返回一段互不相关的向量，再交给 HiveDataSource 猜测如何对齐。</p>
-<h3 id="lazy-index">7.3 两套行号通过 ColumnLoader 关联</h3>
-<p>假设 reader 的 outputRows 是 <code>[2,5,8,9]</code>，表达式最终选择 reader 输出位置 <code>[1,3]</code>。加载 payload 的有效原始行就是 <code>[outputRows[1], outputRows[3]] = [5,9]</code>。这个转换由 ColumnLoader 完成。若按稀疏位置加载，scatter 还可能用 DictionaryVector 把紧凑结果映射回 LazyVector 的逻辑位置。</p>
-<p class="code-caption">检查 reader 版本，并把输出位置映射回有效读取行（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/ColumnLoader.cpp#L32">ColumnLoader.cpp:32</a></p><pre class="cpp-highlight"><code class="language-cpp">  <span class="built_in">VELOX_CHECK_EQ</span>(
-      version,
-      structReader-&gt;<span class="built_in">numReads</span>(),
-      <span class="string">"Loading LazyVector after the enclosing reader has moved"</span>);
-  <span class="type">const</span> <span class="keyword">auto</span> offset = structReader-&gt;<span class="built_in">lazyVectorReadOffset</span>();
-  <span class="type">const</span> <span class="keyword">auto</span>* incomingNulls = structReader-&gt;<span class="built_in">nulls</span>();
-  <span class="type">const</span> <span class="keyword">auto</span> outputRows = structReader-&gt;<span class="built_in">outputRows</span>();
-  RowSet effectiveRows;
-
-  <span class="keyword">if</span> (rows.<span class="built_in">size</span>() == outputRows.<span class="built_in">size</span>()) {
-    <span class="comment">// All the rows planned at creation are accessed.</span>
-    effectiveRows = outputRows;
-  } <span class="keyword">else</span> {
-    <span class="comment">// rows is a set of indices into outputRows. There has been a</span>
-    <span class="comment">// selection between creation and loading.</span>
-    selectedRows.<span class="built_in">resize</span>(rows.<span class="built_in">size</span>());
-    <span class="built_in">VELOX_DCHECK</span>(!selectedRows.<span class="built_in">empty</span>());
-    <span class="keyword">for</span> (<span class="keyword">auto</span> i = <span class="number">0</span>; i &lt; rows.<span class="built_in">size</span>(); ++i) {
-      selectedRows[i] = outputRows[rows[i]];
-    }
-    effectiveRows = selectedRows;
-  }
-
-  <span class="comment">// Load any deferred input streams for this column before decoding. Done on</span>
-  <span class="comment">// the reader so it runs regardless of which loader subclass is used.</span>
-  fieldReader-&gt;formatData().<span class="built_in">loadLazyInputStreams</span>();
-  structReader-&gt;<span class="built_in">advanceFieldReader</span>(fieldReader, offset);
-  fieldReader-&gt;<span class="built_in">scanSpec</span>()-&gt;<span class="built_in">setValueHook</span>(hook);
-  fieldReader-&gt;<span class="built_in">readWithTiming</span>(offset, effectiveRows, incomingNulls);</code></pre>
-<h3 id="eager-conditionals">7.4 条件表达式为什么有时需要提前加载</h3>
-<p>延迟加载必须配合表达式使用的选择集合。若表达式先在一个子集加载字段，之后又要求此前没有加载的其他行，就不能简单依赖“一次加载后结果已经完整”的假设。<code>shouldEagerlyMaterialize</code> 检查 remaining expression 是否保证参数选择集合不增，以及引用该字段的输入是否含 conditionals；构造阶段把需要保护的已投影字段索引记录下来，evaluateRemainingFilter 先对这些字段 ensureLoadedRows。</p>
-<p class="code-caption">选择集合与条件分支决定提前加载需求（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveConnectorUtil.cpp#L890">HiveConnectorUtil.cpp:890</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">bool</span> <span class="title">shouldEagerlyMaterialize</span><span class="params">(
-    <span class="type">const</span> exec::Expr&amp; remainingFilter,
-    <span class="type">const</span> exec::FieldReference&amp; field)</span> </span>{
-  <span class="type">const</span> <span class="keyword">auto</span> isMember = [](<span class="type">const</span> std::vector&lt;exec::FieldReference*&gt;&amp; fields,
-                           <span class="type">const</span> exec::FieldReference&amp; field) {
-    <span class="keyword">return</span> std::<span class="built_in">find</span>(fields.<span class="built_in">begin</span>(), fields.<span class="built_in">end</span>(), &amp;field) != fields.<span class="built_in">end</span>();
-  };
-
-  <span class="keyword">if</span> (!remainingFilter.<span class="built_in">evaluatesArgumentsOnNonIncreasingSelection</span>()) {
-    <span class="keyword">return</span> <span class="literal">true</span>;
-  }
-  <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; input : remainingFilter.<span class="built_in">inputs</span>()) {
-    <span class="keyword">if</span> (<span class="built_in">isMember</span>(input-&gt;<span class="built_in">distinctFields</span>(), field) &amp;&amp; input-&gt;<span class="built_in">hasConditionals</span>()) {
-      <span class="keyword">return</span> <span class="literal">true</span>;
-    }
-  }
-  <span class="keyword">return</span> <span class="literal">false</span>;
-}
-</code></pre>
-<p>因此 multiReferencedFields 这个名字不能简单翻译成“引用两次就 eager”。相关测试专门覆盖直接 AND 中重复使用字段仍可以保持 lazy 的情形，也覆盖 NOT 与条件结构：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L4135">remainingFilterLazyWithMultiReferences</a>。该机制是为了满足求值与加载契约，不是一个无条件的性能优化开关。</p>
-<h2 id="prepare-split">8. addSplit：打开文件之前和之后各做什么</h2>
-<p>addSplit 的先决条件是旧 split 已经完全处理。FileDataSource 保存新 split 后，销毁旧 splitReader，通过虚函数 createSplitReader 进入 HiveDataSource。Hive 子类先处理 bucket conversion 和 rowId，再构造 HiveSplitReader；公共基类随后配置 reader options、传入 remainingFilterColumns，并调用 splitReader 的 prepareSplit。</p>
-<figure class="doc-figure" id="figure-07"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="从 TableScan.addSplit 到格式 RowReader 的同步调用时序" loading="lazy" src="/images/velox-hive-data-source/figure-07.svg" width="1280"></div><figcaption>图 7 · 从 TableScan.addSplit 到格式 RowReader 的同步调用时序　<a href="/images/velox-hive-data-source/figure-07.svg">打开原图</a></figcaption></figure>
-<p class="code-caption">DataSource 安装新 split 的完整入口（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L410">FileDataSource.cpp:410</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::addSplit</span><span class="params">(std::shared_ptr&lt;ConnectorSplit&gt; split)</span> </span>{
-  <span class="built_in">VELOX_CHECK_NULL</span>(
-      split_,
-      <span class="string">"Previous split has not been processed yet. Call next to process the split."</span>);
-  split_ = <span class="built_in">checkedPointerCast</span>&lt;FileConnectorSplit&gt;(split);
-
-  <span class="built_in">VLOG</span>(<span class="number">1</span>) &lt;&lt; <span class="string">"Adding split "</span> &lt;&lt; split_-&gt;<span class="built_in">toString</span>();
-
+<h3 id="lifetimes">2.1 查询、Split 与 Batch 三级生命周期</h3>
+<p>一个 <code>HiveDataSource</code> 往往连续消费几十上百个 split，清晰界定三层生命周期是避免悬空指针与状态串台的前提：</p>
+<figure class="doc-figure" id="figure-02"><div aria-label="图 2 · DataSource 复用查询要求，SplitReader 绑定文件，LazyVector 绑定读取批次" class="doc-diagram" role="region" tabindex="0"><img alt="查询、Split 与 Batch 三级生命周期对比图：DataSource 跨 split 复用、SplitReader 绑定单文件、LazyVector 绑定当前 batch 世代" loading="lazy" src="/images/velox-hive-data-source/figure-02.svg" width="1280"></div><figcaption>图 2 · DataSource 复用查询要求，SplitReader 绑定文件，LazyVector 绑定读取批次　<a href="/images/velox-hive-data-source/figure-02.svg">打开原图</a></figcaption></figure>
+<p class="code-caption">split 结束时仅释放 split 引用并暂留 reader 以承接自适应状态 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L691">FileDataSource.cpp:691</a></p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::resetSplit</span><span class="params">()</span> </span>{
+  split_.<span class="built_in">reset</span>();
   <span class="keyword">if</span> (splitReader_) {
-    splitReader_.<span class="built_in">reset</span>();
+    splitReader_-&gt;<span class="built_in">resetSplit</span>();
   }
-
-  splitReader_ = <span class="built_in">createSplitReader</span>();
-
-  <span class="comment">// Split reader subclasses may need to use the reader options in prepareSplit</span>
-  <span class="comment">// so we initialize it beforehand.</span>
-  splitReader_-&gt;<span class="built_in">configureReaderOptions</span>(randomSkip_);
-  splitReader_-&gt;<span class="built_in">setRemainingFilterColumns</span>(remainingFilterColumns_);
-  splitReader_-&gt;<span class="built_in">prepareSplit</span>(metadataFilter_, runtimeStats_);
-  readerOutputType_ = splitReader_-&gt;<span class="built_in">readerOutputType</span>();
+  <span class="comment">// Keep readers around to hold adaptation.</span>
 }</code></pre>
-<p>这里有两个同名但不同职责的 prepareSplit：HiveDataSource::prepareSplit 准备 Hive 查询侧的附加字段；HiveSplitReader::prepareSplit 先校验 synthesized filters，再进入 FileSplitReader::prepareSplit，真正打开文件、适配 schema、判断能否跳过并创建 RowReader。</p>
-<p class="code-caption">SplitReader 的文件准备顺序（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileSplitReader.cpp#L137">FileSplitReader.cpp:137</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileSplitReader::prepareSplit</span><span class="params">(
-    std::shared_ptr&lt;common::MetadataFilter&gt; metadataFilter,
-    dwio::common::RuntimeStats&amp; runtimeStats,
-    <span class="type">const</span> folly::F14FastMap&lt;std::string, std::string&gt;&amp; fileReadOps)</span> </span>{
-  <span class="built_in">createReader</span>(fileReadOps);
-  <span class="keyword">if</span> (emptySplit_) {
-    <span class="keyword">return</span>;
-  }
-  <span class="keyword">auto</span> rowType = <span class="built_in">getAdaptedRowType</span>();
+<p>当一个 split 读至末尾，<code>resetSplit()</code> 清除 <code>split_</code> 指针，但暂不销毁 <code>splitReader_</code>，直到下一次 <code>addSplit()</code> 或 <code>setFromDataSource()</code> 才显式 <code>splitReader_.reset()</code>。与此同时，<code>fileScanState_</code>（含 <code>ScanSpec</code> 的过滤顺序与选择率反馈）与 <code>remainingFilterExprSet_</code> 跨越整个查询级生命周期复用；而未加载的 <code>LazyVector</code> 生命周期严格绑定于当前 batch 的 <code>structReader-&gt;numReads()</code> 世代，reader 一旦推进即失效。</p>
 
-  <span class="keyword">if</span> (<span class="built_in">checkIfSplitIsEmpty</span>(runtimeStats)) {
-    <span class="built_in">VELOX_CHECK</span>(emptySplit_);
-    <span class="keyword">return</span>;
-  }
+<h2 id="query-schema">3. 查询契约衔接：Schema、谓词拆分、ScanSpec 与物化接力</h2>
+<p>查询构造期的四份 schema 视图、谓词拆解规则、<code>ScanSpec</code> 字段树和 <code>LazyVector</code> 延迟物化原理属于通用文件扫描主干，完整源码与跨 Connector 边界已在 <a href="/2026/10/21/velox-data-source-main/#s4">第一篇 §4～§8</a> 系统展开；此处沿 <code>nation</code> 主例做一次紧凑契约衔接，明确每一层交给后续调度与 split 准备的输入。</p>
 
-  <span class="built_in">createRowReader</span>(std::<span class="built_in">move</span>(metadataFilter), std::<span class="built_in">move</span>(rowType), std::<span class="literal">nullopt</span>);
-}
-</code></pre>
-<h3 id="open-file">8.1 从文件路径到格式 Reader</h3>
-<p>createReader 使用 FileHandleFactory 打开或复用 ReadFile 句柄，文件 key 还包含 token provider。split properties 与 fileReadOps 可以携带读取参数；表名、数据库名会补进操作上下文。BufferedInputBuilder 再基于配置、缓存、I/O executor 等创建输入对象，最后由对应格式的 ReaderFactory 创建 Reader。这里统一的是接口和上下文，具体缓存、coalescing、prefetch 行为仍在输入与格式实现中。</p>
-<p>缺失文件只有在 ignoreMissingFiles 配置允许，且异常确实是 FileNotFound 时才按空 split 处理。权限错误、损坏文件或其他异常不会因这个选项而全部被吞掉。文件句柄缓存还影响计数归属：当前代码只在不跨 DataSource 缓存句柄时，把每操作计数的指针直接挂到 fileProperties，避免旧句柄继续写入另一个扫描对象的统计。</p>
-<h3 id="prune-position">8.2 分区剪枝不自动等于“完全没打开文件”</h3>
-<p>宿主 split 枚举阶段可以利用分区元数据提前不生成 split；这是更早的剪枝。对于已经交给本文普通 FileSplitReader 的 split，公共 prepareSplit 顺序先 createReader，再适配并测试常量 / 文件统计。因此，本层因分区常量排除某个 split，可以避免继续建立和读取数据 reader，但不能据此声称一定省掉了文件打开和 footer 读取。</p>
-<p>RowReaderOptions 接收 <code>range(start, length)</code>，这个范围通常是文件字节范围，由具体格式决定哪些读取单元归属于该 split。它不是 SQL 行号区间，也不直接保证每次 next 只做一条存储请求。</p>
-<h2 id="schema-evolution">9. Schema evolution 不只是“缺一列补 null”</h2>
-<p>schema evolution 至少包含三件事：确认哪个文件字段对应哪个表字段，确定该字段应以什么逻辑类型读取，以及处理不存在的字段。HiveSplitReader 与格式 reader 分担这些工作。只看 adaptColumns 会漏掉前面的字段识别；只看 Parquet schema 转换，又会漏掉分区值、缺失字段常量和跨 split 状态更新。</p>
-<figure class="doc-figure" id="figure-08"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="缺失列跨 split 恢复，以及 name 与 position 映射的差异" loading="lazy" src="/images/velox-hive-data-source/figure-08.svg" width="1280"></div><figcaption>图 8 · 缺失列跨 split 恢复，以及 name 与 position 映射的差异　<a href="/images/velox-hive-data-source/figure-08.svg">打开原图</a></figcaption></figure>
-<h3 id="mapping-mode">9.1 先回答字段身份，再谈类型适配</h3>
-<p>FileConnectorUtil 优先使用 split 指定的 columnMappingMode；未指定时由 session 的 useColumnNames 决定 name 或 position。模式定义在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/Options.h#L94">ColumnMappingMode</a> 中。position 按字段位置匹配，name 按字段名字匹配；Parquet field ID 模式需要文件的 field_id 与对齐请求 schema 的 ID 树，DWRF / ORC 的通用 field ID 模式则使用相应类型属性约定。不能把这几种身份规则混成“最后总会按名字找到”。</p>
-<p>例如文件的 <code>name(first,last) = ('Janet','Jones')</code>，请求变成 <code>name(first,middle,last)</code>：name mapping 会得到 Janet、null、Jones；position mapping 可以得到 Janet、Jones、null。后一种行为不是“自动把新增中间字段补 null”，因为位置本身就是身份。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/tests/reader/ParquetSchemaEvolutionTest.cpp#L919">matchByIndex</a> 测试明确覆盖了这个例子。</p>
-<h3 id="adapt-columns">9.2 Hive 顶层适配的四个分支</h3>
-<div class="doc-table" tabindex="0"><table><thead><tr><th>ScanSpec 字段情况</th><th>HiveSplitReader::adaptColumns 动作</th><th>读取结果</th></tr></thead><tbody>
-<tr><td>当前 split 提供 partition key</td><td>按 handle 的类型解析并安装 constantValue</td><td>使用 split 常量，不依赖同名文件列</td></tr>
-<tr><td>当前 split 提供 info column</td><td>按声明类型把字符串信息转为常量向量</td><td>产生文件信息列</td></tr>
-<tr><td>普通字段在文件中不存在</td><td>优先从 readerOutputType 找类型，否则从 table schema 解析；设置 typed null constant</td><td>旧 schema 文件仍可满足新查询的结果类型</td></tr>
-<tr><td>普通字段在文件中存在</td><td>清掉旧常量；需要时把 file type 视图改为请求目标类型</td><td>使用当前文件 reader，不能继承上个文件的 null 判定</td></tr>
-</tbody></table></div>
-<p>末尾会 resetCachedValues(false)。这个重置与“清除缺失字段常量”都与正确性有关：A 文件缺列、B 文件存在该列，是同一个 DataSource 的正常使用场景；不能因为 ScanSpec 复用，就一直把 B 的字段也当成 null。</p>
-<p class="code-caption">普通字段缺失与恢复的处理（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveSplitReader.cpp#L144">HiveSplitReader.cpp:144</a></p><pre class="cpp-highlight"><code class="language-cpp">      <span class="keyword">auto</span> fileTypeIdx = fileType-&gt;<span class="built_in">getChildIdxIfExists</span>(fieldName);
-      <span class="keyword">if</span> (!fileTypeIdx.<span class="built_in">has_value</span>()) {
-        <span class="keyword">auto</span> outputTypeIdx = readerOutputType_-&gt;<span class="built_in">getChildIdxIfExists</span>(fieldName);
-        TypePtr fieldType;
-        <span class="keyword">if</span> (outputTypeIdx.<span class="built_in">has_value</span>()) {
-          <span class="comment">// Field name exists in the user-specified output type.</span>
-          fieldType = readerOutputType_-&gt;<span class="built_in">childAt</span>(outputTypeIdx.<span class="built_in">value</span>());
-        } <span class="keyword">else</span> {
-          <span class="built_in">VELOX_CHECK_NOT_NULL</span>(
-              tableSchema,
-              <span class="string">"Unable to resolve column '{}': table schema is null."</span>,
-              fieldName);
-          <span class="keyword">auto</span> fieldTypeIdx = tableSchema-&gt;<span class="built_in">getChildIdxIfExists</span>(fieldName);
-          <span class="built_in">VELOX_CHECK</span>(
-              fieldTypeIdx.<span class="built_in">has_value</span>(),
-              <span class="string">"Unable to resolve column '{}': column not found in table schema."</span>,
-              fieldName);
-          fieldType = tableSchema-&gt;<span class="built_in">childAt</span>(fieldTypeIdx.<span class="built_in">value</span>());
-        }
-        childSpec-&gt;<span class="built_in">setConstantValue</span>(
-            BaseVector::<span class="built_in">createNullConstant</span>(
-                fieldType, <span class="number">1</span>, connectorQueryCtx_-&gt;<span class="built_in">memoryPool</span>()));
-      } <span class="keyword">else</span> {
-        childSpec-&gt;<span class="built_in">setConstantValue</span>(<span class="literal">nullptr</span>);
-        <span class="keyword">auto</span> outputTypeIdx = readerOutputType_-&gt;<span class="built_in">getChildIdxIfExists</span>(fieldName);
-        <span class="keyword">if</span> (outputTypeIdx.<span class="built_in">has_value</span>()) {
-          <span class="keyword">auto</span>&amp; outputType = readerOutputType_-&gt;<span class="built_in">childAt</span>(*outputTypeIdx);
-          <span class="keyword">auto</span>&amp; columnType = columnTypes[*fileTypeIdx];
-          <span class="keyword">if</span> (childSpec-&gt;<span class="built_in">isFlatMapAsStruct</span>()) {
-            <span class="built_in">VELOX_CHECK</span>(outputType-&gt;<span class="built_in">isRow</span>() &amp;&amp; columnType-&gt;<span class="built_in">isMap</span>());
-          } <span class="keyword">else</span> {
-            columnType = outputType;
-          }
-        }
-      }
-    }
+<h3 id="alias-identity">3.1 四种 Schema 视图与隐藏依赖列</h3>
+<p>主例中计划输出 <code>outputType_ = ROW(country, comment, ds)</code>，<code>FileDataSource</code> 构造时按 <code>assignments</code> 将 <code>country</code> 还原为文件列名 <code>name</code>，再把编译后 <code>remainingFilterExpr-&gt;distinctFields()</code> 中未投影的 <code>nationkey</code>、<code>regionkey</code> 追加至尾部形成 <code>readerOutputType_</code>；每个 split 打开文件后，<code>FileSplitReader::getAdaptedRowType()</code> 再从 <code>baseReader_-&gt;rowType()</code> 出发构造 <code>RowReaderOptions::requestedType</code>。</p>
+<figure class="doc-figure" id="figure-03"><div aria-label="图 3 · 计划输出、内部 reader 输出、文件 schema 与 requestedType 的映射" class="doc-diagram" role="region" tabindex="0"><img alt="nation 主例四种 Schema 视图映射图：outputType、readerOutputType、文件 rowType 与 requestedType" loading="lazy" src="/images/velox-hive-data-source/figure-03.svg" width="1280"></div><figcaption>图 3 · 计划输出、内部 reader 输出、文件 schema 与 requestedType 的映射　<a href="/images/velox-hive-data-source/figure-03.svg">打开原图</a></figcaption></figure>
+<figure class="doc-figure" id="figure-04"><div aria-label="图 4 · 投影需求、可提取条件与剩余表达式共同决定 ScanSpec" class="doc-diagram" role="region" tabindex="0"><img alt="WHERE 谓词拆分流程图：ds 与 nationkey 转为 ScanSpec Filter，nationkey+regionkey >= 4 留作 ExprSet" loading="lazy" src="/images/velox-hive-data-source/figure-04.svg" width="1280"></div><figcaption>图 4 · 投影需求、可提取条件与剩余表达式共同决定 ScanSpec　<a href="/images/velox-hive-data-source/figure-04.svg">打开原图</a></figcaption></figure>
+<p>在 <code>05d349e1e5ed</code> 中，原先的自由函数 <code>shouldEagerlyMaterialize</code> 已收拢为 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/expression/Expr.cpp#L163"><code>Expr::fieldsReadForAllPassingRows()</code></a>。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L183"><code>FileDataSource</code> 构造函数</a> 仅把处于条件分支（<code>IF / OR</code> 等不保证对全部通过行求值）的已投影列登记到 <code>multiReferencedFields_</code>，在残余求值前先调用 <code>LazyVector::ensureLoadedRows</code> 保护，防止同一列在分支间出现不一致的局部加载。</p>
+
+<h3 id="scan-spec">3.2 子字段裁剪并集与三阶段物化接力</h3>
+<p><code>FileDataSource::makeScanSpec</code> 将投影 <code>requiredSubfields</code> 与残余表达式 <code>extractSubfields()</code> 取并集写入 <code>ScanSpec</code>（ROW 保留结构并为未读成员补 null constant；MAP 在 key 节点挂集合裁剪过滤；ARRAY 对正下标设置 <code>maxArrayElementsCount</code> 前缀上限）。</p>
+<figure class="doc-figure" id="figure-05"><div aria-label="图 5 · ROW、MAP、ARRAY 的 subfield pruning 采用不同结构约束" class="doc-diagram" role="region" tabindex="0"><img alt="ROW、MAP、ARRAY 子字段裁剪规则对比图" loading="lazy" src="/images/velox-hive-data-source/figure-05.svg" width="1280"></div><figcaption>图 5 · ROW、MAP、ARRAY 的 subfield pruning 采用不同结构约束　<a href="/images/velox-hive-data-source/figure-05.svg">打开原图</a></figcaption></figure>
+<p>在 batch 执行期，<code>nation</code> 主例 11 行经三层接力完成筛选：<code>SelectiveStructColumnReader::read</code> 先执行 <code>nationkey BETWEEN 0 AND 3</code> 得到 <code>outputRows = [0, 1, 2, 3]</code>（已读值直接复用）；<code>FileDataSource::evaluateRemainingFilter</code> 按需加载 <code>regionkey</code> 计算和值，筛出内部下标 <code>[3]</code>；最终消费者访问 <code>country / comment</code> 时，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ColumnLoader.cpp#L35"><code>ColumnLoader</code></a> 校验 <code>version == structReader-&gt;numReads()</code>，把下标 <code>3</code> 映射回原始行 <code>outputRows[3] = 3</code>，只物化 <code>CANADA</code> 一行。关于 <code>SelectiveStructColumnReader</code> 与 <code>ColumnVisitor</code> 的底层解码细节，见 <a href="/2026/09/26/velox-parquet-selective-reader/#two-phase">第三篇 §7～§9</a>。</p>
+<figure class="doc-figure" id="figure-06"><div aria-label="图 6 · 同一 batch 中的 reader 筛行、表达式筛行与 payload 加载" class="doc-diagram" role="region" tabindex="0"><img alt="nation 11 行主例的三阶段物化流程图：nationkey 筛至 4 行、ExprSet 筛至 1 行、payload 延迟加载 CANADA" loading="lazy" src="/images/velox-hive-data-source/figure-06.svg" width="1280"></div><figcaption>图 6 · 同一 batch 中的 reader 筛行、表达式筛行与 payload 加载　<a href="/images/velox-hive-data-source/figure-06.svg">打开原图</a></figcaption></figure>
+
+<h2 id="prepare-split">4. Split 准备与 Hive 专属语义：开文件、Schema 演进、分区与分桶</h2>
+<p><code>TableScan::getSplit</code> 将一个新 split 交给 <code>FileDataSource::addSplit</code> 后，同步执行“分桶预剪枝 → 构造 <code>HiveSplitReader</code> → 打开文件并适配 schema → 创建格式 <code>RowReader</code>”完整准备链：</p>
+<figure class="doc-figure" id="figure-07"><div aria-label="图 7 · 从 TableScan.addSplit 到格式 RowReader 的同步调用时序" class="doc-diagram" role="region" tabindex="0"><img alt="addSplit 到格式 RowReader 的完整同步调用时序图" loading="lazy" src="/images/velox-hive-data-source/figure-07.svg" width="1280"></div><figcaption>图 7 · 从 TableScan.addSplit 到格式 RowReader 的同步调用时序　<a href="/images/velox-hive-data-source/figure-07.svg">打开原图</a></figcaption></figure>
+<p class="code-caption">Hive 分桶剪枝发生在创建 SplitReader 与打开文件之前 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L84">HiveDataSource.cpp:84</a></p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">bool</span> <span class="title">HiveDataSource::skipSplit</span><span class="params">()</span> </span>{
+  <span class="keyword">if</span> (!allowedBuckets_.<span class="built_in">has_value</span>()) {
+    <span class="keyword">return</span> <span class="literal">false</span>;
   }
-</code></pre>
-<h3 id="nested-evolution">9.3 嵌套结构与类型转换继续交给格式实现</h3>
-<p>ROW 的某个 child 缺失、整个 ROW 为 null、数组元素内字段缺失，是不同语义。格式 reader 必须利用自身定义 / 重复层级或 null streams 重建结构，不能把缺失 leaf 的 null 反推成父 ROW 为 null。Parquet 的 schema evolution 测试包含 mixedSplits、nestedMixedSplits、arrayAndMapElements 与 repDefSource，可与这层适配一起阅读。</p>
-<p>Parquet 还有明确的格式策略：启用 <code>nullStructIfAllFieldsMissing</code> 且使用 name mapping 时，若请求的所有普通 child 都缺失，或 child specs 为空，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/reader/StructColumnReader.cpp#L217">applyMissingFieldPolicy</a> 会设置 nullStructForMissingFields，将该 struct 处理为 null。这是读取策略，不是从单个 leaf 的 null 自动推断文件父行状态。mixedSplits 测试中，第一个文件没有请求的 middle，第二个文件存在 middle，正好覆盖这种结果随文件变化的情形。</p>
-<p>即使没有正常输出的 child reader，嵌套重复结构仍可能需要读取 levels 才能知道有多少个 struct。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/reader/StructColumnReader.cpp#L243">ensureSyntheticRepDefSource</a> 会为此选择一个物理 leaf 作为结构信息来源；之后可以保留重建出的元素数量，再应用全缺失字段的 null 策略。因而“结果值全部为 null”也不普遍等价于“完全不读任何物理列流”。这些结构细节属于格式 reader，不能仅用 Hive 顶层的补 null 分支解释。</p>
-<p>同样，调整 requestedType 只是在表达目标类型，并不是承诺任意两种类型都能互转。数字提升、decimal precision / scale、timestamp 表示、复杂类型结构等，受具体 reader 的类型检查与转换支持约束；不支持时会失败。普通 Hive 的缺失普通字段在此设置 null；Iceberg initial default、field ID 演进和删除文件属于另有语义的扩展路径，不能拿公共帮助函数支持常量默认值，就断言 Hive 自动实施整套 Iceberg 规则。</p>
-<h2 id="partition-values">10. 分区值、文件信息与 rowId 怎样成为向量</h2>
-<p>ColumnHandle 的角色决定值从哪里来。regular 列通常读文件；partition key 从 split.partitionKeys 取值；synthesized 列来自 split.infoColumns；row index 由 reader 生成；composite rowId 把行号与若干 split 常量组合起来。这些最终都以 Velox Vector 进入同一份结果 schema，下游算子不必再额外查询分区目录。</p>
-<figure class="doc-figure" id="figure-09"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="分区常量、synthesized 信息与 composite rowId 的来源" loading="lazy" src="/images/velox-hive-data-source/figure-09.svg" width="1280"></div><figcaption>图 9 · 分区常量、synthesized 信息与 composite rowId 的来源　<a href="/images/velox-hive-data-source/figure-09.svg">打开原图</a></figcaption></figure>
-<h3 id="parse-partitions">10.1 分区值是有类型的常量</h3>
-<p><code>partitionKeys</code> 的值类型是 optional&lt;string&gt;。optional 无值会生成 typed null constant；有值则调用 PartitionValue::fromString 解析。NULL 与字面字符串“NULL”不是同一个状态，也不能默认由这里把任意目录占位字符串自动识别为 null。split 生成者需要先按表格式约定提供正确的 optional 值。</p>
-<p class="code-caption">把分区字符串转换成大小为 1 的常量向量（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileSplitReader.cpp#L29">FileSplitReader.cpp:29</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function">VectorPtr <span class="title">newConstantFromString</span><span class="params">(
-    <span class="type">const</span> TypePtr&amp; type,
-    <span class="type">const</span> std::optional&lt;std::string&gt;&amp; value,
-    velox::memory::MemoryPool* pool,
-    <span class="type">bool</span> isLocalTimestamp,
-    <span class="type">bool</span> isDaysSinceEpoch)</span> </span>{
-  <span class="keyword">if</span> (!value.<span class="built_in">has_value</span>()) {
-    <span class="keyword">return</span> BaseVector::<span class="built_in">createNullConstant</span>(type, <span class="number">1</span>, pool);
+  <span class="type">const</span> <span class="keyword">auto</span>&amp; bucket =
+      <span class="built_in">checkedPointerCast</span>&lt;<span class="type">const</span> HiveConnectorSplit&gt;(split_)-&gt;tableBucketNumber;
+  <span class="keyword">if</span> (!bucket.<span class="built_in">has_value</span>()) {
+    <span class="keyword">return</span> <span class="literal">false</span>;
   }
-  <span class="keyword">return</span> BaseVector::<span class="built_in">createConstant</span>(
-      type,
-      PartitionValue::<span class="built_in">fromString</span>(
-          value.<span class="built_in">value</span>(),
-          *type,
-          isLocalTimestamp ? PartitionValue::TimestampMode::kLocalTime
-                           : PartitionValue::TimestampMode::kUtc,
-          isDaysSinceEpoch ? PartitionValue::DateMode::kDaysSinceEpoch
-                           : PartitionValue::DateMode::kIsoString),
-      <span class="number">1</span>,
-      pool);
+  <span class="built_in">VELOX_CHECK_LT</span>(*bucket, allowedBuckets_-&gt;<span class="built_in">size</span>());
+  <span class="keyword">return</span> !(*allowedBuckets_)[*bucket];
 }</code></pre>
-<p>PartitionValue 以 TypeKind 分派，但还检查具体逻辑 Type：DATE 可按 ISO 日期或 epoch 天数解析；DECIMAL 使用 precision / scale 将十进制字符串转成相应整数表示；TIMESTAMP 的配置决定按 UTC 解释，还是按默认时区的本地时间转成 GMT。下游扩展常量向量的逻辑长度即可覆盖整个 batch，不需要为每行重复解析字符串。</p>
-<p>同名物理列与 partition column 同时存在时，HiveSplitReader 先处理 split partitionKeys，因此分区常量优先。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/tests/reader/ParquetSchemaEvolutionTest.cpp#L878">partitionPrecedence</a> 用文件中 p=[1,2]、split 中 p=1 的例子验证最终输出为 [1,1]。这条规则还影响过滤：不能误用文件中同名 p 的统计代替分区值。</p>
-<h3 id="constant-filters">10.2 常量过滤决定整个 split 是否可能有结果</h3>
-<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileConnectorUtil.cpp#L277">testFilters</a> 对分区值直接按类型应用 filter；普通非空常量也直接测试；缺失或 null 字段则按 filter 的 null 语义判断。对于普通存在的文件字段，才尝试用 columnStatistics 做保守排除。没有足够统计时必须继续读取，不能把“没有 min/max”当成不匹配。</p>
-<p>例如 <code>ds='2026-09-01' AND hour&lt;12</code>，ds 匹配不能提前把 split 判成通过，还要检查 hour。测试 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/tests/FileConnectorUtilTest.cpp#L621">testFiltersSecondPartitionKeyFails</a> 就覆盖第一个分区键通过、第二个失败的情况。缺失普通列与 <code>IS NOT NULL</code> 组合也可以直接排除旧文件；<code>IS NULL</code> 则可能留下所有行。</p>
-<h3 id="synthesized-row-id">10.3 文件信息校验、row index 与 rowId</h3>
-<p>synthesized filter 有一条容易误读的路径：HiveSplitReader::validateSynthesizedColumnFilters 会拿已有 split info 检查上层传入的过滤约束，失败触发 VELOX_CHECK。它承担输入一致性校验，不能写成“和普通 WHERE 一样不匹配就返回空 split”。makeScanSpec 也对这类过滤专门跳过安装，避免把它当作普通文件列。</p>
-<p>row index 是文件内从 0 开始的原始行号，类型为 BIGINT；数据过滤后保留该行身份，不会对最终结果重新编号。它只在单文件内唯一。composite rowId 的第 0 个 child 是 row index；其余 child 由 setupRowIdColumn 安装文件名、metadataVersion、partitionId、tableGuid 等常量。代码中名为 rowGroupId 的局部变量实际取的是 <code>split_-&gt;getFileName()</code>，并非 Parquet RowGroup 的数字序号。</p>
-<p class="code-caption">rowId 中由 split 提供的四个常量字段（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveDataSource.cpp#L106">HiveDataSource.cpp:106</a></p><pre class="cpp-highlight"><code class="language-cpp">  <span class="keyword">auto</span> rowGroupId = split_-&gt;<span class="built_in">getFileName</span>();
-  rowId-&gt;<span class="built_in">childByName</span>(rowIdType.<span class="built_in">nameOf</span>(<span class="number">1</span>))
-      -&gt;<span class="built_in">setConstantValue</span>&lt;StringView&gt;(
-          <span class="built_in">StringView</span>(rowGroupId), <span class="built_in">VARCHAR</span>(), connectorQueryCtx_-&gt;<span class="built_in">memoryPool</span>());
-  rowId-&gt;<span class="built_in">childByName</span>(rowIdType.<span class="built_in">nameOf</span>(<span class="number">2</span>))
-      -&gt;<span class="built_in">setConstantValue</span>&lt;<span class="type">int64_t</span>&gt;(
-          props.metadataVersion, <span class="built_in">BIGINT</span>(), connectorQueryCtx_-&gt;<span class="built_in">memoryPool</span>());
-  rowId-&gt;<span class="built_in">childByName</span>(rowIdType.<span class="built_in">nameOf</span>(<span class="number">3</span>))
-      -&gt;<span class="built_in">setConstantValue</span>&lt;<span class="type">int64_t</span>&gt;(
-          props.partitionId, <span class="built_in">BIGINT</span>(), connectorQueryCtx_-&gt;<span class="built_in">memoryPool</span>());
-  rowId-&gt;<span class="built_in">childByName</span>(rowIdType.<span class="built_in">nameOf</span>(<span class="number">4</span>))
-      -&gt;<span class="built_in">setConstantValue</span>&lt;StringView&gt;(
-          <span class="built_in">StringView</span>(props.tableGuid),
-          <span class="built_in">VARCHAR</span>(),
-          connectorQueryCtx_-&gt;<span class="built_in">memoryPool</span>());
-}</code></pre>
-<h2 id="bucket-conversion">11. Bucket conversion 为什么会改变读取列</h2>
-<p>表当前 bucket 数与某些旧分区写入时的 bucket 数可以不同。一个旧 bucket 文件的行，在新的表 bucket 规则下可能分属多个 bucket。split 指定自己负责的 tableBucketNumber；扫描时必须根据完整 bucket 字段重新计算分区结果，只留下属于当前 table bucket 的行。</p>
-<figure class="doc-figure" id="figure-10"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="旧分区 bucket 文件读出后，在 HiveSplitReader 中筛选目标 table bucket" loading="lazy" src="/images/velox-hive-data-source/figure-10.svg" width="1280"></div><figcaption>图 10 · 旧分区 bucket 文件读出后，在 HiveSplitReader 中筛选目标 table bucket　<a href="/images/velox-hive-data-source/figure-10.svg">打开原图</a></figcaption></figure>
-<p>这会产生 SELECT 中看不到的读取依赖。HiveDataSource::setupBucketConversion 检查 bucket 字段必须是 regular 列，把缺失字段补进 readerOutputType，并取消这些字段仅读部分 subfields 的要求。对复杂 bucket key，只拿某几个成员计算 hash 会改变分桶结果，所以不能继续用投影裁剪后的残缺值。</p>
-<p>若列集合或裁剪要求变化，就重新构造 ScanSpec，再通过 moveAdaptationFrom 迁移原有过滤反馈。HiveSplitReader 构造 HivePartitionFunction；next 先调用 FileSplitReader::next 得到普通 reader 结果，再计算每行 bucket，校验它与旧 partition bucket 的一致性，并用 copyRanges 复制保留行。</p>
-<p class="code-caption">计算目标 bucket 的保留行，同时校验旧分桶约束（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveSplitReader.cpp#L213">HiveSplitReader.cpp:213</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function">std::vector&lt;BaseVector::CopyRange&gt; <span class="title">HiveSplitReader::bucketConversionRows</span><span class="params">(
+<p>未被 <code>skipSplit()</code> 跳过的 split 进入 <code>HiveDataSource::createSplitReader()</code>（准备 bucket conversion 与 <code>rowId</code>），随后在 <code>FileDataSource::addSplit</code> 内依次调用 <code>splitReader_-&gt;initialize(randomSkip_, remainingFilterColumns_)</code> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileSplitReader.cpp#L138"><code>FileSplitReader::prepareSplit</code></a>。需注意：除 <code>skipSplit()</code> 分桶剪枝外，普通分区常量与文件统计测试（<code>checkIfSplitIsEmpty</code> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ScanSpec.cpp#L453"><code>testFilters</code></a>）发生在 <code>createReader</code> 打开文件并读取 footer 之后；因此表级分区裁剪仍应尽量由宿主引擎在 split 枚举期完成。</p>
+
+<h3 id="schema-evolution">4.1 Schema Evolution：字段映射模式与跨 split 缺失列恢复</h3>
+<p>字段身份优先由 split 的 <code>columnMappingMode</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/Options.h#L95"><code>ColumnMappingMode</code></a>：<code>kName</code> / <code>kId</code> / <code>kParquetFieldId</code> / <code>kPosition</code>）决定。例如文件存 <code>name(first, last) = ('Janet', 'Jones')</code>、查询请求 <code>name(first, middle, last)</code> 时，<code>kName</code> 返回 <code>('Janet', null, 'Jones')</code>，而 <code>kPosition</code> 返回 <code>('Janet', 'Jones', null)</code>。</p>
+<figure class="doc-figure" id="figure-08"><div aria-label="图 8 · 缺失列跨 split 恢复，以及 name 与 position 映射的差异" class="doc-diagram" role="region" tabindex="0"><img alt="缺失列跨 split 清除常量恢复及 name/position 字段映射差异示意图" loading="lazy" src="/images/velox-hive-data-source/figure-08.svg" width="1280"></div><figcaption>图 8 · 缺失列跨 split 恢复，以及 name 与 position 映射的差异　<a href="/images/velox-hive-data-source/figure-08.svg">打开原图</a></figcaption></figure>
+<p>在顶层适配中，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveSplitReader.cpp#L158"><code>HiveSplitReader::adaptColumns</code></a> 必须妥善处理连续文件 schema 变化：文件 A 缺列时安装类型化 null constant，文件 B 该列重新出现时必须先执行 <code>childSpec-&gt;setConstantValue(nullptr)</code> 再改写 <code>columnTypes[*fileTypeIdx]</code>，末尾调用 <code>scanSpec_-&gt;resetCachedValues(false)</code>，避免复用 <code>ScanSpec</code> 时把旧文件的 null 常量污染到新文件。至于嵌套 struct 全缺失策略与 synthetic rep/def source，则由 Parquet <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/parquet/reader/StructColumnReader.cpp#L217"><code>StructColumnReader</code></a> 继续接管。</p>
+
+<h3 id="partition-values">4.2 分区常量、Synthesized 校验、RowId 与 Bucket Conversion</h3>
+<p>分区键经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileSplitReader.cpp#L32"><code>newConstantFromString</code></a> 按逻辑类型（DATE ISO/epoch、DECIMAL precision/scale、TIMESTAMP UTC/local）解析为长度 1 的 <code>ConstantVector</code>；当文件存在同名物理列时，split 分区常量始终优先（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/parquet/tests/reader/ParquetSchemaEvolutionTest.cpp#L881"><code>partitionPrecedence</code></a>）。<code>HiveSplitReader::validateSynthesizedColumnFilters</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveSplitReader.cpp#L78"><code>HiveSplitReader.cpp:78</code></a>）校验 <code>infoColumns</code> 是否满足契约，失败时触发 <code>VELOX_CHECK</code> 异常而非静默跳过。五字段 <code>kRowId</code> 由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L150"><code>HiveDataSource::setupRowIdColumn</code></a> 在每 split 装入文件名（<code>row_group_id</code> 实为 <code>split_-&gt;getFileName()</code>）、<code>metadataVersion</code>、<code>partitionId</code> 与 <code>tableGuid</code>。</p>
+<figure class="doc-figure" id="figure-09"><div aria-label="图 9 · 分区常量、synthesized 信息与 composite rowId 的来源" class="doc-diagram" role="region" tabindex="0"><img alt="Hive 分区常量、synthesized infoColumns 与五字段 composite rowId 来源示意图" loading="lazy" src="/images/velox-hive-data-source/figure-09.svg" width="1280"></div><figcaption>图 9 · 分区常量、synthesized 信息与 composite rowId 的来源　<a href="/images/velox-hive-data-source/figure-09.svg">打开原图</a></figcaption></figure>
+<p>对于扩缩桶历史分区，<code>HiveDataSource::setupBucketConversion</code> 会把未投影桶列追加至 <code>readerOutputType_</code> 并取消其子字段裁剪（仅当列集合或裁剪要求变化时重建 <code>ScanSpec</code>）；每批读出后，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveSplitReader.cpp#L228"><code>HiveSplitReader::bucketConversionRows</code></a> 调用 <code>HivePartitionFunction</code> 计算新桶号、校验与旧桶数同余，并经 <code>copyRanges</code> 筛出目标新桶（位于 remaining filter 之前）：</p>
+<figure class="doc-figure" id="figure-10"><div aria-label="图 10 · 旧分区 bucket 文件读出后，在 HiveSplitReader 中筛选目标 table bucket" class="doc-diagram" role="region" tabindex="0"><img alt="HiveSplitReader 读后 bucket conversion 筛选保留行示意图" loading="lazy" src="/images/velox-hive-data-source/figure-10.svg" width="1280"></div><figcaption>图 10 · 旧分区 bucket 文件读出后，在 HiveSplitReader 中筛选目标 table bucket　<a href="/images/velox-hive-data-source/figure-10.svg">打开原图</a></figcaption></figure>
+<p class="code-caption">校验旧分桶同余并收集目标新桶保留行 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveSplitReader.cpp#L228">HiveSplitReader.cpp:228</a></p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function">std::vector&lt;BaseVector::CopyRange&gt; <span class="title">HiveSplitReader::bucketConversionRows</span><span class="params">(
     <span class="type">const</span> RowVector&amp; vector)</span> </span>{
   partitions_.<span class="built_in">clear</span>();
   partitionFunction_-&gt;<span class="built_in">partition</span>(vector, partitions_);
@@ -649,134 +384,134 @@ WHERE ds = '2026-09-01'
   }
   <span class="keyword">return</span> ranges;
 }</code></pre>
-<p>举例，旧分区 2 buckets、新表 16 buckets，当前 split 负责新 bucket 3。旧奇数 bucket 文件可能产生 1、3、5、7、9、11、13、15 这些新 bucket；它们都与 3 对 2 同余，但本次只保留 3。这里的数字指 HivePartitionFunction 算出的 bucket 结果，不是任意原始列值直接取模。</p>
-<p>bucket conversion 在 FileDataSource 的 remaining ExprSet 之前；它返回的 rowsScanned 仍是底层扫描推进量，而 output 向量大小可能已经缩小。copyRanges 也可能触发参与复制的 lazy 列加载，因此不能把前文最简单的 payload 延迟路径无条件套到 bucket conversion。相关测试涵盖 hidden bucket column、remaining filter、row number、subfield pruning 和 lazy column。</p>
-<h2 id="next-protocol">12. next 如何返回数据、空 batch 与结束信号</h2>
-<p><code>DataSource::next</code> 的返回值是 optional&lt;RowVectorPtr&gt;，有两层“空”的语义。外层 optional 没值表示需要等待异步条件；optional 有值但指针为 nullptr 表示当前 split 完成；一个真实 RowVector 的 size 为 0，则表示当前批次没有幸存行。把这几种情况都叫“没有数据”，会直接画错 TableScan 的状态机。</p>
-<figure class="doc-figure" id="figure-11"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="DataSource 接口的四类返回，以及 TableScan 的处理方式" loading="lazy" src="/images/velox-hive-data-source/figure-11.svg" width="1280"></div><figcaption>图 11 · DataSource 接口的四类返回，以及 TableScan 的处理方式　<a href="/images/velox-hive-data-source/figure-11.svg">打开原图</a></figcaption></figure>
-<p>当前 FileDataSource 的函数签名把 future 参数标为未使用。它在 next 内同步调用 splitReader；不会因为接口允许 nullopt，就自动把所有 I/O 变成通过 Driver future 恢复的过程。</p>
-<p class="code-caption">普通 FileDataSource 的同步 next 入口（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L432">FileDataSource.cpp:432</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function">std::optional&lt;RowVectorPtr&gt; <span class="title">FileDataSource::next</span><span class="params">(
-    <span class="type">uint64_t</span> size,
-    velox::ContinueFuture&amp; <span class="comment">/*future*/</span>)</span> </span>{
-  <span class="built_in">VELOX_CHECK</span>(split_ != <span class="literal">nullptr</span>, <span class="string">"No split to process. Call addSplit first."</span>);
-  <span class="built_in">VELOX_CHECK_NOT_NULL</span>(splitReader_, <span class="string">"No split reader present"</span>);
 
-  TestValue::<span class="built_in">adjust</span>(
-      <span class="string">"facebook::velox::connector::hive::FileDataSource::next"</span>, <span class="keyword">this</span>);
+<h2 id="next-protocol">5. DataSource::next 四态协议与计数口径</h2>
+<p><code>DataSource::next(size, future)</code> 返回 <code>std::optional&lt;RowVectorPtr&gt;</code>，四种返回态直接驱动 <code>TableScan</code> 的状态机：</p>
+<figure class="doc-figure" id="figure-11"><div aria-label="图 11 · DataSource 接口的四类返回，以及 TableScan 的处理方式" class="doc-diagram" role="region" tabindex="0"><img alt="DataSource::next 四类返回值（nullopt、nullptr、0行向量、非空向量）与 TableScan 状态流转图" loading="lazy" src="/images/velox-hive-data-source/figure-11.svg" width="1280"></div><figcaption>图 11 · DataSource 接口的四类返回，以及 TableScan 的处理方式　<a href="/images/velox-hive-data-source/figure-11.svg">打开原图</a></figcaption></figure>
+<p>在 <code>05d349e1e5ed</code> 中，普通 CPU <code>FileDataSource::next</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L462"><code>FileDataSource.cpp:462</code></a>）同步执行：若 <code>splitReader_ == nullptr</code>（被 <code>skipSplit()</code> 跳过）或 <code>emptySplit()</code>，直接 <code>resetSplit()</code> 并返回 <code>nullptr</code>；否则推进 <code>splitReader_-&gt;next(size, output_)</code> 并把 <code>rowsScanned</code> 累加至 <code>completedRows_</code>。残余过滤完成后，所有扫描（包括零列 <code>COUNT(*)</code>）统一走 <code>outputType_-&gt;size()</code> 投影循环，调用 <code>child-&gt;disableMemo()</code>、<code>exec::wrapChild</code> 与 <code>columnPostProcessors_[i]</code>，彻底保证零列扫描只返回 <code>ROW&lt;&gt;</code>。</p>
+<p>回到 <code>nation</code> 主例：<strong>单批扫描推进 <code>rowsScanned = 11</code>、reader 产出 4 行、残余过滤最终交付 1 行</strong>。这三层计数口径必须分开：<code>completedRows_ / rawInputPositions</code> 记录的是游标扫描推进量，而非最终结果行数，也不包含被 RowGroup metadata 整块跳过的行数。</p>
 
-  <span class="keyword">if</span> (splitReader_-&gt;<span class="built_in">emptySplit</span>()) {
-    <span class="built_in">resetSplit</span>();
-    <span class="keyword">return</span> <span class="literal">nullptr</span>;
-  }
-</code></pre>
-<h3 id="next-steps">12.1 一个 batch 在 FileDataSource 中的顺序</h3>
-<ol>
-<li>检查 splitReader 是否已标记为空；是则 resetSplit，返回 nullptr。</li>
-<li>确保内部 output_ 有需要的类型和列数量；readerProducedType 存在时用它，否则用 readerOutputType。</li>
-<li>调用 splitReader.next，累计 rowsScanned。若推进量为 0，收集 reader 统计、resetSplit，并返回 split 完成。</li>
-<li>reader 结果为 0 行则返回 empty output，TableScan 可以继续扫描。</li>
-<li>有 remaining ExprSet 时求值，用 processFilterResults 得到通过行数和 selectedIndices。</li>
-<li>只部分通过时，对最终输出列 wrapChild；按需要形成 DictionaryVector，而非总是复制所有值。</li>
-<li>每列在过滤 / wrapping 之后应用 columnPostProcessor，最后用 outputType 构造结果 RowVector。</li>
-</ol>
-<p class="code-caption">剩余表达式过滤、输出列 wrapping 与 postProcessor 的顺序（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L476">FileDataSource.cpp:476</a></p><pre class="cpp-highlight"><code class="language-cpp">  <span class="comment">// In case there is a remaining filter that excludes some but not all</span>
-  <span class="comment">// rows, collect the indices of the passing rows. If there is no filter,</span>
-  <span class="comment">// or it passes on all rows, leave this as null and let exec::wrap skip</span>
-  <span class="comment">// wrapping the results.</span>
-  BufferPtr remainingIndices;
-  filterRows_.<span class="built_in">resize</span>(rowVector-&gt;<span class="built_in">size</span>());
+<h2 id="scan-scheduling">6. TableScan 与 Driver 驱动循环：阻塞、Yield、Batch 缩放与并发</h2>
+<p><code>HiveDataSource</code> 只管把一个 split 切成批次返回；真正决定“什么时候切 split、单批读多少行、无数据时何时让出线程、何时放开更多扫描并发”的是上层的 <code>TableScan</code> 算子与 <code>Driver</code> 调度循环。</p>
 
-  <span class="keyword">if</span> (remainingFilterExprSet_) {
-    rowsRemaining = <span class="built_in">evaluateRemainingFilter</span>(rowVector);
-    <span class="built_in">VELOX_CHECK_LE</span>(rowsRemaining, rowsScanned);
-    <span class="keyword">if</span> (rowsRemaining == <span class="number">0</span>) {
-      <span class="comment">// No rows passed the remaining filter.</span>
-      <span class="keyword">return</span> <span class="built_in">getEmptyOutput</span>();
+<h3 id="driver-loop">6.1 TableScan::getOutput 内部循环与四种 BlockingReason</h3>
+<p>高过滤率查询可能连续多批都被过滤为 0 行。为此，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L148"><code>TableScan::getOutput()</code></a> 内部维护了一个 <code>for (;;)</code> 循环，在单次调用里连续吞掉空 batch 或跨越空 split，直到拿到非空结果、触发阻塞或应该让出线程（yield）：</p>
+<p class="code-caption">TableScan::getOutput 驱动循环、yield 判定、锁读 next 与事件上报 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L163">TableScan.cpp:163</a></p>
+<pre class="cpp-highlight"><code class="language-cpp">  <span class="type">const</span> folly::stop_watch&lt;std::chrono::milliseconds&gt; getOutputWatch;
+  <span class="keyword">for</span> (;;) {
+    <span class="type">const</span> StopReason taskStopReason = driverCtx_-&gt;task-&gt;<span class="built_in">shouldStop</span>();
+    <span class="keyword">if</span> (<span class="built_in">shouldStop</span>(taskStopReason) ||
+        <span class="built_in">shouldYield</span>(taskStopReason, getOutputWatch)) {
+      blockingReason_ = BlockingReason::kYield;
+      blockingFuture_ = ContinueFuture{folly::Unit{}};
+      <span class="keyword">return</span> <span class="literal">nullptr</span>;
+    }
+    <span class="keyword">if</span> (noMoreSplits_ || operatorCtx_-&gt;<span class="built_in">task</span>()-&gt;<span class="built_in">isCancelled</span>() || <span class="built_in">hasDrained</span>()) {
+      <span class="keyword">return</span> <span class="literal">nullptr</span>;
     }
 
-    <span class="keyword">if</span> (rowsRemaining &lt; rowVector-&gt;<span class="built_in">size</span>()) {
-      <span class="comment">// Some, but not all rows passed the remaining filter.</span>
-      remainingIndices = filterEvalCtx_.selectedIndices;
+    <span class="built_in">checkPreload</span>();
+    <span class="keyword">if</span> (needNewSplit_) {
+      <span class="type">const</span> <span class="keyword">auto</span> hasNewSplit = <span class="built_in">getSplit</span>();
+      <span class="keyword">if</span> (!hasNewSplit) {
+        <span class="keyword">if</span> (blockingReason_ != BlockingReason::kNotBlocked) {
+          <span class="keyword">return</span> <span class="literal">nullptr</span>;
+        }
+        <span class="keyword">continue</span>;
+      }
     }
-  }
 
-  <span class="keyword">if</span> (outputType_-&gt;<span class="built_in">size</span>() == <span class="number">0</span>) {
-    <span class="keyword">return</span> exec::<span class="built_in">wrap</span>(rowsRemaining, remainingIndices, rowVector);
-  }
+    <span class="type">const</span> <span class="type">int32_t</span> readBatchSize = <span class="built_in">calculateBatchSize</span>();
+    <span class="type">const</span> <span class="keyword">auto</span> prevCompletedRows = dataSource_-&gt;<span class="built_in">getCompletedRows</span>();
 
-  std::vector&lt;VectorPtr&gt; outputColumns;
-  outputColumns.<span class="built_in">reserve</span>(outputType_-&gt;<span class="built_in">size</span>());
-  <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; outputType_-&gt;<span class="built_in">size</span>(); ++i) {
-    <span class="keyword">auto</span>&amp; child = rowVector-&gt;<span class="built_in">childAt</span>(i);
-    <span class="keyword">if</span> (remainingIndices) {
-      <span class="comment">// Disable dictionary values caching in expression eval so that we</span>
-      <span class="comment">// don't need to reallocate the result for every batch.</span>
-      child-&gt;<span class="built_in">disableMemo</span>();
+    <span class="type">uint64_t</span> ioTimeUs{<span class="number">0</span>};
+    std::optional&lt;RowVectorPtr&gt; dataOptional;
+    {
+      <span class="function">MicrosecondWallTimer <span class="title">timer</span><span class="params">(&amp;ioTimeUs)</span></span>;
+      <span class="keyword">auto</span> lk = driverCtx_-&gt;driver-&gt;<span class="built_in">pushdownFilters</span>()-&gt;<span class="built_in">at</span>(<span class="number">0</span>).<span class="built_in">rlock</span>();
+      dataOptional = dataSource_-&gt;<span class="built_in">next</span>(readBatchSize, blockingFuture_);
     }
-    <span class="keyword">auto</span> column = exec::<span class="built_in">wrapChild</span>(rowsRemaining, remainingIndices, child);
-    <span class="keyword">if</span> (columnPostProcessors_[i]) {
-      columnPostProcessors_[i](column);
-    }
-    outputColumns.<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(column));
-  }
+    <span class="comment">// 累加 dataSourceReadWallNanos；若 !dataOptional.has_value() 则置 kWaitForConnector 返回 nullptr。</span></code></pre>
+<p>每次 <code>TableScan::getOutput()</code> 返回 <code>nullptr</code> 后，<code>Driver</code> 会紧接着检查 <code>isBlocked(&amp;future)</code>，依据四种不同的 <code>BlockingReason</code> 决定线程调度行为（详见 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>）：</p>
+<div class="doc-table" tabindex="0"><table><thead><tr><th><code>BlockingReason</code></th><th>触发位置</th><th>Future 满足方</th><th>Driver 调度含义</th></tr></thead><tbody>
+<tr><td><code>kWaitForScanScaleUp</code></td><td><code>shouldWaitForScaleUp()</code>（首入 <code>getOutput</code>）</td><td><code>ScaledScanController</code></td><td>内存尚待探明，暂缓启动更多扫描 Driver；待已运行 Driver 完成首 split 报告 <code>pool()-&gt;peakBytes()</code> 后逐步放行</td></tr>
+<tr><td><code>kWaitForSplit</code></td><td><code>task-&gt;getSplitOrFuture(...)</code></td><td><code>Task::addSplit</code> / <code>noMoreSplits</code></td><td>当前 split 队列为空但尚未 <code>noMoreSplits</code>，Driver 挂起让出 worker 线程</td></tr>
+<tr><td><code>kWaitForConnector</code></td><td><code>!dataOptional.has_value()</code></td><td>Connector 异步逻辑</td><td>异步 DataSource 暂无数据（注：普通 CPU <code>FileDataSource</code> 同步读，不返回 <code>nullopt</code>）</td></tr>
+<tr><td><code>kYield</code></td><td><code>shouldStop</code> 或 <code>getOutputWatch</code> 超时</td><td>立即就绪（<code>folly::Unit{}</code>）</td><td>避免全过滤扫描长期霸占 worker 线程，主动交回 Driver 队列尾部重新调度</td></tr>
+</tbody></table></div>
+<p>同样容易遗漏的是关闭路径：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L583"><code>TableScan::close()</code></a> 在结束前先将 <code>dataSource_</code> 的运行期统计拷贝回 <code>stats_</code>，随后调用 <code>dataSource_-&gt;cancel()</code> 通知底层释放或终止待处理任务，并由首个结束的扫描算子关闭 <code>scaledController_</code> 上报并发扩容指标。另外，<code>getSplit()</code> 遇到 <code>split.isBarrier()</code> 时会触发 <code>driver-&gt;drainOutput()</code> 排空屏障之前的批次。</p>
 
-  <span class="keyword">return</span> std::<span class="built_in">make_shared</span>&lt;RowVector&gt;(
-      pool_, outputType_, <span class="built_in">BufferPtr</span>(<span class="literal">nullptr</span>), rowsRemaining, outputColumns);</code></pre>
-<p>postProcessor 是返回列的处理钩子，接口要求它不能改变 vector 的行数，与提取 WHERE filter 或 reader extraction 不是同一个阶段。代码在 remaining filter 之后调用它，所以不能把这种后处理理解成自动参与先前 filter 的值转换。该阶段还会对部分筛选的 child disableMemo，避免表达式 dictionary values 缓存与跨 batch 复用之间产生不必要的结果重分配。</p>
-<h3 id="counts">12.2 rowsScanned、reader 行数、最终输出行数</h3>
-<p>主例扫描推进 11 行，reader range filter 留下 4 行，remaining expression 最终留下 1 行。这三个数字回答不同问题。FileDataSource::getCompletedRows 累计底层 rowsScanned；它不是 SQL 最终返回行数。元数据直接跳过的读取单元也不应简单与“逐行解码检查过的行数”混为一谈，具体推进量定义要看 RowReader。</p>
-<p>无投影的 count(*) 路径也是合法的：RowVector 可以没有 child，但有行数。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/tests/reader/ParquetTableScanTest.cpp#L568">Parquet countStar</a> 测试使用空 ROW 类型扫描一个 20 行文件，再在聚合算子计数。纯计数可以不物化数据列；一旦有行过滤、采样或其他变更语义，就必须遵守那些条件，不能只把整个文件 footer 的总行数拿来当所有查询的结果。</p>
-<h2 id="dynamic-filters">13. 动态过滤怎样更新已经建立的扫描</h2>
-<p>动态过滤可以来自 HashJoin 等算子。Driver 沿上游算子链寻找能接收 filter 的目标，并通过 identity projections 映射 channel。某个 Project 把字段做了计算，就不能未经证明直接把针对结果值的 filter 套到原始输入。最终送到 DataSource 的 channel 是 createDataSource 时 outputType 的列位置，不是文件 ordinal，也不是当前 ScanSpec.children 的遍历下标。</p>
-<figure class="doc-figure" id="figure-12"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="动态条件的合并、安装、缓存失效与预加载状态迁移" loading="lazy" src="/images/velox-hive-data-source/figure-12.svg" width="1280"></div><figcaption>图 12 · 动态条件的合并、安装、缓存失效与预加载状态迁移　<a href="/images/velox-hive-data-source/figure-12.svg">打开原图</a></figcaption></figure>
-<h3 id="merge-and-install">13.1 合并在上游，安装在 DataSource</h3>
-<p>TableScan 创建 DataSource 时读取其静态 filters，并将可映射的输出列条件纳入 PushdownFilters。Driver 生成新的动态 filter 后，先在目标共享过滤状态中与已有 filter 合并；随后 TableScan 把相应 channel 的完整条件传给 DataSource。FileDataSource 调用的 ScanSpec::setFilter 是替换节点过滤器，而不是在这个函数内再执行一次静态 / 动态合并。</p>
-<p class="code-caption">安装动态过滤，并让当前 reader 缓存失效（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L521">FileDataSource.cpp:521</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::addDynamicFilter</span><span class="params">(
+<h3 id="batch-sizing">6.2 Batch 动态缩放与 Scan Scale-Up 反馈</h3>
+<p>在 <code>05d349e1e5ed</code> 中，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L539"><code>TableScan::calculateBatchSize()</code></a> 直接在内部读取 <code>dataSource_-&gt;estimatedRowSize()</code>，按严格优先级决定本次请求扫描的原始行数：</p>
+<p class="code-caption">split hint、显式 override、文件行宽估计与过滤率放大优先级 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L539">TableScan.cpp:539</a></p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">int32_t</span> <span class="title">TableScan::calculateBatchSize</span><span class="params">()</span> </span>{
+  <span class="keyword">if</span> (splitBatchSizeHint_ &gt; <span class="number">0</span>) {
+    <span class="type">int32_t</span> batchSize = splitBatchSizeHint_;
+    <span class="keyword">if</span> (maxFilteringRatio_ &gt; <span class="number">0</span>) {
+      batchSize = std::<span class="built_in">min</span>(
+          maxReadBatchSize_,
+          <span class="built_in">static_cast</span>&lt;<span class="type">int32_t</span>&gt;(batchSize / maxFilteringRatio_));
+    }
+    <span class="keyword">return</span> batchSize;
+  }
+  <span class="keyword">if</span> (outputBatchRowsOverride_ &gt; <span class="number">0</span>) {
+    <span class="keyword">return</span> outputBatchRowsOverride_;
+  }
+  <span class="type">const</span> <span class="keyword">auto</span> currentEstimatedRowSize = dataSource_-&gt;<span class="built_in">estimatedRowSize</span>();
+  <span class="type">int64_t</span> estimatedRowSize = connector::DataSource::kUnknownRowSize;
+  <span class="keyword">if</span> (currentEstimatedRowSize != connector::DataSource::kUnknownRowSize) {
+    fileEstimatedRowSize_ = currentEstimatedRowSize;
+    estimatedRowSize = currentEstimatedRowSize;
+  } <span class="keyword">else</span> <span class="keyword">if</span> (fileEstimatedRowSize_ != connector::DataSource::kUnknownRowSize) {
+    estimatedRowSize = fileEstimatedRowSize_;
+  }
+  <span class="keyword">if</span> (estimatedRowSize != connector::DataSource::kUnknownRowSize) {
+    readBatchSize_ = <span class="built_in">outputBatchRows</span>(estimatedRowSize);
+  }
+  <span class="type">int32_t</span> batchSize = readBatchSize_;
+  <span class="keyword">if</span> (maxFilteringRatio_ &gt; <span class="number">0</span>) {
+    batchSize = std::<span class="built_in">min</span>(
+        maxReadBatchSize_,
+        <span class="built_in">static_cast</span>&lt;<span class="type">int32_t</span>&gt;(batchSize / maxFilteringRatio_));
+  }
+  <span class="keyword">return</span> batchSize;
+}</code></pre>
+<p>这里有两个关键防抖设计：第一，<code>maxFilteringRatio_</code> 取历史较大选择率且下界为 <code>1/4</code>（最高按 4 倍放大 <code>readBatchSize_</code> 并封顶于 <code>maxReadBatchSize_</code>），既避免高过滤查询频繁吐出极小 batch，也防止偶发极低选择率造成单次分配失控；第二，<code>tryScaleUp()</code> 只在完成<strong>确有扫描行输入</strong>的 split 后才上报 <code>pool()-&gt;peakBytes()</code>，防止仅读了 footer 的空 split 误导控制器过度拉高并发引发 OOM。</p>
+
+<h2 id="dynamic-filters">7. 动态过滤与运行期扫描更新：锁协调、分桶位图与缓存失效</h2>
+<p>HashJoin Build 侧等生产者生成动态过滤后，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Driver.cpp#L1210"><code>Driver::pushdownFilters</code></a> 沿 pipeline 向前穿越 <code>identityProjections</code> 将列映射到 <code>TableScan</code> 的输出 channel，在共享 <code>PushdownFilters</code> 上加写锁去重合并新旧 <code>Filter</code>，再调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L528"><code>TableScan::addDynamicFilterLocked</code></a>。</p>
+<figure class="doc-figure" id="figure-12"><div aria-label="图 12 · 动态条件的合并、安装、缓存失效与预加载状态迁移" class="doc-diagram" role="region" tabindex="0"><img alt="动态过滤流程图：上层 PushdownFilters 合并、HiveDataSource 安装并刷新 allowedBuckets 与 preload 接管迁移" loading="lazy" src="/images/velox-hive-data-source/figure-12.svg" width="1280"></div><figcaption>图 12 · 动态条件的合并、安装、缓存失效与预加载状态迁移　<a href="/images/velox-hive-data-source/figure-12.svg">打开原图</a></figcaption></figure>
+<p class="code-caption">HiveDataSource 动态过滤同时更新 ScanSpec 与分桶剪枝位图 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L65">HiveDataSource.cpp:65</a></p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">HiveDataSource::addDynamicFilter</span><span class="params">(
     <span class="type">column_index_t</span> outputChannel,
     <span class="type">const</span> std::shared_ptr&lt;common::Filter&gt;&amp; filter)</span> </span>{
-  <span class="keyword">auto</span>&amp; fieldSpec = scanSpec_-&gt;<span class="built_in">getChildByChannel</span>(outputChannel);
-  fieldSpec.<span class="built_in">setFilter</span>(filter);
-  scanSpec_-&gt;<span class="built_in">resetCachedValues</span>(<span class="literal">true</span>);
-  <span class="keyword">if</span> (splitReader_) {
-    splitReader_-&gt;<span class="built_in">resetFilterCaches</span>();
+  connector::FileDataSource::<span class="built_in">addDynamicFilter</span>(outputChannel, filter);
+
+  <span class="type">const</span> <span class="keyword">auto</span>&amp; bucketProperty =
+      <span class="built_in">checkedPointerCast</span>&lt;<span class="type">const</span> HiveTableHandle&gt;(tableHandle_)-&gt;<span class="built_in">bucketProperty</span>();
+  <span class="keyword">if</span> (bucketProperty == <span class="literal">nullptr</span>) {
+    <span class="keyword">return</span>;
+  }
+  <span class="type">const</span> <span class="keyword">auto</span>&amp; name =
+      fileScanState_-&gt;scanSpec-&gt;<span class="built_in">getChildByChannel</span>(outputChannel).<span class="built_in">fieldName</span>();
+  <span class="type">const</span> <span class="keyword">auto</span>&amp; bucketedBy = bucketProperty-&gt;<span class="built_in">bucketedBy</span>();
+  <span class="keyword">if</span> (std::<span class="built_in">find</span>(bucketedBy.<span class="built_in">begin</span>(), bucketedBy.<span class="built_in">end</span>(), name) !=
+      bucketedBy.<span class="built_in">end</span>()) {
+    <span class="built_in">updateAllowedBuckets</span>();
   }
 }</code></pre>
-<p>扫描的 next、普通 addSplit、后台创建 / 准备 DataSource 读取共享过滤状态时使用相应读锁；生产新的过滤状态使用写锁。每个预加载 DataSource 仍有自己的 ScanSpec 和 reader，不能让前台读取与后台准备并发推进同一套 reader 游标。</p>
-<h3 id="migration-filter">13.2 已经在后台准备好的 split 怎么收到新条件</h3>
-<p>后台准备可能早于新的动态 filter 到达。消费线程接管时，FileDataSource::setFromDataSource 让新 source 的 ScanSpec 从当前 active ScanSpec 执行 moveAdaptationFrom，再替换 active scanSpec。该实现按同名 child 匹配；只有两侧节点都不是 constant 时，才移动 filter 并复制选择率统计。这个范围要写清楚，不能笼统说“递归复制了整棵树的全部状态”。</p>
-<p class="code-caption">预加载接管时迁移适用字段的 filter 与代价统计（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/ScanSpec.cpp#L202">ScanSpec.cpp:202</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">ScanSpec::moveAdaptationFrom</span><span class="params">(ScanSpec&amp; other)</span> </span>{
-  <span class="built_in">VELOX_CHECK</span>(!filterDisabled_);
-  <span class="comment">// moves the filters and filter order from 'other'.</span>
-  <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; child : children_) {
-    <span class="keyword">auto</span> it = other.childByFieldName_.<span class="built_in">find</span>(child-&gt;fieldName_);
-    <span class="keyword">if</span> (it == other.childByFieldName_.<span class="built_in">end</span>()) {
-      <span class="keyword">continue</span>;
-    }
-    <span class="keyword">auto</span>* otherChild = it-&gt;second;
-    <span class="keyword">if</span> (!child-&gt;<span class="built_in">isConstant</span>() &amp;&amp; !otherChild-&gt;<span class="built_in">isConstant</span>()) {
-      <span class="comment">// If other child is constant, a possible filter on a</span>
-      <span class="comment">// constant will have been evaluated at split start time. If</span>
-      <span class="comment">// 'child' is constant there is no adaptation that can be</span>
-      <span class="comment">// received.</span>
-      child-&gt;filter_ = std::<span class="built_in">move</span>(otherChild-&gt;filter_);
-      child-&gt;selectivity_ = otherChild-&gt;selectivity_;
-    }
-  }
-}</code></pre>
-<p>动态过滤影响后续执行；它不能撤回已经交给下游的行，也不自动取消已经发出的预取。缓存 reset 也不等于立即重算某个格式内部所有已规划 RowGroup。对具体节省效果，需要继续看格式 reader 的 resetFilterCaches 与读取单元选择逻辑。</p>
-<h2 id="preload">14. Split preload 如何提前准备下一个文件</h2>
-<p>读取小文件时，打开文件、取 footer、建立 reader 的固定开销可能落在 batch 之间。split preload 让 I/O executor 提前执行下一份 DataSource 的创建与 addSplit；当 Driver 读完当前 split，可以接管已准备的文件状态。它预先执行的是文件准备流程，通常不包括调用 next 跑 remaining ExprSet。</p>
-<figure class="doc-figure" id="figure-13"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="消费线程与 I/O executor 之间的 split 预加载交接" loading="lazy" src="/images/velox-hive-data-source/figure-13.svg" width="1280"></div><figcaption>图 13 · 消费线程与 I/O executor 之间的 split 预加载交接　<a href="/images/velox-hive-data-source/figure-13.svg">打开原图</a></figcaption></figure>
-<h3 id="schedule-preload">14.1 谁创建任务，谁真正执行</h3>
-<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/TableScan.cpp#L498">TableScan::checkPreload</a> 检查 maxSplitPreloadPerDriver、I/O executor 与 connector 的 supportsSplitPreload。它建立 splitPreloader 回调，Task 的 split 获取流程可以用该回调为候选 split 准备 AsyncSource；executor 任务随后调用 AsyncSource::prepare。配额按相关 Driver 数乘以每 Driver 配置计算。</p>
-<p>TableScan::preload 安装的 maker 捕获输出类型、表句柄、列句柄、connector、独立 ConnectorQueryCtx、共享过滤状态和 Task shared_ptr。先检查取消，再创建 DataSource，再检查取消，然后在共享过滤状态的读锁下执行 addSplit。Task 的 shared_ptr 用于延长内存池等任务资源寿命，防止后台任务仍在分配时宿主资源已经释放。</p>
-<p class="code-caption">预加载闭包捕获上下文与 Task 生命周期（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/TableScan.cpp#L452">TableScan.cpp:452</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">TableScan::preload</span><span class="params">(
+<p><strong>锁协议与并发边界</strong>：消费线程执行 <code>addSplit</code>、<code>next</code> 以及后台 preload 线程执行 <code>createDataSource / addSplit</code> 时，均持有 <code>pushdownFilters-&gt;at(0).rlock()</code> 读锁；<code>Driver::pushdownFilters</code> 更新共享过滤与调用 <code>addDynamicFilterLocked</code> 时持有写锁。因此，同一时刻不会出现前台 <code>next()</code> 与动态过滤修改同一棵 <code>ScanSpec</code> 的数据竞争；而后台预加载 donor 各自拥有独立的 <code>FileScanState</code>，绝不与前台共享 reader 游标。</p>
+<p><strong>竞态时间窗</strong>：若动态过滤在 donor 预加载开始之后、接管之前到达，接管时 <code>setFromDataSource</code> 调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ScanSpec.cpp#L209"><code>ScanSpec::moveAdaptationFrom</code></a>，把 receiver 顶层非常量列的最新 <code>filter_</code> 与 <code>selectivity_</code> 迁入 donor 树。但该函数不递归子字段、跳过 constant 列且不清理 donor 已建字典缓存；此外，Hive 在 <code>addDynamicFilter</code> 中刷新的 <code>allowedBuckets_</code> 会立即作用于后续新 split，而已通过 <code>prepareSplit</code> 的当前非空常量列则不会重新触发 <code>testFilters</code>（下游 join 算子仍保障精确语义）。</p>
+
+<h2 id="preload">8. Split Preload：后台准备与前台接管的完整时序</h2>
+<p>海量小文件扫描中，每次切换 split 都要同步经历打开文件、拉取 footer、解析 schema 与建立 <code>RowReader</code>。split preload 将这部分固定准备延迟从 <code>Driver</code> 计算线程剥离到 <code>ioExecutor</code> 后台线程提前完成。</p>
+<figure class="doc-figure" id="figure-13"><div aria-label="图 13 · 消费线程与 I/O executor 之间的 split 预加载交接" class="doc-diagram" role="region" tabindex="0"><img alt="Split Preload 双线程时序图：ioExecutor 后台构造 donor DataSource 与 Driver 线程 move 接管" loading="lazy" src="/images/velox-hive-data-source/figure-13.svg" width="1280"></div><figcaption>图 13 · 消费线程与 I/O executor 之间的 split 预加载交接　<a href="/images/velox-hive-data-source/figure-13.svg">打开原图</a></figcaption></figure>
+
+<h3 id="schedule-preload">8.1 预加载配额与闭包捕获寿命</h3>
+<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L503"><code>TableScan::checkPreload()</code></a> 在 <code>maxSplitPreloadPerDriver_ &gt; 0</code>、<code>ioExecutor</code> 非空且 <code>connector_-&gt;supportsSplitPreload()</code> 为真时，计算总预加载上限 <code>maxPreloadedSplits_ = numDrivers * maxSplitPreloadPerDriver_</code>，并向 <code>Task::getSplitOrFuture</code> 提供 <code>splitPreloader_</code> 回调。每当 Task 挑选候选 split 预加载时，调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L457"><code>TableScan::preload</code></a> 创建 <code>AsyncSource&lt;connector::DataSource&gt;</code> 并投递 <code>prepare()</code> 至 <code>ioExecutor</code>：</p>
+<p class="code-caption">预加载闭包捕获独立 ConnectorQueryCtx 与 Task 生命周期 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L457">TableScan.cpp:457</a></p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">TableScan::preload</span><span class="params">(
     <span class="type">const</span> std::shared_ptr&lt;connector::ConnectorSplit&gt;&amp; split)</span> </span>{
-  <span class="comment">// The AsyncSource returns a unique_ptr to the shared_ptr of the</span>
-  <span class="comment">// DataSource. The callback may outlive the Task, hence it captures</span>
-  <span class="comment">// a shared_ptr to it. This is required to keep memory pools live</span>
-  <span class="comment">// for the duration. The callback checks for task cancellation to</span>
-  <span class="comment">// avoid needless work.</span>
   split-&gt;dataSource = std::make_unique&lt;AsyncSource&lt;connector::DataSource&gt;&gt;(
       [type = outputType_,
        table = tableHandle_,
@@ -799,12 +534,7 @@ WHERE ds = '2026-09-01'
              &amp;debugString});
 
         <span class="keyword">auto</span> dataSource = <span class="built_in">createDataSource</span>(
-            pushdownFilters-&gt;<span class="built_in">at</span>(<span class="number">0</span>),
-            *connector,
-            type,
-            table,
-            columns,
-            ctx.<span class="built_in">get</span>());
+            pushdownFilters-&gt;<span class="built_in">at</span>(<span class="number">0</span>), *connector, type, table, columns, ctx.<span class="built_in">get</span>());
         <span class="keyword">if</span> (task-&gt;<span class="built_in">isCancelled</span>()) {
           <span class="keyword">return</span> <span class="literal">nullptr</span>;
         }
@@ -815,29 +545,32 @@ WHERE ds = '2026-09-01'
         <span class="keyword">return</span> dataSource;
       });
 }</code></pre>
-<p>这段代码保存和交接的实际类型是 <code>unique_ptr&lt;DataSource&gt;</code>，以 lambda 返回类型与 AsyncSource 的 item 类型为准；开头注释中“unique_ptr to shared_ptr”的表述没有与当前类型同步更新。</p>
-<h3 id="take-prepared">14.2 接管 prepared DataSource 的三种情况</h3>
-<p>getSplit 看到 connectorSplit 上带有 AsyncSource，就调用 move：若已经 Prepared，直接取得结果；若 executor 还没开始，消费线程自己执行 maker；若后台正在 Making，则等待它完成。<strong>这个等待在当前消费线程内发生</strong>，不是由 FileDataSource.next 返回 nullopt 交给 Driver 后再 off-thread。只看到 AsyncSource 的名字，很容易漏掉这个性能边界。</p>
-<p>取得 preparedDataSource 后，active DataSource 调用 setFromDataSource。除了移交 split 与 splitReader，还要移交 readerOutputType / readerProducedType、extraction 状态、ScanSpec、MetadataFilter，并重新把 splitReader 的 ConnectorQueryCtx 绑定到消费侧。remaining ExprSet 等查询级状态保留在 active DataSource 中；预加载主要交接文件准备结果。</p>
-<p class="code-caption">接管 reader、迁移适配状态，并合并到仍被 I/O 使用的统计对象（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L593">FileDataSource.cpp:593</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::setFromDataSource</span><span class="params">(
+<p>注意闭包捕获了 <code>task = operatorCtx_-&gt;task()</code> 的 <code>shared_ptr</code>：即使前台 <code>Driver</code> 已因出错或提前 <code>LIMIT</code> 结束，只要后台 <code>prepare()</code> 仍在运行，Task 及其下属 MemoryPool 就不会提前析构，同时在创建 <code>DataSource</code> 前后两次检查 <code>task-&gt;isCancelled()</code> 以尽早止损。</p>
+
+<h3 id="take-prepared">8.2 前台接管与 setFromDataSource 安全顺序</h3>
+<p>消费线程在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L396"><code>TableScan::getSplit</code></a> 中遇到携带 <code>dataSource</code> 的 split，调用 <code>connectorSplit-&gt;dataSource-&gt;move()</code>：若已就绪直接取走；若后台尚未开跑则在消费线程内原地制作；若后台正在 <code>kMaking</code>，则<strong>在当前消费线程内同步阻塞等待</strong>并计入 <code>waitForPreloadSplitNanos</code>（不会变成 <code>kWaitForConnector</code> 让出 Driver）。随后调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L627"><code>FileDataSource::setFromDataSource</code></a> 完成安全接管：</p>
+<p class="code-caption">先释放旧 reader，再整体迁移 FileScanState、重绑上下文并沿用 donor I/O 统计对象 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L627">FileDataSource.cpp:627</a></p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::setFromDataSource</span><span class="params">(
     std::unique_ptr&lt;DataSource&gt; sourceUnique)</span> </span>{
   <span class="keyword">auto</span> source = <span class="built_in">dynamic_cast</span>&lt;FileDataSource*&gt;(sourceUnique.<span class="built_in">get</span>());
   <span class="built_in">VELOX_CHECK_NOT_NULL</span>(source, <span class="string">"Bad DataSource type"</span>);
 
+  <span class="comment">// 旧 reader 可能借用即将被替换的 fileScanState_-&gt;filters，必须先销毁。</span>
+  splitReader_.<span class="built_in">reset</span>();
   split_ = std::<span class="built_in">move</span>(source-&gt;split_);
   runtimeStats_.skippedSplits += source-&gt;runtimeStats_.skippedSplits;
   runtimeStats_.processedSplits += source-&gt;runtimeStats_.processedSplits;
   runtimeStats_.skippedSplitBytes += source-&gt;runtimeStats_.skippedSplitBytes;
   readerOutputType_ = std::<span class="built_in">move</span>(source-&gt;readerOutputType_);
-  readerProducedType_ = std::<span class="built_in">move</span>(source-&gt;readerProducedType_);
   extractionColumns_ = std::<span class="built_in">move</span>(source-&gt;extractionColumns_);
-  source-&gt;scanSpec_-&gt;<span class="built_in">moveAdaptationFrom</span>(*scanSpec_);
-  scanSpec_ = std::<span class="built_in">move</span>(source-&gt;scanSpec_);
-  metadataFilter_ = std::<span class="built_in">move</span>(source-&gt;metadataFilter_);
+  source-&gt;fileScanState_-&gt;scanSpec-&gt;<span class="built_in">moveAdaptationFrom</span>(
+      *fileScanState_-&gt;scanSpec);
+  fileScanState_ = std::<span class="built_in">move</span>(source-&gt;fileScanState_);
   splitReader_ = std::<span class="built_in">move</span>(source-&gt;splitReader_);
-  splitReader_-&gt;<span class="built_in">setConnectorQueryCtx</span>(connectorQueryCtx_);
-  <span class="comment">// New io will be accounted on the stats of 'source'. Add the existing</span>
-  <span class="comment">// balance to that.</span>
+  <span class="keyword">if</span> (splitReader_) {
+    splitReader_-&gt;<span class="built_in">setConnectorQueryCtx</span>(connectorQueryCtx_);
+  }
+  <span class="comment">// 将已有 I/O 余额并入 donor 统计对象，再接管其 shared_ptr，防止后台在途 I/O 记账丢失。</span>
   source-&gt;dataIoStats_-&gt;<span class="built_in">merge</span>(*dataIoStats_);
   dataIoStats_ = std::<span class="built_in">move</span>(source-&gt;dataIoStats_);
   source-&gt;metadataIoStats_-&gt;<span class="built_in">merge</span>(*metadataIoStats_);
@@ -845,16 +578,13 @@ WHERE ds = '2026-09-01'
   source-&gt;ioStats_-&gt;<span class="built_in">merge</span>(*ioStats_);
   ioStats_ = std::<span class="built_in">move</span>(source-&gt;ioStats_);
 }</code></pre>
-<p>I/O stats 的方向也有讲究：把旧 active 的累计值合并进 source 的 stats，再让 active 使用 source 的对象。原因是预加载发出的 I/O 可能仍持有 source stats 并继续更新；只复制一份数字却丢掉原对象，会让后续完成的 I/O 计数丢失或归属错误。</p>
-<p>还有一个需要与旧代码印象区分的接口：DataSource / RowReader 定义了 allPrefetchIssued，但此版本 TableScan::checkPreload 的上述启动条件并没有调用它。ParquetRowReader 的 override 直接返回 true，注释意图是允许当前读取时打开下个 split。这不能当作“所有未来 page 的 I/O 都已经发完”的证明。</p>
-<h2 id="async-errors">15. AsyncSource 的异常、通知与关闭</h2>
-<p>AsyncSource 是一次性对象交接器。mutex 保护 maker、item、exception 和等待 promises；原子 state 表示状态。真正创建 item 的函数在锁外运行，避免把文件打开与 reader 构造这样的大段工作放进状态锁内。只有取得 maker 的线程执行创建逻辑，结果最终只交给一个消费者。</p>
-<figure class="doc-figure" id="figure-14"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="AsyncSource 的状态迁移、取消边界与异常传递" loading="lazy" src="/images/velox-hive-data-source/figure-14.svg" width="1280"></div><figcaption>图 14 · AsyncSource 的状态迁移、取消边界与异常传递　<a href="/images/velox-hive-data-source/figure-14.svg">打开原图</a></figcaption></figure>
-<h3 id="async-failure">15.1 通知完成不等于执行成功</h3>
-<p>makeItem 捕获 std::exception，保存 std::exception_ptr；成功保存 item 并进入 Prepared，失败保存异常并进入 Failed。随后移走等待 promises，在锁外对它们 setValue。这里的 promise 是“状态已就绪”的通知，异常并不是通过 promise.setException 传递。</p>
-<p class="code-caption">锁外执行 maker，锁内保存结果或异常，最后唤醒等待者（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/common/base/AsyncSource.h#L319">AsyncSource.h:319</a></p><pre class="cpp-highlight"><code class="language-cpp">  <span class="comment">// Makes item with timing, handles exceptions, state transitions, and promise</span>
-  <span class="comment">// signaling.</span>
-  <span class="function"><span class="type">void</span> <span class="title">makeItem</span><span class="params">(std::function&lt;std::unique_ptr&lt;Item&gt;()&gt;&amp;&amp; itemMaker)</span> </span>{
+<p><code>HiveDataSource::setFromDataSource</code> 还会合并 donor 记录的 <code>numBucketConversion_</code> 与 <code>numSplitsByFileFormat_</code>。此外，<code>TableScan::checkPreload()</code> 当前并不检查 <code>allPrefetchIssued()</code>，而是由 Task 的 split 队列按 <code>maxPreloadedSplits_</code> 配额统一调度预加载。</p>
+
+<h2 id="async-errors">9. AsyncSource 状态机：异常传递、取消语义与关闭清理</h2>
+<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/AsyncSource.h#L44"><code>AsyncSource&lt;Item&gt;</code></a> 是 split preload 的核心同步原语，本质是一次性单消费者交接器：<code>mutex_</code> 仅保护状态迁移、<code>itemMaker_</code> 移出、结果/异常发布与等待者队列 <code>promises_</code>；真正昂贵的文件打开与 reader 构造在锁外执行。</p>
+<figure class="doc-figure" id="figure-14"><div aria-label="图 14 · AsyncSource 的状态迁移、取消边界与异常传递" class="doc-diagram" role="region" tabindex="0"><img alt="AsyncSource 完整状态机图：Init、Making、Prepared、Failed、Finished、Cancelled 转换与异常重抛路径" loading="lazy" src="/images/velox-hive-data-source/figure-14.svg" width="1280"></div><figcaption>图 14 · AsyncSource 的状态迁移、取消边界与异常传递　<a href="/images/velox-hive-data-source/figure-14.svg">打开原图</a></figcaption></figure>
+<p class="code-caption">锁外执行 maker、锁内发布结果或 exception_ptr、锁外唤醒等待者 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/AsyncSource.h#L321">AsyncSource.h:321</a></p>
+<pre class="cpp-highlight"><code class="language-cpp">  <span class="function"><span class="type">void</span> <span class="title">makeItem</span><span class="params">(std::function&lt;std::unique_ptr&lt;Item&gt;()&gt;&amp;&amp; itemMaker)</span> </span>{
     <span class="built_in">VELOX_CHECK_NOT_NULL</span>(itemMaker);
     std::unique_ptr&lt;Item&gt; item;
     std::exception_ptr exceptionPtr;
@@ -884,176 +614,90 @@ WHERE ds = '2026-09-01'
     <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; promise : promises) {
       promise.<span class="built_in">setValue</span>();
     }
-  }
-
-  <span class="function"><span class="keyword">inline</span> <span class="type">void</span> <span class="title">setExceptionLocked</span><span class="params">(std::exception_ptr exception)</span> </span>{
-    <span class="built_in">VELOX_CHECK_NULL</span>(exception_);
-    exception_ = std::<span class="built_in">move</span>(exception);
-    <span class="built_in">setState</span>(State::kFailed);
   }</code></pre>
-<p>move 在等待前后检查状态，Failed 时执行 rethrow_exception。因此后台打开文件、构造 reader 失败，会在消费线程取该 split 时重新抛出，继续由 Driver / Task 的异常处理路径终止查询。源码 catch 的范围是 std::exception，不宜把它描述为能够捕获一切 C++ 抛出对象。同步 next 中的读取异常则直接沿当前调用栈传播。</p>
-<p>预加载闭包与 TableScan 扫描还安装 ExceptionContextSetter，为异常附加 split 与 Task 信息；ColumnLoader 在延迟加载时安装 reader 的 debug context。这样异常发生在第一次 getOutput 之后、甚至在下游表达式访问 lazy 列时，仍能关联回文件读取上下文。</p>
-<h3 id="async-close">15.2 cancel 与 close 不是强制打断 I/O</h3>
-<div class="doc-table" tabindex="0"><table><thead><tr><th>当前状态</th><th>move()</th><th>cancel()</th><th>close()</th></tr></thead><tbody>
-<tr><td>Init</td><td>由当前线程取得并执行 maker</td><td>丢弃 maker，进入 Cancelled</td><td>丢弃 maker，进入 Finished</td></tr>
-<tr><td>Making</td><td>首个等待消费者挂 promise 并同步等待</td><td>当前实现不改变状态</td><td>挂等待通知，等 maker 完成后清理</td></tr>
-<tr><td>Prepared</td><td>取走 item，进入 Finished</td><td>释放未消费 item，进入 Cancelled</td><td>释放未消费 item，进入 Finished</td></tr>
-<tr><td>Failed</td><td>重抛保存的异常</td><td>不改变状态</td><td>终态，直接返回</td></tr>
-<tr><td>Finished / Cancelled</td><td>返回 nullptr</td><td>不改变状态</td><td>直接返回</td></tr>
+<div class="doc-table" tabindex="0"><table><thead><tr><th>当前状态</th><th><code>move()</code></th><th><code>cancel()</code></th><th><code>close()</code></th></tr></thead><tbody>
+<tr><td><code>kInit</code></td><td>抢占 maker 在当前线程执行</td><td>丢弃 maker，转 <code>kCancelled</code></td><td>丢弃 maker，转 <code>kFinished</code></td></tr>
+<tr><td><code>kMaking</code></td><td>挂 <code>ContinuePromise</code> 同步等待唤醒</td><td>保持 <code>kMaking</code>（不强杀在途 I/O）</td><td>挂等待直至 maker 结束再清理</td></tr>
+<tr><td><code>kPrepared</code></td><td>移出 <code>item_</code>，转 <code>kFinished</code></td><td>销毁未消费 <code>item_</code>，转 <code>kCancelled</code></td><td>销毁未消费 <code>item_</code>，转 <code>kFinished</code></td></tr>
+<tr><td><code>kFailed</code></td><td><code>std::rethrow_exception(exception_)</code></td><td>无操作</td><td>终态返回</td></tr>
+<tr><td><code>kFinished / kCancelled</code></td><td>返回 <code>nullptr</code></td><td>无操作</td><td>直接返回</td></tr>
 </tbody></table></div>
-<p>cancel 附近的注释容易让人以为 Making 也会被标记取消，但实际 switch 只处理 Init / Prepared，其他状态直接返回；状态转换表也只允许 Making 走向 Prepared / Failed。本文按这段实际控制流描述。底层 ReadFile 是否支持某种取消是另外的问题，AsyncSource::cancel 本身不会中断正在执行的系统调用或远端读取。</p>
-<p>hasValue 返回 item 或 exception 是否已存在，因此“预加载 ready”也可能表示失败已准备好被重抛。Prepared 的 item 还可能为空：本路径的 maker 因 Task 取消而返回 nullptr。TableScan 遇到这种结果会检查任务确已取消；不能当作普通空文件跳过去继续查询。</p>
-<h2 id="memory-lifetime">16. 上下文、内存池与延迟加载的安全边界</h2>
-<p>ConnectorQueryCtx 为一个 DataSource 提供 expressionEvaluator、session properties、缓存、时区、取消 token、文件 token provider 等上下文。接口明确允许在线程间交接，但调用必须串行，串行化由调用方负责。它不是因为名字里有 Query，就能被任意线程无锁并发使用的全局查询对象。</p>
-<p>其 <code>memoryPool()</code> 返回关联 operator 的 leaf pool；<code>connectorMemoryPool()</code> 返回 connector 的 aggregate pool，后者主要支持需要分层管理的 sink 等场景。FileDataSource 的 pool_ 来自前者。不能把两者笼统称为“每个 DataSource 自己新建一个 query pool”。预加载创建新的上下文对象，也不等于所有底层资源和 pool 都完全独立。</p>
-<p class="code-caption">ConnectorQueryCtx 暴露的两种内存池角色（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/Connector.h#L568">Connector.h:568</a></p><pre class="cpp-highlight"><code class="language-cpp">  <span class="comment">/// Returns the associated operator's memory pool which is a leaf kind of</span>
-  <span class="comment">/// memory pool, used for direct memory allocation use.</span>
+<p>有两个容易误判的工程细节：第一，<strong><code>promise.setValue()</code> 仅表示状态就绪，异常由 <code>exception_</code> 传递并在消费者 <code>move()</code> 时重抛</strong>；<code>hasValue()</code> 返回真同样可能意味着 <code>kFailed</code>。第二，<strong><code>cancel()</code> 与 <code>close()</code> 都不会强行打断底层正在进行的系统调用或远端存储读</strong>；若 <code>move()</code> 返回 <code>nullptr</code>，<code>TableScan::getSplit</code> 会强制断言 <code>task()-&gt;isCancelled()</code>，防止把取消误判成普通空 split。与底层 <code>DirectCoalescedLoad</code>（见 <a href="/2026/09/26/velox-parquet-selective-reader/#direct-stream">第三篇 §14</a>）仅作完成通知并回退同步读不同，<code>AsyncSource</code> 明确承担异常向查询线程传播的责任。</p>
+
+<h2 id="memory-lifetime">10. 上下文、内存池、延迟加载与 Extraction 安全边界</h2>
+<h3 id="ctx-pools">10.1 ConnectorQueryCtx 的双内存池与串行约束</h3>
+<p><code>ConnectorQueryCtx</code> 承载 <code>expressionEvaluator</code>、session properties、缓存、时区与取消 token。它允许在不同线程间交接（例如 Driver 被调度到不同 worker 线程），但要求调用严格串行，不能并发访问。它向 Connector 暴露两类职责不同的内存池（详见 <a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>）：</p>
+<p class="code-caption">算子 leaf pool 与 connector aggregate pool 的区分 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/Connector.h#L709">Connector.h:709</a></p>
+<pre class="cpp-highlight"><code class="language-cpp">  <span class="comment">// 返回关联 TableScan 算子的 leaf MemoryPool，用于直接内存分配（FileDataSource::pool_）。</span>
   <span class="function">memory::MemoryPool* <span class="title">memoryPool</span><span class="params">()</span> <span class="type">const</span> </span>{
     <span class="keyword">return</span> operatorPool_;
   }
-
-  <span class="comment">/// Returns the connector's memory pool which is an aggregate kind of</span>
-  <span class="comment">/// memory pool, used for the data sink for table write that needs the</span>
-  <span class="comment">/// hierarchical memory pool management, such as HiveDataSink.</span>
+  <span class="comment">// 返回 connector 的 aggregate MemoryPool，用于需分层管理的写路径（如 HiveDataSink）。</span>
   <span class="function">memory::MemoryPool* <span class="title">connectorMemoryPool</span><span class="params">()</span> <span class="type">const</span> </span>{
     <span class="keyword">return</span> connectorPool_;
-  }
-</code></pre>
-<p>FileDataSource 与 splitReader 中存在指向上下文的非拥有指针。预加载结束后旧闭包和其 ctx 会消失，因此 setFromDataSource 必须把接管的 splitReader 重新绑定到 active ctx。被发出 I/O 捕获的统计对象则通过 shared_ptr 延续。这里的安全性来自清楚的所有权和交接约束，而非到处都改成 shared_ptr。</p>
-<h3 id="loaded-data">16.1 保存已加载值与保存未执行的 loader 不同</h3>
-<p>reader 会尽量复用 RowVector 和 buffers，但先检查引用与可写条件；例如已有结果被其他对象持有时不能随意覆盖它。已物化的 Vector 可以依靠自身 buffer 引用保留数据，未物化 LazyVector 却还要依赖 reader 的行映射、游标和版本。消费端若需要跨 batch 保存数据，应在有效窗口内完成必要加载或复制，不能仅复制一个未执行 loader 的指针。</p>
-<p>ValueHook 进一步说明 lazy 的价值：某些下游聚合可以在 loader 解码时直接消费值，省去完整中间向量的物化。它不是 HiveDataSource 在构造时看到 SUM 就自动把整个聚合推到文件；是否走 hook 取决于下游算子、表达式、编码和支持的聚合。ColumnLoader 的实现先把 hook 安装到 field ScanSpec，再读取；没有 hook 才需要常规 getValues / scatter。</p>
-<h2 id="extractions">17. Subfield pruning、extraction 与输出后处理</h2>
-<p>前面的普通投影保持列的逻辑形状：读取 MAP 仍返回 MAP，裁掉的是本次查询不观察的内容。extraction 可以直接改变类型，例如 map_keys 把 MAP(VARCHAR,BIGINT) 变成 ARRAY(VARCHAR)，或 size 把数组变成 BIGINT。当前 FileColumnHandle 已为这类需求提供 extraction chain，不能只看 requiredSubfields 就认为列读取仅支持同类型投影。</p>
-<figure class="doc-figure" id="figure-15"><div aria-label="可横向滚动的 SVG 配图" class="doc-diagram" role="region" tabindex="0"><img alt="schemaType、dataType 与 readerProducedType 在 extraction 中的关系" loading="lazy" src="/images/velox-hive-data-source/figure-15.svg" width="1280"></div><figcaption>图 15 · schemaType、dataType 与 readerProducedType 在 extraction 中的关系　<a href="/images/velox-hive-data-source/figure-15.svg">打开原图</a></figcaption></figure>
-<p>schemaType 描述表 schema 中读取前的字段类型，dataType 描述该 handle 的目标输出类型。FileDataSource 检测 extraction 后，把对应 readerOutputType 列暂时改回 schemaType，重建 ScanSpec，再通过 configureExtractionColumns 安装 pruning hints、transform 和产出类型。extractions 与 requiredSubfields 的配置不能任意混用，handle 构造会检查它们的约束。</p>
-<p>单条 extraction chain 可以设置专门的 ExtractionType，让支持它的 reader 原生跳过无用子流，并配合后续 transform。多条 extraction 当前使用完整链 transform 组装 ROW，避免不支持原生 ExtractionType 的 text reader 误解要求。存在原生 extraction 改变实际结果形状时，公共基类还会建立 readerProducedType，使 output_ 的初始类型符合 reader 真正产出。</p>
-<p>这些是公共接口能力，不能直接宣称全部适用于 Parquet。当前 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/reader/ParquetColumnReader.cpp#L37">ParquetColumnReader::build</a> 明确要求 ExtractionType 为 kNone：</p>
-<p class="code-caption">Parquet 当前对原生 extraction pushdown 的边界（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/reader/ParquetColumnReader.cpp#L44">ParquetColumnReader.cpp:44</a></p><pre class="cpp-highlight"><code class="language-cpp">  <span class="built_in">VELOX_CHECK_EQ</span>(
-      <span class="built_in">static_cast</span>&lt;<span class="type">int</span>&gt;(scanSpec.<span class="built_in">extractionType</span>()),
-      <span class="built_in">static_cast</span>&lt;<span class="type">int</span>&gt;(common::ScanSpec::ExtractionType::kNone),
-      <span class="string">"Parquet reader does not support extraction pushdown"</span>);</code></pre>
-<p>普通 subfield pruning、带原生提示的 extraction、读取后的 transform 和 FileDataSource 最后执行的 columnPostProcessor，应分别定位。讨论某项优化时先回答“逻辑类型是否变了”“实际少读了哪个子流”“只是返回前做了变换”，否则容易把减少 I/O 与减少中间值物化混为一谈。</p>
-<h2 id="io-metrics">18. I/O 统计怎样跨 split 与预加载累计</h2>
-<p>同一次扫描存在几种不同的“字节数”：向 reader 提供的输入字节、从存储实际取得的字节、缓存命中的字节、解压后的数据大小，以及最后结果向量的大小。文件压缩、缓存与合并读取会让它们不同。只看一个 rawInputBytes 不能回答“远端实际下载了多少”。</p>
-<div class="doc-table" tabindex="0"><table><thead><tr><th>指标 / 状态</th><th>当前实现的来源</th><th>解释时的边界</th></tr></thead><tbody>
-<tr><td>completedRows / rawInputPositions</td><td>FileDataSource 累计 splitReader 返回的 rowsScanned；TableScan 读取累计值</td><td>扫描推进量，不是剩余表达式之后的最终输出行数</td></tr>
-<tr><td>completedBytes / rawInputBytes</td><td>dataIoStats 的 rawBytesRead</td><td>不能直接当成实际远端网络读取量</td></tr>
-<tr><td>storageReadBytes</td><td>DWIO I/O 统计；若 IoStats 带 ReadFile 层实际存储字节，则覆盖估计值</td><td>文件系统适配器与缓存路径决定实际可获得的统计口径</td></tr>
-<tr><td>metadata 前缀指标</td><td>metadataIoStats 单独导出</td><td>需要与数据流读取分开看，也要注意具体格式如何记账</td></tr>
-<tr><td>remaining filter wall / CPU time</td><td>evaluateRemainingFilter 中 ExprSet 求值和处理过滤结果的计时</td><td>wall 与 CPU 不同；其前面的强制 ensureLoadedRows 不在该计时块中</td></tr>
-<tr><td>dataSourceAddSplitWallNanos</td><td>TableScan 普通 addSplit 路径</td><td>包含文件准备成本；预加载准备另外计时</td></tr>
-<tr><td>dataSourceReadWallNanos</td><td>TableScan 对 next 调用的 wall time</td><td>包含其同步调用栈中的工作与等待，不等于 Driver 的 off-thread blocked 时间</td></tr>
-<tr><td>waitForPreloadSplitNanos / preloadSplitPrepareTimeNanos</td><td>消费侧 move 的耗时、AsyncSource maker 的准备计时</td><td>前者包含取结果的开销；不能仅凭变量名断言其中全部时间都在后台</td></tr>
+  }</code></pre>
+<p><code>FileDataSource</code> 与 <code>SplitReader</code> 仅以裸指针借用 <code>ConnectorQueryCtx</code>，因此在 <code>setFromDataSource</code> 接管后台预加载的 <code>splitReader_</code> 后，必须立即重绑 <code>setConnectorQueryCtx(connectorQueryCtx_)</code>，防止后台闭包释放其临时 <code>ctx</code> 后产生悬空引用。同时，未物化的 <code>LazyVector</code> 依赖父 reader 世代，若下游算子需跨 batch 暂存数据，必须先物化或拷贝，不能仅保留未加载的 <code>VectorPtr</code>；而下游聚合若具备兼容条件，则可通过 <code>ValueHook</code> 在 <code>ColumnLoader</code> 解码时直接累加而跳过中间向量分配。</p>
+
+<h3 id="extractions">10.2 Extraction、输出后处理与格式边界</h3>
+<p>在公共 <code>FileDataSource</code> 层，单条 extraction 链（如 <code>map_keys</code> 将 <code>MAP(VARCHAR, BIGINT)</code> 转为 <code>ARRAY(VARCHAR)</code>）会经 <code>configureExtractionColumns</code> 派生 <code>fileScanState_-&gt;readerProducedType</code>，使 <code>output_</code> 的初始形状对齐 reader 真实产出；多条 extraction 则保留 <code>ExtractionType::kNone</code> 并由 <code>TransformColumnLoader</code> 组装 <code>ROW</code>。在输出末尾，<code>columnPostProcessors_</code> 发生在残余过滤与 <code>wrapChild</code> 之后，不得改变行数，且须遵守共享缓冲区可写性。</p>
+<figure class="doc-figure" id="figure-15"><div aria-label="图 15 · schemaType、dataType 与 readerProducedType 在 extraction 中的关系" class="doc-diagram" role="region" tabindex="0"><img alt="Extraction 流程中 schemaType、dataType 与 readerProducedType 的类型演变边界图" loading="lazy" src="/images/velox-hive-data-source/figure-15.svg" width="1280"></div><figcaption>图 15 · schemaType、dataType 与 readerProducedType 在 extraction 中的关系　<a href="/images/velox-hive-data-source/figure-15.svg">打开原图</a></figcaption></figure>
+<p>需留意格式支持边界：当前 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/parquet/reader/ParquetColumnReader.cpp#L44"><code>ParquetColumnReader::build</code></a> 显式断言 <code>scanSpec.extractionType() == ExtractionType::kNone</code>（不支持原生 Parquet extraction pushdown），因此评估这类优化时须同时核实文件格式与实际走的是原生子流裁剪还是加载后变换。</p>
+
+<h2 id="io-metrics">11. RuntimeMetric、ScanBatchCallback 与 I/O 观测排查</h2>
+<p>排查扫描慢查询时，最常见的误区是把“逻辑扫描字节”“DWIO 估计字节”“远端实际读取字节”和“Driver 阻塞时间”混为一谈。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L597"><code>FileDataSource::getRuntimeStats()</code></a> 汇总了 <code>runtimeStats_</code>、<code>dataIoStats_</code>、带 <code>metadata</code> 前缀的 <code>metadataIoStats_</code>、残余过滤耗时以及 <code>ReadFile</code> 层 <code>ioStats_</code>（且明确允许 <code>ReadFile</code> 层的真实 <code>storageReadBytes</code> 覆盖 DWIO 估计值），<code>HiveDataSource::getRuntimeStats()</code> 再追加 <code>numBucketConversion</code> 与 <code>fileFormat.*</code> 计数：</p>
+<div class="doc-table" tabindex="0"><table><thead><tr><th>指标名称</th><th>统计来源</th><th>精确口径与排障提示</th></tr></thead><tbody>
+<tr><td><code>rawInputPositions</code> / <code>rawInputBytes</code></td><td><code>DataSource::getCompletedRows()</code> / <code>dataIoStats_-&gt;rawBytesRead()</code></td><td>游标推进的原始行数与提供给 reader 的字节；不等于残余过滤后行数，也不等于远端下载量</td></tr>
+<tr><td><code>storageReadBytes</code> / <code>metadata*</code></td><td><code>ioStats_</code>（优先）与 <code>dataIoStats_</code> / <code>metadataIoStats_</code></td><td>区分真实远端存储拉取、缓存命中与 footer/stripe 元数据开销</td></tr>
+<tr><td><code>skippedSplits</code> / <code>skippedSplitBytes</code></td><td><code>skipSplit()</code> 分桶剪枝 + <code>checkIfSplitIsEmpty</code></td><td>衡量整文件级剪枝收益；<code>skipSplit()</code> 跳过的文件零 I/O</td></tr>
+<tr><td><code>dataSourceAddSplitWallNanos</code></td><td><code>TableScan::getSplit</code> 非预加载路径</td><td>包含同步打开文件、拉取 footer 与建立 <code>RowReader</code> 的 wall time</td></tr>
+<tr><td><code>waitForPreloadSplitNanos</code> / <code>preloadSplitPrepareTimeNanos</code></td><td><code>AsyncSource::move()</code> 耗时 / 后台 <code>makeTiming_</code></td><td>若 <code>waitForPreload</code> 接近 <code>prepareTime</code>，说明后台预加载跟不上消费速率，需调大 <code>maxSplitPreloadPerDriver</code> 或排查 I/O 线程池拥堵</td></tr>
+<tr><td><code>dataSourceReadWallNanos</code></td><td><code>TableScan::getOutput</code> 包裹 <code>next()</code></td><td>包含同步解码、残余过滤与 <code>DirectInputStream</code> 同步等待时间，<strong>不计入</strong> Driver <code>blockedWallNanos</code></td></tr>
+<tr><td><code>totalRemainingFilterTime</code> / <code>CpuTime</code></td><td><code>evaluateRemainingFilter</code></td><td>仅覆盖 <code>ExprSet</code> 求值与 <code>processFilterResults</code>，不含前置 <code>multiReferencedFields_</code> 强制加载</td></tr>
 </tbody></table></div>
-<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L563">getRuntimeStats</a> 合并 runtimeStats、data / metadata IO 与 IoStats，且明确让 ReadFile 提供的 storageReadBytes 覆盖 DWIO 估计。监控或性能分析使用这些数字时，需要先确认具体字段来自哪一层。</p>
-<h3 id="scan-callback">18.1 为什么 ScanBatchCallback 不能只量 next 前后的字节差</h3>
-<p>小文件的输入可能在 addSplit 中已经预加载；另一个 split 的字节也可能在后台 prepared DataSource 中读取。如果回调只量一次 next 开始与结束的差值，就会漏掉这部分成本。FileDataSource::fireScanBatchCallback 使用累计 <code>dataIoStats_-&gt;read().sum()</code> 减去上次事件记录值，接管预加载 source 时又保持统计连续，因此准备期读取也能计入后续事件。</p>
-<p class="code-caption">回调使用累计存储读取差值，覆盖 addSplit 和预加载期间的读取（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L532">FileDataSource.cpp:532</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::fireScanBatchCallback</span><span class="params">(core::ScanBatchEvent event)</span> </span>{
-  <span class="comment">// Bytes are read when the reader loads a stripe, which for small files is</span>
-  <span class="comment">// entirely inside addSplit() and for large ones is spread across next()</span>
-  <span class="comment">// calls. Reporting the delta since the previous event captures them either</span>
-  <span class="comment">// way; a window around a single next() would not.</span>
+
+<h3 id="scan-callback">11.1 ScanBatchCallback 全读累计口径（<code>05d349e1e5ed</code>）</h3>
+<p>小文件常在 <code>addSplit()</code> 或后台 preload 期间即整文件载入内存，若回调只量单次 <code>next()</code> 前后的字节差会严重漏记。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L563"><code>FileDataSource::fireScanBatchCallback</code></a> 改为记录累计 <code>dataIoStats_-&gt;read().sum()</code> 相对上次回调的差值（并附带 <code>rowStart = lastReadStart_</code>）：</p>
+<p class="code-caption">累计存储读差值覆盖 addSplit 与预加载期间读取 · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L563">FileDataSource.cpp:563</a></p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::fireScanBatchCallback</span><span class="params">(core::ScanBatchEvent event)</span> </span>{
   <span class="type">const</span> <span class="type">uint64_t</span> totalStorageReadBytes = dataIoStats_-&gt;<span class="built_in">read</span>().<span class="built_in">sum</span>();
   <span class="type">const</span> <span class="type">uint64_t</span> storageReadBytesDelta =
       totalStorageReadBytes - lastEventStorageReadBytes_;
   lastEventStorageReadBytes_ = totalStorageReadBytes;
   <span class="keyword">if</span> (!scanBatchCallback_) {
     <span class="keyword">return</span>;
-  }</code></pre>
-<p>TableScan 只在产出非空 batch 且扫描推进量为正的分支触发这个回调。它并不是对每次空 batch、每个 split 完成或每个底层 I/O 都保证发一条事件。因此不能无条件假定任意查询的事件字节总和都等于最终全部读取量：后续没有非空结果时，尚未报告的差值可能没有下一条 batch 事件承接。回调更适合看有输出的批次过程；完整结果仍应结合累计扫描统计。</p>
-<p>FileScanBatchEvent 的 filePath 是 string_view，partitionKeys 是指针，表名等字段也来自已有上下文。回调同步处理时可以读取；若异步保存事件，应复制所需字符串和分区信息，不能把这些非拥有视图留到 split / DataSource 释放以后再访问。</p>
-<h2 id="scan-scheduling">19. TableScan 如何控制 batch 与扫描并发</h2>
-<p>HiveDataSource 返回一个 batch 之后，执行节奏仍由 TableScan 与 Driver 控制。TableScan 的 getOutput 可能在一次调用中连续吞掉多个空 batch，直到有结果、split 完成、需要等待或应该 yield。这里的循环意味着高过滤率查询即使暂时不产出数据，也必须检查取消与运行时长，避免长时间占用 Driver 线程。</p>
-<h3 id="batch-sizing">19.1 batch 大小同时考虑字节、行数与过滤率</h3>
-<p>calculateBatchSize 的优先级是：split.batchSizeHint；显式 outputBatchRowsOverride；当前文件估计行宽；上一文件的估计行宽；最后回落到偏好的输出行数。split hint 是 split 生成器给出的约束，例如带比例混合的扫描，不应随意被通用查询配置盖掉。</p>
-<p>一般路径利用估计行宽选择基础 batch 行数，然后根据 maxFilteringRatio 调整读取量并受 maxReadBatchSize 限制。该比例累计已观察到的较大输出 / 请求比例，并有 1/4 的下界，而不是每批都用最近一次极低选择率无限放大读取。高过滤率时多读一些输入，有助于维持输出 batch 大小；上限限制了过大的单次读与内存峰值。</p>
-<p class="code-caption">split hint、显式 override 与行宽估计的优先级（源码连续片段） · <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/TableScan.cpp#L534">TableScan.cpp:534</a></p><pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">int32_t</span> <span class="title">TableScan::calculateBatchSize</span><span class="params">(<span class="type">int64_t</span> currentEstimatedRowSize)</span> </span>{
-  <span class="comment">// Per-split batch size hint from the split generator (e.g., MixedUnion split</span>
-  <span class="comment">// iterator). Takes top priority because a generic query-level override has no</span>
-  <span class="comment">// awareness of proportional mixing ratios and would destroy them.</span>
-  <span class="keyword">if</span> (splitBatchSizeHint_ &gt; <span class="number">0</span>) {
-    <span class="type">int32_t</span> batchSize = splitBatchSizeHint_;
-    <span class="keyword">if</span> (maxFilteringRatio_ &gt; <span class="number">0</span>) {
-      batchSize = std::<span class="built_in">min</span>(
-          maxReadBatchSize_,
-          <span class="built_in">static_cast</span>&lt;<span class="type">int32_t</span>&gt;(batchSize / maxFilteringRatio_));
-    }
-    <span class="keyword">return</span> batchSize;
   }
-
-  <span class="keyword">if</span> (outputBatchRowsOverride_ &gt; <span class="number">0</span>) {
-    <span class="keyword">return</span> outputBatchRowsOverride_;
-  }
-
-  <span class="type">int64_t</span> estimatedRowSize = connector::DataSource::kUnknownRowSize;
-  <span class="keyword">if</span> (currentEstimatedRowSize != connector::DataSource::kUnknownRowSize) {
-    <span class="comment">// Use current file estimate.</span>
-    fileEstimatedRowSize_ = currentEstimatedRowSize;
-    estimatedRowSize = currentEstimatedRowSize;
-  } <span class="keyword">else</span> <span class="keyword">if</span> (fileEstimatedRowSize_ != connector::DataSource::kUnknownRowSize) {
-    <span class="comment">// Fallback to previous file estimate.</span>
-    estimatedRowSize = fileEstimatedRowSize_;
-  }
-  <span class="comment">// Otherwise, no estimate available: use preferredOutputBatchRows()</span>
-  <span class="comment">// (readBatchSize_ default).</span>
-
-  <span class="keyword">if</span> (estimatedRowSize != connector::DataSource::kUnknownRowSize) {
-    readBatchSize_ = <span class="built_in">outputBatchRows</span>(estimatedRowSize);
-  }
-
-  <span class="type">int32_t</span> batchSize = readBatchSize_;
-  <span class="keyword">if</span> (maxFilteringRatio_ &gt; <span class="number">0</span>) {
-    batchSize = std::<span class="built_in">min</span>(
-        maxReadBatchSize_,
-        <span class="built_in">static_cast</span>&lt;<span class="type">int32_t</span>&gt;(batchSize / maxFilteringRatio_));
-  }
-  <span class="keyword">return</span> batchSize;
+  FileScanBatchEvent fileEvent;
+  fileEvent.numRows = event.numRows;
+  fileEvent.wallTimeMicros = event.wallTimeMicros;
+  fileEvent.storageReadBytes = storageReadBytesDelta;
+  <span class="comment">// 同步填充 tableName / dbName / filePath / partitionKeys / rowStart 后回调。</span>
+  <span class="built_in">scanBatchCallback_</span>(fileEvent);
 }</code></pre>
-<h3 id="yield-and-scale">19.2 没有输出时也要让执行框架获得调度机会</h3>
-<p>当 Task 要求 yield 或一次 getOutput 无结果运行太久，TableScan 设置 kYield，并提供已满足的 ContinueFuture 后返回 nullptr。Driver 必须在 getOutput 后再检查 isBlocked，才能识别本次调用新产生的阻塞状态。Task 尚无 ready split、等待 scan scale-up、connector 自身的异步条件，则有各自的 BlockingReason。<code>getOutput()==nullptr</code> 从来不单独等价于“扫描全部完成”。</p>
-<p>scan scale-up controller 根据内存信息逐步放开更多扫描 Driver。TableScan 只在完成有扫描输入的 split 后报告 pool 的 peakBytes 并尝试扩大并发；空 split 通常只产生 footer 等较小开销，若用这种样本估计所有扫描 Driver 的内存，会过于乐观地放开并发。这个分支体现了 connector 行为与执行调度之间的反馈关系。</p>
-<p>DataSource 与文件 reader 不会为每个文件凭空创建一个独立 Driver；实际并发由 Task 的 Driver 数、split 队列、scan scale-up 和预加载配置共同决定。增加 preload 数也不等于增加计算 Driver 数，它可能先增加已打开文件、元数据与输入缓冲的内存占用。</p>
-<h2 id="design">20. 从这些实现看扫描层的设计取舍</h2>
-<h3 id="design-contract">20.1 把查询语义压到合适的位置</h3>
-<p>如果所有条件都在读出完整 RowVector 之后求值，接口最直观，却会对大量最终被丢弃的值付出 I/O、解码和分配成本。Velox 把可表达的条件编译到 ScanSpec，使 reader 在候选行仍然稀疏时就能过滤；同时保留 ExprSet，承接无法映射成 reader Filter 的完整表达式语义。这样公共扫描层负责表达“需要什么”，格式 reader 利用自己的布局实现“怎样少做工作”。</p>
-<p>这种分层也有明确代价：一个字段可能同时是 filter、expression input 和 output，系统必须追踪需求并集；不再只有一份输出 schema；常量、dictionary、lazy 与 flat 编码共同存在；表达式的选择集合还要符合 loader 的使用契约。复杂度来自这些实际节省机会，而不是加一层抽象就天然更快。</p>
-<h3 id="design-two-stages">20.2 推迟物化，把已经做的工作留下来</h3>
-<p>read 与 getValues 分开，使过滤时可以先保留行号和必要值，等最终 RowSet 确定后再整理列。剩余表达式继续收缩选择集时，DictionaryVector 可以表达结果选择，LazyVector 可以让 payload 只处理幸存行；过滤列已读出的值则可以复用。这比每阶段都复制一份完整、平坦的 RowVector 更节省，但也要求正确的行号映射、空值处理与版本检查。</p>
-<p>收益受存储粒度约束。行筛得很少，不代表压缩 page 可以按字节精确切开；远端请求有固定延迟，合并读取可能故意带上间隙；某些格式支持子流级延迟 I/O，另一些主要减少解码。评价一次优化应分别量存储字节、解码 CPU、物化值数与内存，而不是用“lazy”一词替代全部证据。</p>
-<h3 id="design-adaptation">20.3 静态计划加运行反馈，比固定列顺序更适应数据</h3>
-<p>一个整数范围通常便宜，但不一定能排除很多行；一个昂贵的字符串条件可能极具选择性。ScanSpec 比较单位排除成本，尝试把更值得先执行的过滤放前面，并把初始化代价从计时中扣除。跨 batch / split 保留反馈可以减少重新学习；遇到 schema 常量变化又必须有选择地迁移状态，不能把上一个文件的所有事实复制到下一个文件。</p>
-<p>选择率并非永远稳定，所以这是基于已有观测的启发式。它也不能突破 SQL 语义：跨列 OR 不可随意拆成逐列交集，复杂集合的 entry pruning 不可当作父行 WHERE，类型转换不支持就要报错。性能自适应始终建立在这些契约之上。</p>
-<h3 id="design-preload">20.4 把文件准备与消费解耦，但保持一次性所有权</h3>
-<p>预加载用独立 DataSource 准备下一份文件状态，避免多线程同时操作当前 reader；接管时把正确性相关的条件、上下文和统计一起迁移。AsyncSource 在锁外执行重工作、锁内发布状态、锁外通知等待者，明确划分了所有权交接和事件通知。其代价是提前占用资源，而且准备赶不上消费时仍会同步等候；这不是一个无条件隐藏全部 I/O 延迟的方案。</p>
-<p>这一层值得注意的工程选择，往往是细小而具体的：过滤字段缺失时从表 schema 解析类型；进入下个 split 清掉旧常量；动态 filter 按 output channel 找字段；接管时保留仍被 I/O 引用的统计对象；延迟加载时核对 reader 版本。这些约束共同保证“少读、晚读、后台读”仍返回和完整同步扫描一致的结果。</p>
-<p>主例只返回一行，却有 11 行扫描进度、4 行 reader 结果和 1 行最终结果。保留这些中间计数与坐标，是识别过滤收益、调优 batch 大小和正确映射 lazy 选择的前提。把所有步骤压成一个“scan 返回一行”的接口虽然简单，却会丢失过滤在哪一层生效、哪些列已经付出读取成本的信息。FileDataSource 保留查询意图，格式 reader 决定字节与编码细节，ExprSet 处理无法下推的语义，三者通过明确的 schema 和 RowSet 交接。</p><h2 id="source-guide">21. 源码阅读路径与测试索引</h2>
-<p>下面按实现问题组织源码入口。正文引用与代码块均固定到同一 commit；测试表表示已阅读的行为依据，不表示本文重新运行了整套 Velox 测试。</p>
-<div class="doc-table" tabindex="0"><table><thead><tr><th>阅读问题</th><th>实现入口</th><th>继续追踪</th></tr></thead><tbody>
-<tr><td>一个扫描对象怎样创建和推进</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/TableScan.cpp#L317">TableScan::getSplit</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L83">FileDataSource 构造函数</a></td><td>DataSource 接口与 ConnectorQueryCtx</td></tr>
-<tr><td>WHERE 与列依赖如何编译</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveConnectorUtil.cpp#L761">extractFiltersFromRemainingFilter</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveConnectorUtil.cpp#L393">makeScanSpec</a></td><td>ExprToSubfieldFilterParser、ExprSet::distinctFields、MetadataFilter</td></tr>
-<tr><td>过滤次序如何反馈</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/ScanSpec.cpp#L65">compareTimeToDropValue</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/ScanSpec.cpp#L102">newRead</a></td><td>SelectiveStructColumnReader 的 SelectivityTimer 与 activeRows</td></tr>
-<tr><td>split、partition 与 schema 如何适配</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileSplitReader.cpp#L137">prepareSplit</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/HiveSplitReader.cpp#L115">adaptColumns</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileConnectorUtil.cpp#L277">testFilters</a></td><td>ReaderOptions::columnMappingMode 与具体格式 schema 实现</td></tr>
-<tr><td>延迟列在什么位置加载</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/SelectiveStructColumnReader.cpp#L500">read 中的 lazy 条件</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/common/ColumnLoader.cpp#L25">ColumnLoader 的行映射</a></td><td>LazyVector、ExprSet、ValueHook、getValues / scatter</td></tr>
-<tr><td>动态条件怎样到达当前扫描</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/Driver.cpp#L1183">Driver::pushdownFilters</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L521">addDynamicFilter</a></td><td>PushdownFilters 与格式 resetFilterCaches</td></tr>
-<tr><td>后台准备与消费如何交接</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/TableScan.cpp#L452">preload</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/common/base/AsyncSource.h#L91">AsyncSource::move</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L593">setFromDataSource</a></td><td>Task 的 split 调度与资源关闭流程</td></tr>
-<tr><td>读取类型为什么可能不同于输出类型</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileColumnHandle.h#L191">schemaType / dataType</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/FileDataSource.cpp#L287">configureExtractionColumns</a></td><td>具体格式对 ExtractionType 的支持与 transform</td></tr>
+<p>并且在最新主干 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L241"><code>TableScan.cpp:241-251</code></a> 中，只要 <code>completedRowsDelta &gt; 0</code>，<strong>即使本批所有行都被过滤淘汰或输出被丢弃，<code>TableScan</code> 也会触发 <code>fireScanBatchCallback</code></strong>，从而保证所有批次事件的 <code>numRows</code> 与 <code>storageReadBytes</code> 之和精确对齐整次扫描读取量。注意 <code>FileScanBatchEvent</code> 中的 <code>filePath</code> 为 <code>string_view</code>、<code>partitionKeys</code> 为借用指针，异步归档事件时必须深拷贝。</p>
+
+<h3 id="troubleshooting">11.2 典型扫描性能排障决策表</h3>
+<div class="doc-table" tabindex="0"><table><thead><tr><th>观测现象</th><th>优先检查指标</th><th>根因定位与调优方向</th></tr></thead><tbody>
+<tr><td>CPU 利用率低，但 <code>blockedWallNanos</code> 不高</td><td><code>dataSourceReadWallNanos</code> vs <code>dataSourceAddSplitWallNanos</code> 与 <code>queryThreadIoLatencyUs</code></td><td>同步等待 <code>DirectCoalescedLoad</code> 或小文件开文件阻塞了 worker 线程；检查是否开启本地缓存、增大 <code>maxSplitPreloadPerDriver</code> 或扩容 <code>ioExecutor</code></td></tr>
+<tr><td>开启 preload 后首字节仍慢，<code>waitForPreloadSplitNanos</code> 偏高</td><td><code>numReadyPreloadedSplits</code> 与 <code>preloadSplitPrepareTimeNanos</code></td><td>预加载未能跑在消费之前，或单个 split 打开/footer/delete 文件加载过重；结合 <code>metadata*</code> 指标排查远程元数据 RTT</td></tr>
+<tr><td><code>rawInputPositions</code> 巨大、输出行数极少、CPU 跑满</td><td><code>totalRemainingFilterCpuTime</code> 与 <code>skippedStrides</code></td><td>大量谓词未能下推进入 <code>ScanSpec</code> 而退化到 <code>ExprSet</code>，或动态过滤到达过晚；检查 WHERE 是否含阻塞下推的表达式或隐式类型转换</td></tr>
+<tr><td>高并发扫描内存飙升或频繁触发仲裁</td><td><code>scaledController</code> 放行节奏、<code>maxPreloadedSplits_</code> 与预取 buffer</td><td>过多并发 preload split 同时驻留 footer 与预取列流；适当调低 <code>maxSplitPreloadPerDriver</code> 并核查 <code>ScaledScanController</code> 阈值</td></tr>
 </tbody></table></div>
-<div class="doc-table" tabindex="0"><table><thead><tr><th>边界行为</th><th>相关测试</th><th>本文从测试核对的内容</th></tr></thead><tbody>
-<tr><td>subfield 需求合并</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/tests/HiveConnectorTest.cpp#L92">makeScanSpecRequiredSubfields 系列</a></td><td>嵌套字段、MAP keys、ARRAY 前缀与全字段需求</td></tr>
-<tr><td>剩余表达式依赖</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L763">subfieldPruningRemainingFilterSubfieldsMissing</a></td><td>不能剪掉只被 remaining filter 使用的字段</td></tr>
-<tr><td>条件表达式与 lazy</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L4135">remainingFilterLazyWithMultiReferences</a></td><td>条件结构对预先加载的影响，非过滤 payload 仍可延迟</td></tr>
-<tr><td>跨 split 缺失字段</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/tests/reader/ParquetSchemaEvolutionTest.cpp#L788">mixedSplits</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/tests/reader/ParquetSchemaEvolutionTest.cpp#L838">nestedMixedSplits</a></td><td>schema 变化后的常量、嵌套结构与值恢复</td></tr>
-<tr><td>分区值优先级</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/tests/reader/ParquetSchemaEvolutionTest.cpp#L878">partitionPrecedence</a></td><td>同名物理列不覆盖 split 的 partition 值</td></tr>
-<tr><td>多分区条件</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/connectors/hive/tests/FileConnectorUtilTest.cpp#L621">testFiltersSecondPartitionKeyFails</a></td><td>第一个分区条件通过之后仍需检查后续条件</td></tr>
-<tr><td>synthesized 约束</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L3449">synthesizedColumnFilterValidation</a></td><td>不匹配会校验失败，而非普通空结果</td></tr>
-<tr><td>bucket conversion</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L3608">bucketConversion</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L3761">bucketConversionLazyColumn</a></td><td>隐藏 bucket 字段、remaining filter 与 lazy 列组合</td></tr>
-<tr><td>预加载与关闭</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L1927">preloadSplits</a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L1941">preloadingSplitClose</a></td><td>提前准备与生命周期交接、关闭时的资源释放</td></tr>
-<tr><td>无投影计数</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/dwio/parquet/tests/reader/ParquetTableScanTest.cpp#L568">countStar</a></td><td>没有 child 的 RowVector 仍携带行数</td></tr>
-<tr><td>累计存储字节</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L7493">scanBatchCallbackStorageReadBytesPreload</a></td><td>接管预加载 source 后准备期字节仍能计入事件</td></tr>
-<tr><td>extraction 扩展</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/48883e8521b2aea36149f910843a7bbc737e8492/velox/exec/tests/TableScanTest.cpp#L7532">extractionMapKeys 及后续系列</a></td><td>map keys / values、size、struct 与多链转换</td></tr>
+
+<h2 id="design">12. 调度与预取层的设计取舍</h2>
+<p><strong>1. 把文件准备解耦到后台线程，但坚持单消费者一次性所有权。</strong>split preload 用独立 donor <code>DataSource</code> 承载准备期 I/O 与解析，避免多线程并发触碰活跃 reader 游标；<code>AsyncSource</code> 用“锁外制作、锁内发布、锁外通知”隔离重 I/O 与锁竞争，<code>setFromDataSource</code> 先销毁旧 reader 再原子替换 <code>FileScanState</code> 并沿用 donor I/O 统计对象。其代价是预加载会提前占用文件句柄、footer 与预取内存，且后台赶不上消费时仍会同步等待，因此小文件多、I/O RTT 高的场景收益显著，大文件宽表则需克制预加载配额。</p>
+<p><strong>2. 以 <code>TableScan</code> 内部循环吞掉空 batch，再以 <code>kYield</code> 兜底公平调度。</strong>在单次 <code>getOutput()</code> 内吸收高过滤率产生的空 batch，减少了反复往返 <code>Driver</code> 调度框架的开销；同时以 <code>getOutputWatch</code> 与 <code>isCancelled()</code> 定期让出，防止极高选择率扫描饿死同线程池的其他查询。</p>
+<p><strong>3. 保留分层计数与自适应缩放，而非单一输出口径。</strong>同时维护 <code>rowsScanned</code>、<code>output_-&gt;size()</code>、<code>storageReadBytes</code> 与 <code>waitForPreloadSplitNanos</code>，并基于 <code>estimatedRowSize()</code> 与带下界保护的 <code>maxFilteringRatio_</code> 缩放单批行数，使得系统既能应对宽窄表与过滤率波动，又为线上排障保留了每一层耗时与字节的精确归属。</p>
+
+<h2 id="source-guide">13. 源码阅读路径、测试索引与三篇联动</h2>
+<p>以下全部源码与回归测试入口均固定到 Velox <code>05d349e1e5ed</code>：</p>
+<div class="doc-table" tabindex="0"><table><thead><tr><th>追踪主题</th><th>实现入口（<code>05d349e1e5ed</code>）</th><th>对应回归测试</th></tr></thead><tbody>
+<tr><td><code>TableScan</code> 驱动循环与 batch 缩放</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L148"><code>TableScan::getOutput</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L539"><code>calculateBatchSize</code></a></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/parquet/tests/reader/ParquetTableScanTest.cpp#L570"><code>ParquetTableScanTest.countStar</code></a></td></tr>
+<tr><td>Split Preload 与 <code>AsyncSource</code></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TableScan.cpp#L457"><code>TableScan::preload</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/AsyncSource.h#L321"><code>AsyncSource::makeItem</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L627"><code>setFromDataSource</code></a></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L1957"><code>preloadSplits</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L1969"><code>preloadingSplitClose</code></a></td></tr>
+<tr><td>动态过滤与分桶剪枝</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Driver.cpp#L1210"><code>Driver::pushdownFilters</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L65"><code>HiveDataSource::addDynamicFilter</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveDataSource.cpp#L84"><code>skipSplit</code></a></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L3500"><code>bucketPruning</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L3636"><code>bucketConversion</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L3782"><code>bucketConversionLazyColumn</code></a></td></tr>
+<tr><td>Schema 演进与分区/信息校验</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileSplitReader.cpp#L138"><code>FileSplitReader::prepareSplit</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/hive/HiveSplitReader.cpp#L129"><code>HiveSplitReader::adaptColumns</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ScanSpec.cpp#L453"><code>testFilters</code></a></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/parquet/tests/reader/ParquetSchemaEvolutionTest.cpp#L791"><code>mixedSplits</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/parquet/tests/reader/ParquetSchemaEvolutionTest.cpp#L881"><code>partitionPrecedence</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L3340"><code>synthesizedColumnFilterValidation</code></a></td></tr>
+<tr><td>残余表达式保护、Extraction 与 I/O 回调</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L563"><code>fireScanBatchCallback</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/connectors/common/FileDataSource.cpp#L597"><code>getRuntimeStats</code></a></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L4163"><code>remainingFilterLazyWithMultiReferences</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L7547"><code>scanBatchCallbackStorageReadBytesPreload</code></a>；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/TableScanTest.cpp#L7690"><code>extractionMapKeys</code></a></td></tr>
 </tbody></table></div>
-<p>继续向下读 Parquet 时，可以从这里建立的 ScanSpec、requestedType、候选 RowSet 与 LazyVector 生命周期出发，进入 <a href="/2026/09/26/velox-parquet-selective-reader/">SelectiveReader 文章</a>的 ColumnReader、PageReader 与输入流实现。向上看执行调度时，则重点跟踪 TableScan 的 getOutput 返回之后，Driver 如何处理新产生的 isBlocked 状态、future 与任务取消。</p>
+<p><strong>继续阅读</strong>：向上回看多 Connector 抽象、<code>FileScanState</code> 与 Hive / Iceberg / Paimon 横向契约，请读 <a href="/2026/10/21/velox-data-source-main/">Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</a>；向下追踪 <code>RowReader</code> 之后的 Parquet 文件布局、<code>ColumnVisitor</code> 解码下推、嵌套 levels、<code>PageReader</code> 与 <code>DirectCoalescedLoad</code>，请进入 <a href="/2026/09/26/velox-parquet-selective-reader/">Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</a>。</p>
 </div>
 
   </div>
@@ -1082,7 +726,7 @@ WHERE ds = '2026-09-01'
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. HiveDataSource 的位置与职责</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-split-batch-walkthrough"><span class="toc-number">2.</span> <span class="toc-text">2. 从一条 SQL 走到最终 RowVector</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#lifetimes"><span class="toc-number">3.</span> <span class="toc-text">3. 查询、split 与 batch 的三种生命周期</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-schema"><span class="toc-number">4.</span> <span class="toc-text">4. 一条查询如何变成四种 schema 视图</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#alias-identity"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 别名改变输出名字，不改变文件字段身份</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#logical-schema"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 这里的 Type 都是 Velox 逻辑类型</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#filter-compilation"><span class="toc-number">5.</span> <span class="toc-text">5. 把 WHERE 拆成 reader filters 与 ExprSet</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#extract-predicates"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 能否下推取决于表达能力与布尔语义</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#hidden-inputs"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 表达式依赖必须变成内部可见的列</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-spec"><span class="toc-number">6.</span> <span class="toc-text">6. ScanSpec：列要求、裁剪与读取反馈放在一棵树中</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#subfield-union"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 裁剪的输入是全部使用需求的并集</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#channel-order"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 channel、subscript 与遍历顺序不能混为一谈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#materialization"><span class="toc-number">7.</span> <span class="toc-text">7. 过滤列、表达式列、payload 怎样依次物化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#who-reads"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 谁负责“先读什么”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#reuse-filter-values"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 已读过的过滤值直接复用</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lazy-index"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 两套行号通过 ColumnLoader 关联</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#eager-conditionals"><span class="toc-number">7.4.</span> <span class="toc-text">7.4 条件表达式为什么有时需要提前加载</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#prepare-split"><span class="toc-number">8.</span> <span class="toc-text">8. addSplit：打开文件之前和之后各做什么</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#open-file"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 从文件路径到格式 Reader</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#prune-position"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 分区剪枝不自动等于“完全没打开文件”</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#schema-evolution"><span class="toc-number">9.</span> <span class="toc-text">9. Schema evolution 不只是“缺一列补 null”</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#mapping-mode"><span class="toc-number">9.1.</span> <span class="toc-text">9.1 先回答字段身份，再谈类型适配</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#adapt-columns"><span class="toc-number">9.2.</span> <span class="toc-text">9.2 Hive 顶层适配的四个分支</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#nested-evolution"><span class="toc-number">9.3.</span> <span class="toc-text">9.3 嵌套结构与类型转换继续交给格式实现</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#partition-values"><span class="toc-number">10.</span> <span class="toc-text">10. 分区值、文件信息与 rowId 怎样成为向量</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#parse-partitions"><span class="toc-number">10.1.</span> <span class="toc-text">10.1 分区值是有类型的常量</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#constant-filters"><span class="toc-number">10.2.</span> <span class="toc-text">10.2 常量过滤决定整个 split 是否可能有结果</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#synthesized-row-id"><span class="toc-number">10.3.</span> <span class="toc-text">10.3 文件信息校验、row index 与 rowId</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#bucket-conversion"><span class="toc-number">11.</span> <span class="toc-text">11. Bucket conversion 为什么会改变读取列</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#next-protocol"><span class="toc-number">12.</span> <span class="toc-text">12. next 如何返回数据、空 batch 与结束信号</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#next-steps"><span class="toc-number">12.1.</span> <span class="toc-text">12.1 一个 batch 在 FileDataSource 中的顺序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#counts"><span class="toc-number">12.2.</span> <span class="toc-text">12.2 rowsScanned、reader 行数、最终输出行数</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#dynamic-filters"><span class="toc-number">13.</span> <span class="toc-text">13. 动态过滤怎样更新已经建立的扫描</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#merge-and-install"><span class="toc-number">13.1.</span> <span class="toc-text">13.1 合并在上游，安装在 DataSource</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#migration-filter"><span class="toc-number">13.2.</span> <span class="toc-text">13.2 已经在后台准备好的 split 怎么收到新条件</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#preload"><span class="toc-number">14.</span> <span class="toc-text">14. Split preload 如何提前准备下一个文件</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schedule-preload"><span class="toc-number">14.1.</span> <span class="toc-text">14.1 谁创建任务，谁真正执行</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#take-prepared"><span class="toc-number">14.2.</span> <span class="toc-text">14.2 接管 prepared DataSource 的三种情况</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-errors"><span class="toc-number">15.</span> <span class="toc-text">15. AsyncSource 的异常、通知与关闭</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#async-failure"><span class="toc-number">15.1.</span> <span class="toc-text">15.1 通知完成不等于执行成功</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#async-close"><span class="toc-number">15.2.</span> <span class="toc-text">15.2 cancel 与 close 不是强制打断 I&#x2F;O</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#memory-lifetime"><span class="toc-number">16.</span> <span class="toc-text">16. 上下文、内存池与延迟加载的安全边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#loaded-data"><span class="toc-number">16.1.</span> <span class="toc-text">16.1 保存已加载值与保存未执行的 loader 不同</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#extractions"><span class="toc-number">17.</span> <span class="toc-text">17. Subfield pruning、extraction 与输出后处理</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#io-metrics"><span class="toc-number">18.</span> <span class="toc-text">18. I&#x2F;O 统计怎样跨 split 与预加载累计</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-callback"><span class="toc-number">18.1.</span> <span class="toc-text">18.1 为什么 ScanBatchCallback 不能只量 next 前后的字节差</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-scheduling"><span class="toc-number">19.</span> <span class="toc-text">19. TableScan 如何控制 batch 与扫描并发</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#batch-sizing"><span class="toc-number">19.1.</span> <span class="toc-text">19.1 batch 大小同时考虑字节、行数与过滤率</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#yield-and-scale"><span class="toc-number">19.2.</span> <span class="toc-text">19.2 没有输出时也要让执行框架获得调度机会</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design"><span class="toc-number">20.</span> <span class="toc-text">20. 从这些实现看扫描层的设计取舍</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#design-contract"><span class="toc-number">20.1.</span> <span class="toc-text">20.1 把查询语义压到合适的位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#design-two-stages"><span class="toc-number">20.2.</span> <span class="toc-text">20.2 推迟物化，把已经做的工作留下来</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#design-adaptation"><span class="toc-number">20.3.</span> <span class="toc-text">20.3 静态计划加运行反馈，比固定列顺序更适应数据</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#design-preload"><span class="toc-number">20.4.</span> <span class="toc-text">20.4 把文件准备与消费解耦，但保持一次性所有权</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#source-guide"><span class="toc-number">21.</span> <span class="toc-text">21. 源码阅读路径与测试索引</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. HiveDataSource 与 FileDataSource 的继承分工</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-split-batch-walkthrough"><span class="toc-number">2.</span> <span class="toc-text">2. 一条 Hive SQL 的端到端执行与三级生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#lifetimes"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 查询、Split 与 Batch 三级生命周期</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-schema"><span class="toc-number">3.</span> <span class="toc-text">3. 查询契约衔接：Schema、谓词拆分、ScanSpec 与物化接力</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#alias-identity"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 四种 Schema 视图与隐藏依赖列</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-spec"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 子字段裁剪并集与三阶段物化接力</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#prepare-split"><span class="toc-number">4.</span> <span class="toc-text">4. Split 准备与 Hive 专属语义：开文件、Schema 演进、分区与分桶</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-evolution"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Schema Evolution：字段映射模式与跨 split 缺失列恢复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#partition-values"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 分区常量、Synthesized 校验、RowId 与 Bucket Conversion</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#next-protocol"><span class="toc-number">5.</span> <span class="toc-text">5. DataSource::next 四态协议与计数口径</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-scheduling"><span class="toc-number">6.</span> <span class="toc-text">6. TableScan 与 Driver 驱动循环：阻塞、Yield、Batch 缩放与并发</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#driver-loop"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 TableScan::getOutput 内部循环与四种 BlockingReason</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#batch-sizing"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Batch 动态缩放与 Scan Scale-Up 反馈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#dynamic-filters"><span class="toc-number">7.</span> <span class="toc-text">7. 动态过滤与运行期扫描更新：锁协调、分桶位图与缓存失效</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#preload"><span class="toc-number">8.</span> <span class="toc-text">8. Split Preload：后台准备与前台接管的完整时序</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schedule-preload"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 预加载配额与闭包捕获寿命</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#take-prepared"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 前台接管与 setFromDataSource 安全顺序</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-errors"><span class="toc-number">9.</span> <span class="toc-text">9. AsyncSource 状态机：异常传递、取消语义与关闭清理</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#memory-lifetime"><span class="toc-number">10.</span> <span class="toc-text">10. 上下文、内存池、延迟加载与 Extraction 安全边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#ctx-pools"><span class="toc-number">10.1.</span> <span class="toc-text">10.1 ConnectorQueryCtx 的双内存池与串行约束</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#extractions"><span class="toc-number">10.2.</span> <span class="toc-text">10.2 Extraction、输出后处理与格式边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#io-metrics"><span class="toc-number">11.</span> <span class="toc-text">11. RuntimeMetric、ScanBatchCallback 与 I&#x2F;O 观测排查</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-callback"><span class="toc-number">11.1.</span> <span class="toc-text">11.1 ScanBatchCallback 全读累计口径（05d349e1e5ed）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting"><span class="toc-number">11.2.</span> <span class="toc-text">11.2 典型扫描性能排障决策表</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design"><span class="toc-number">12.</span> <span class="toc-text">12. 调度与预取层的设计取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#source-guide"><span class="toc-number">13.</span> <span class="toc-text">13. 源码阅读路径、测试索引与三篇联动</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">
@@ -1122,9 +766,9 @@ WHERE ds = '2026-09-01'
 @media(max-width:680px) { .hive-data-source-article .hive-toc ol { columns:1; } }
 &lt;/style&gt;
 &lt;div class=&#34;hive-data-source-article&#34;&gt;
-&lt;p&gt;&lt;strong&gt;HiveDataSource 是 Velox Hive connector 中执行文件扫描的对象。&lt;/strong&gt;它把 TableScan 提供的输出列、过滤条件和列句柄，转换成文件 reader 能执行的读取要求；再把一个个 split 中的文件数据、分区值和文件信息，组织成下游算子使用的 RowVector。它处在查询执行与文件格式之间：向上遵守 DataSource 的 split / batch 协议，向下通过 DWIO 接口使用 Parquet、DWRF、Nimble 等 reader。&lt;/p&gt;
-&lt;p&gt;读这层代码，需要同时看 &lt;code&gt;HiveDataSource&lt;/code&gt; 与它的基类 &lt;code&gt;FileDataSource&lt;/code&gt;。当前实现已经把表达式处理、ScanSpec 构造、输出整理、动态过滤和统计放在公共基类中；Hive 子类主要补充 bucket conversion、rowId 和 HiveSplitReader 的创建。本文从查询进入 TableScan 开始，解释这些对象如何协作，以及“先读过滤列、再读表达式依赖、最后物化输出列”究竟由哪一层实现。&lt;/p&gt;
-&lt;p class=&#34;source-note&#34;&gt;源码基准：2026-09-29 从 Velox 上游 main 抓取的 &lt;a href=&#34;https://github.com/facebookincubator/velox/commit/48883e8521b2aea36149f910843a7bbc737e8492&#34;&gt;48883e8521b2&lt;/a&gt;。正文以普通 CPU Hive 扫描为主；公共扩展点与格式专属能力分别注明。C++ 块是该版本的源码连续片段；SQL、schema 和行号算例用于说明语义，算例由独立脚本核对，未为本文编译整个 Velox。Parquet 的 page、levels、decoder 与 I/O 细节见配套文章 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader&lt;/a&gt;。&lt;/p&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
+&lt;p&gt;&lt;strong&gt;&lt;code&gt;HiveDataSource&lt;/code&gt; 是 Velox Hive connector 中连接 &lt;code&gt;TableScan&lt;/code&gt; 调度层与 DWIO 文件读取器的执行节点。&lt;/strong&gt;它继承自 &lt;code&gt;velox/connectors/common/&lt;/code&gt; 下的公共文件扫描基类 &lt;code&gt;connector::FileDataSource&lt;/code&gt;：公共基类掌管查询契约、&lt;code&gt;FileScanState&lt;/code&gt;（静态过滤、&lt;code&gt;ScanSpec&lt;/code&gt;、&lt;code&gt;MetadataFilter&lt;/code&gt; 与 &lt;code&gt;readerProducedType&lt;/code&gt;）、残余表达式求值、输出包装与 I/O 统计汇总；&lt;code&gt;HiveDataSource&lt;/code&gt; 在此之上叠加分桶剪枝（&lt;code&gt;skipSplit&lt;/code&gt;）、动态过滤触发的分桶位图刷新、分桶转换（&lt;code&gt;setupBucketConversion&lt;/code&gt;）、五字段 &lt;code&gt;rowId&lt;/code&gt; 组装以及 &lt;code&gt;HiveSplitReader&lt;/code&gt; 构造。&lt;/p&gt;
+&lt;p&gt;本文是 Velox 文件扫描三篇专题的第二篇，聚焦 &lt;strong&gt;TableScan ↔ Driver 驱动循环、Split 生命周期与动态 Filter 交互、&lt;code&gt;AsyncSource&lt;/code&gt; 异步预取/取消状态机，以及 &lt;code&gt;RuntimeMetric&lt;/code&gt; 与 I/O 观测排查&lt;/strong&gt;。文中所有源码、路径与行号均核对并固定至 2026-12-10 的 Velox &lt;code&gt;origin/main&lt;/code&gt; commit &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae&#34;&gt;&lt;code&gt;05d349e1e5ed&lt;/code&gt;&lt;/a&gt;。&lt;/p&gt;
+&lt;p class=&#34;source-note&#34;&gt;专题分工：多 Connector 抽象契约、&lt;code&gt;FileScanState&lt;/code&gt; 通用主干以及 Hive / Iceberg / Paimon 横向对照见第一篇 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描&lt;/a&gt;；Parquet 侧的 RowGroup 预取、&lt;code&gt;ColumnVisitor&lt;/code&gt;、&lt;code&gt;PageReader&lt;/code&gt; 与 &lt;code&gt;DirectCoalescedLoad&lt;/code&gt; 见第三篇 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader&lt;/a&gt;；Driver 调度线程模型可配套参阅 &lt;a href=&#34;/2026/03/13/velox-task-driver/&#34;&gt;Velox Task &amp;amp; Driver&lt;/a&gt;。&lt;/p&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
   <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&t=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
 </ul>
 

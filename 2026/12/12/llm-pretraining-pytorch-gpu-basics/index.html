@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang=en>
+<head>
+    <!-- so meta -->
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="HandheldFriendly" content="True">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+    <meta name="description" content="body:has(.pretraining-article) #header-post #toc .toc-level-2::before, body:has(.pretraining-article) #toc-footer .toc-level-2::before { display: none; } .pretraining-article [id] { scroll-margin-top">
+<meta property="og:type" content="article">
+<meta property="og:title" content="PyTorch 训练与 GPU 执行基础">
+<meta property="og:url" content="https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/index.html">
+<meta property="og:site_name" content="Macduan Notes">
+<meta property="og:description" content="body:has(.pretraining-article) #header-post #toc .toc-level-2::before, body:has(.pretraining-article) #toc-footer .toc-level-2::before { display: none; } .pretraining-article [id] { scroll-margin-top">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-02.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-33.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-04.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-05.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-03.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-06.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-07.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-38.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-08.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-09.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-31.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-32.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-34.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-35.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-36.svg">
+<meta property="article:published_time" content="2026-12-12T02:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-11T16:00:00.000Z">
+<meta property="article:author" content="duanmeng">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="Pretraining">
+<meta property="article:tag" content="PyTorch">
+<meta property="article:tag" content="GPU">
+<meta property="article:tag" content="CUDA">
+<meta property="article:tag" content="AMP">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://duanmeng.github.io/images/llm-pretraining-nanogpt/figure-02.svg">
+    
+    
+      
+        
+          <link rel="shortcut icon" href="/images/favicon.ico">
+        
+      
+      
+        
+          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+        
+      
+      
+        
+          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+        
+      
+    
+    <!-- title -->
+    <title>PyTorch 训练与 GPU 执行基础</title>
+    <!-- styles -->
+    
+<link rel="stylesheet" href="/css/style.css">
+
+    <!-- persian styles -->
+    
+    <!-- rss -->
+    
+    
+	<!-- mathjax -->
+	
+<meta name="generator" content="Hexo 6.3.0"></head>
+
+<body class="max-width mx-auto px3 ltr theme-whiteboard">
+    
+      <div id="header-post">
+  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
+  <span id="menu">
+    
+    <span id="actions">
+      <ul>
+        
+        <li><a class="icon" aria-label="Previous post" href="/2026/12/12/llm-pretraining-picotron-parallelism/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+        
+        
+        <li><a class="icon" aria-label="Next post" href="/2026/10/21/velox-data-source-main/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
+        
+        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
+        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
+      </ul>
+      <span id="i-prev" class="info" style="display:none;">Previous post</span>
+      <span id="i-next" class="info" style="display:none;">Next post</span>
+      <span id="i-top" class="info" style="display:none;">Back to top</span>
+      <span id="i-share" class="info" style="display:none;">Share post</span>
+    </span>
+    <br/>
+    <div id="share" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&text=PyTorch 训练与 GPU 执行基础"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&is_video=false&description=PyTorch 训练与 GPU 执行基础"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=PyTorch 训练与 GPU 执行基础&body=Check out this article: https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&name=PyTorch 训练与 GPU 执行基础&description="><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&t=PyTorch 训练与 GPU 执行基础"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+    <div id="toc">
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#tensor-model"><span class="toc-number">1.</span> <span class="toc-text">1. Tensor 数据模型：轴、布局与矩阵运算</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#tensor-axes-and-dims"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 维度口径、一维向量与行列矩阵</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tensor-storage-stride"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 逻辑视图与共享 Storage：stride、view 与 contiguous</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tensor-ops-broadcast-matmul"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 归约、广播与矩阵乘：为什么 shape 决定训练语义</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#training-loop-autograd"><span class="toc-number">2.</span> <span class="toc-text">2. 训练闭环：Autograd、优化器状态与数据管线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#first-update-loop"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 一次参数更新的完整生命周期</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#autograd-and-chain-rule"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 Autograd：动态计算图、多路径汇合与 VJP</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#two-layer-mlp-and-building-blocks"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 两层 MLP 解析反向与核心网络组件</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#module-optimizer-and-dataloader"><span class="toc-number">2.4.</span> <span class="toc-text">2.4 Module 状态管理、AdamW 数学原理与数据管线</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#pytorch-runtime"><span class="toc-number">3.</span> <span class="toc-text">3. PyTorch 运行架构：从 Python 代码到设备执行</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#gpu-cuda-architecture"><span class="toc-number">4.</span> <span class="toc-text">4. GPU 硬件架构、CUDA 线程模型与异步计时</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#gpu-sm-and-cores"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 SM、CUDA Core 与 Tensor Core</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cuda-thread-hierarchy"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 CUDA 线程层次、SIMT 与 Occupancy</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#gpu-memory-hierarchy"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 GPU 存储层次与作用域</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#async-execution-and-timing"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 CPU–GPU 搬运、CUDA Stream 异步执行与规范计时</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#amp-memory-roofline"><span class="toc-number">5.</span> <span class="toc-text">5. 混合精度（AMP）、显存账本与单卡算力建模</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#amp-and-floating-point"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 数值精度与 AMP：FP32、FP16 与 BF16</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#memory-ledger"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 训练显存生命周期账本与重计算</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#roofline-compute-vs-memory"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 算力与访存定量模型：算术强度与 Roofline 下界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#single-gpu-optimization-loop"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 单卡组合优化闭环与单一变量验证</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#troubleshooting-and-labs"><span class="toc-number">6.</span> <span class="toc-text">6. 常见故障定位、API 迁移速查与实验脚本索引</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting-checklist"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 高频训练报错与状态排查清单</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#modern-pytorch-api-migration"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 PyTorch 2.9 现代接口迁移速查</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#basics-labs-index"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 本篇配套验证脚本索引</span></a></li></ol></li></ol>
+    </div>
+  </span>
+</div>
+
+      
+        <nav class="post-side-nav" aria-label="Site navigation">
+  <ul>
+    
+      <li><a href="/">Home</a></li>
+    
+      <li><a href="/categories/technology">Technology</a></li>
+    
+      <li><a href="/categories/life">Life</a></li>
+    
+      <li><a href="/archives/">Archives</a></li>
+    
+      <li><a href="/tags/">Tags</a></li>
+    
+      <li><a href="/about">About</a></li>
+    
+  </ul>
+</nav>
+
+      
+    
+    <div class="content index py4">
+        
+          <header class="post-site-header">
+  <a class="site-name" href="/">Macduan Notes</a>
+  <nav aria-label="Menu">
+    <ul>
+      
+        <li><a href="/">Home</a></li>
+      
+        <li><a href="/categories/technology">Technology</a></li>
+      
+        <li><a href="/categories/life">Life</a></li>
+      
+        <li><a href="/archives/">Archives</a></li>
+      
+        <li><a href="/tags/">Tags</a></li>
+      
+        <li><a href="/about">About</a></li>
+      
+    </ul>
+  </nav>
+</header>
+
+        
+        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  <header>
+    
+    <h1 class="posttitle" itemprop="name headline">
+        PyTorch 训练与 GPU 执行基础
+    </h1>
+
+
+
+    <div class="meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      
+    <div class="postdate">
+      
+        <time datetime="2026-12-12T02:00:00.000Z" itemprop="datePublished">2026-12-12</time>
+        
+      
+    </div>
+
+
+      
+    <div class="article-category">
+        <i class="fas fa-archive"></i>
+        <a class="category-link" href="/categories/technology/">technology</a>
+    </div>
+
+
+      
+    <div class="article-tag">
+        <i class="fas fa-tag"></i>
+        <a class="tag-link-link" href="/tags/AMP/" rel="tag">AMP</a>, <a class="tag-link-link" href="/tags/CUDA/" rel="tag">CUDA</a>, <a class="tag-link-link" href="/tags/GPU/" rel="tag">GPU</a>, <a class="tag-link-link" href="/tags/LLM/" rel="tag">LLM</a>, <a class="tag-link-link" href="/tags/Pretraining/" rel="tag">Pretraining</a>, <a class="tag-link-link" href="/tags/PyTorch/" rel="tag">PyTorch</a>
+    </div>
+
+
+    </div>
+  </header>
+  
+
+  <div class="content" itemprop="articleBody">
+    <style>
+body:has(.pretraining-article) #header-post #toc .toc-level-2::before,
+body:has(.pretraining-article) #toc-footer .toc-level-2::before { display: none; }
+.pretraining-article [id] { scroll-margin-top: 1.5rem; }
+.pretraining-article .series-nav { margin: 1.2rem 0 1.6rem; padding: .95rem 1.15rem; background: #f7f2ea; border-left: 3px solid #c9bfb0; line-height: 1.8; }
+.pretraining-article .series-nav p { margin: .35rem 0; }
+.pretraining-article .series-nav ul { margin: .4rem 0 .2rem; padding-left: 1.3rem; }
+.pretraining-article .post-toc { margin: 1.5rem 0 2rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.pretraining-article .post-toc-title { margin: 0 0 .55rem; font-weight: 600; font-size: .95rem; color: #3c3832; }
+.pretraining-article .post-toc ol { margin: 0; padding-left: 1.3rem; line-height: 1.85; }
+.pretraining-article .doc-figure { margin: 1.9rem 0; }
+.pretraining-article .doc-diagram { max-width: 100%; overflow-x: auto; }
+.pretraining-article .doc-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
+.pretraining-article .doc-diagram:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
+.pretraining-article figcaption { margin-top: .6rem; color: #706B63; font-size: 13px; line-height: 1.7; }
+.pretraining-article .doc-table { max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+article.post .pretraining-article .doc-table > table { display: table; width: 100%; max-width: none; min-width: 680px; border-collapse: collapse; table-layout: auto; }
+.pretraining-article .doc-table th,
+.pretraining-article .doc-table td { min-width: 110px; overflow-wrap: anywhere; vertical-align: top; }
+.pretraining-article .doc-code-label { color: #777169; font-size: .82rem; margin: 1.15rem 0 .35rem; }
+.pretraining-article pre.doc-code { max-width: 100%; overflow-x: auto; white-space: pre; font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; color: #302e2b; background: #f2f1ed; padding: .9rem 1.05rem; border-radius: 4px; line-height: 1.55; }
+.pretraining-article pre.doc-code code { font-family: inherit; white-space: pre; overflow-wrap: normal; background: transparent; padding: 0; }
+.pretraining-article code { overflow-wrap: anywhere; }
+.pretraining-article .doc-math { max-width: 100%; overflow-x: auto; overflow-y: hidden; margin: 1.25rem 0; padding: .35rem 0; }
+.pretraining-article .doc-math .katex-display { margin: 0; text-align: left; }
+.pretraining-article .doc-math .katex-display > .katex { display: inline-block; text-align: left; white-space: nowrap; }
+.pretraining-article .doc-math .katex { font-size: 1.04em; line-height: normal; }
+.pretraining-article .doc-math .katex * { overflow-wrap: normal; word-break: normal; }
+.pretraining-article .doc-inline-math .katex { position: relative; font-size: 1.04em; }
+.pretraining-article .doc-inline-math .katex-mathml { left: 0; top: 0; }
+.pretraining-article .doc-callout { margin: 1.4rem 0; padding: .95rem 1.15rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; line-height: 1.75; }
+.pretraining-article .doc-callout p { margin: .4rem 0; }
+@media print {
+  .pretraining-article .doc-diagram img,
+  article.post .pretraining-article .doc-table > table { min-width: 0; }
+}
+</style>
+<link rel="stylesheet" href="/lib/katex-0.16.22/katex.min.css">
+
+<div class="post-body pretraining-article">
+
+<p>大模型预训练系统建立在两套协同运转的机制之上：上层是 <strong>PyTorch</strong> 用张量（<code>Tensor</code>）、自动求导（Autograd）、模型容器（<code>nn.Module</code>）与优化器（Optimizer）组织的参数更新闭环；下层是 <strong>NVIDIA GPU / CUDA</strong> 通过流式多处理器（SM）、线程束（Warp）与分层显存（HBM / L2 / Shared Memory / Register）执行的并行计算与数据搬运。</p>
+<p>本文把预训练中最容易混淆的基础对象收拢到单一主线：先讲清张量布局与矩阵运算语义，再沿线性回归与两层 MLP 走完一次完整的参数更新与梯度回传，接着拆开 PyTorch 运行时分派链路与 GPU 硬件执行层次，最后建立混合精度（AMP）、显存生命周期账本与 Roofline 算力/访存定量模型。全文环境基线统一为 <strong>Python 3.12</strong> 与 <strong>PyTorch 2.9.x</strong>，所有独立验证脚本已整理进配套压缩包。</p>
+
+<div class="series-nav">
+  <p><strong>系列导览</strong>：大模型训练与推理专题由以下四篇独立长文组成，按需阅读或跳转：</p>
+  <ul>
+    <li><strong>《PyTorch 训练与 GPU 执行基础》（本篇）</strong>：前置基础：Tensor 布局、Autograd、优化器状态、PyTorch Dispatcher、GPU/SM/显存层级、AMP 混合精度与显存/算力账本</li>
+    <li><a href="/2026/10/20/llm-pretraining-nanogpt/">《大模型预训练入门与 nanoGPT 源码详解》</a>：工程主线：Decoder-only GPT 架构、nanoGPT 源码与训练循环、单机 DDP、FSDP2 状态分片、多机扩展与现代 LLM 演进</li>
+    <li><a href="/2026/12/12/llm-pretraining-picotron-parallelism/">《从 Picotron 读懂 4D/5D 分布式并行训练》</a>：分布式进阶：从 Picotron 源码拆解 4D/5D 并行（DP / TP / SP / PP / CP / EP）、通信原语、通信/气泡定量模型与多维进程网格</li>
+    <li><a href="/2026/09/20/llm-inference-nano-vllm/">《大模型推理入门与 nano-vLLM 源码详解》</a>：推理衔接：训练完成后进入 Prefill/Decode、KV Cache、PagedAttention 与 nano-vLLM 源码详解</li>
+  </ul>
+  <p>配套实践脚本包：<a href="/downloads/llm-pretraining-nanogpt/nanogpt-learning-labs.zip"><code>nanogpt-learning-labs.zip</code></a>（统一基于 Python 3.12 与 PyTorch 2.9.x，含基础验证脚本、独立最小 GPT、nanoGPT 观测/DDP/FSDP2 验收脚本与通信探测工具）。</p>
+</div>
+
+<nav class="post-toc" aria-label="文章目录">
+  <div class="post-toc-title">目录</div>
+  <ol>
+    <li><a href="#tensor-model">Tensor 数据模型：轴、布局与矩阵运算</a></li>
+    <li><a href="#training-loop-autograd">训练闭环：Autograd、优化器状态与数据管线</a></li>
+    <li><a href="#pytorch-runtime">PyTorch 运行架构：从 Python 代码到设备执行</a></li>
+    <li><a href="#gpu-cuda-architecture">GPU 硬件架构、CUDA 线程模型与异步计时</a></li>
+    <li><a href="#amp-memory-roofline">混合精度（AMP）、显存账本与单卡算力建模</a></li>
+    <li><a href="#troubleshooting-and-labs">常见故障定位、API 迁移速查与实验脚本索引</a></li>
+  </ol>
+</nav>
+
+<h2 id="tensor-model">1. Tensor 数据模型：轴、布局与矩阵运算</h2>
+
+<p>在深度学习数值计算语境中，<code>torch.Tensor</code> 是统一的多维数组对象：标量（scalar）是 0 轴张量，向量（vector）是 1 轴张量，矩阵（matrix）是 2 轴张量，三阶及以上张量在此基础上继续增加轴。不要把 Tensor 误解为“必须三维以上才叫张量”。</p>
+
+<figure class="doc-figure" id="fig-1-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 1-1 从一个数到多维数据：torch.Tensor 的轴与 shape 约定（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-02.svg" alt="图 1-1 从一个数到多维数据：torch.Tensor 的轴与 shape 约定：标量、向量、矩阵与高阶张量在 PyTorch 中均由 torch.Tensor 表达；先看轴数 ndim，再看各轴长度 shape，轴的业务含义由代码约定。" loading="lazy">
+  </div>
+  <figcaption>图 1-1 从一个数到多维数据：torch.Tensor 的轴与 shape 约定：标量、向量、矩阵与高阶张量在 PyTorch 中均由 torch.Tensor 表达；先看轴数 ndim，再看各轴长度 shape，轴的业务含义由代码约定。（<a href="/images/llm-pretraining-nanogpt/figure-02.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<h3 id="tensor-axes-and-dims">1.1 维度口径、一维向量与行列矩阵</h3>
+<p>阅读代码与论文时，“维度”存在四种常见但完全不同的口径，必须区分清楚：</p>
+<ul>
+  <li><strong>轴数（<code>ndim</code>）</strong>：张量包含几个索引轴，例如 <code>shape=(3,)</code> 的向量 <code>ndim=1</code>，<code>shape=(2, 3)</code> 的矩阵 <code>ndim=2</code>。</li>
+  <li><strong>轴长 / 向量空间维数</strong>：某个轴上的元素个数，例如数学里的“3 维向量”在 PyTorch 中通常表示为 1 轴张量 <code>(3,)</code>，<code>numel=3</code>。</li>
+  <li><strong>矩阵秩（matrix rank）</strong>：线性代数中线性独立行或列的个数，与 <code>ndim</code> 无关。</li>
+  <li><strong>进程编号（distributed rank）</strong>：分布式训练中某个进程在通信组里的编号，与张量形状无关。</li>
+</ul>
+
+<div class="doc-table"><table>
+  <thead><tr><th>对象</th><th>示例与 shape</th><th>ndim / numel</th><th>关键边界</th></tr></thead>
+  <tbody>
+      <tr><td>标量（scalar）</td><td><code>3.0</code>，<code>shape=()</code></td><td><code>0 / 1</code></td><td><code>s.item()</code> 取出 Python 数值；与 <code>(1,)</code>、<code>(1, 1)</code> 形状不等价</td></tr>
+      <tr><td>一维向量（vector）</td><td><code>[1, 2, 3]</code>，<code>shape=(3,)</code></td><td><code>1 / 3</code></td><td>无行轴或列轴之分；<code>v.T</code> 不能把它变成列矩阵</td></tr>
+      <tr><td>行矩阵 / 列矩阵</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo fence="true">[</mo><mtable columnalign="center center center" columnspacing="1em" rowspacing="0.16em"><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>1</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>2</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>3</mn></mstyle></mtd></mtr></mtable><mo fence="true">]</mo></mrow><annotation encoding="application/x-tex">\begin{bmatrix}1&amp;2&amp;3\end{bmatrix}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">[</span></span><span class="mord"><span class="mtable"><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span style="top:-3.01em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35em;"><span></span></span></span></span></span><span class="arraycolsep" style="width:0.5em;"></span><span class="arraycolsep" style="width:0.5em;"></span><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span style="top:-3.01em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35em;"><span></span></span></span></span></span><span class="arraycolsep" style="width:0.5em;"></span><span class="arraycolsep" style="width:0.5em;"></span><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span style="top:-3.01em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.35em;"><span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">]</span></span></span></span></span></span></span> <code>(1, 3)</code>；<span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo fence="true">[</mo><mtable columnalign="center" columnspacing="1em" rowspacing="0.16em"><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>1</mn></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>2</mn></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>3</mn></mstyle></mtd></mtr></mtable><mo fence="true">]</mo></mrow><annotation encoding="application/x-tex">\begin{bmatrix}1\\2\\3\end{bmatrix}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:3.6em;vertical-align:-1.55em;"></span><span class="minner"><span class="mopen"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.05em;"><span style="top:-4.05em;"><span class="pstrut" style="height:5.6em;"></span><span style="width:0.667em;height:3.600em;"><svg height="3.600em" viewBox="0 0 667 3600" width="0.667em" xmlns="http://www.w3.org/2000/svg"><path d="M403 1759 V84 H666 V0 H319 V1759 v0 v1759 h347 v-84
+H403z M403 1759 V0 H319 V1759 v0 v1759 h84z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.55em;"><span></span></span></span></span></span></span><span class="mord"><span class="mtable"><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.05em;"><span style="top:-4.21em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span><span style="top:-3.01em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-1.81em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.55em;"><span></span></span></span></span></span></span></span><span class="mclose"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.05em;"><span style="top:-4.05em;"><span class="pstrut" style="height:5.6em;"></span><span style="width:0.667em;height:3.600em;"><svg height="3.600em" viewBox="0 0 667 3600" width="0.667em" xmlns="http://www.w3.org/2000/svg"><path d="M347 1759 V0 H0 V84 H263 V1759 v0 v1759 H0 v84 H347z
+M347 1759 V0 H263 V1759 v0 v1759 h84z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.55em;"><span></span></span></span></span></span></span></span></span></span></span></span> <code>(3, 1)</code></td><td><code>2 / 3</code></td><td>由 <code>v.unsqueeze(0)</code> / <code>v.unsqueeze(1)</code> 构造，含两个轴</td></tr>
+      <tr><td>矩阵（matrix）</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi><mo>=</mo><mrow><mo fence="true">[</mo><mtable columnalign="center center center" columnspacing="1em" rowspacing="0.16em"><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>1</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>2</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>3</mn></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>4</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>5</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>6</mn></mstyle></mtd></mtr></mtable><mo fence="true">]</mo></mrow></mrow><annotation encoding="application/x-tex">X=\begin{bmatrix}1&amp;2&amp;3\\4&amp;5&amp;6\end{bmatrix}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">[</span></span><span class="mord"><span class="mtable"><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">4</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span><span class="arraycolsep" style="width:0.5em;"></span><span class="arraycolsep" style="width:0.5em;"></span><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span><span class="arraycolsep" style="width:0.5em;"></span><span class="arraycolsep" style="width:0.5em;"></span><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">3</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">6</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">]</span></span></span></span></span></span></span> <code>(2, 3)</code></td><td><code>2 / 6</code></td><td>轴索引从 0 开始，<code>dim=-1</code> 指向最后一轴</td></tr>
+      <tr><td>语言模型隐状态</td><td><code>(B, T, C)</code></td><td><code>3 / B*T*C</code></td><td><code>B</code> 批大小、<code>T</code> 序列长度、<code>C</code> 隐藏特征数；字母仅为约定，框架不保存轴名</td></tr>
+  </tbody>
+</table></div>
+
+<p><code>dtype</code> 决定单元素表示与字节占用：常规模型计算用 <code>float32</code>（4 字节）或 <code>bfloat16</code>/<code>float16</code>（2 字节），token ID 与类别标签用 <code>torch.long</code>（<code>int64</code>），掩码用 <code>torch.bool</code>。常规 Autograd 只支持浮点或复数张量，整数索引不能直接求梯度。<code>device</code> 指明张量所在的物理设备（如 <code>cpu</code>、<code>cuda:0</code>），参与同一常规算子的输入与参数必须位于同一设备，调用 <code>x = x.to(device)</code> 必须接住返回值。</p>
+
+<h3 id="tensor-storage-stride">1.2 逻辑视图与共享 Storage：stride、view 与 contiguous</h3>
+<p>对常见的稠密 strided 张量而言，底层连续字节缓冲区保存在 <code>Storage</code> 中，而 <code>Tensor</code> 头部只保存 <code>shape</code>、<code>stride</code>（沿每一轴前进 1 步跨过的元素个数）与 <code>storage_offset</code>。二维张量元素 <code>(i, j)</code> 在底层一维存储中的下标为：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="二维 strided 张量寻址公式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>storage_offset</mtext><mo>+</mo><mi>i</mi><mo>×</mo><mtext>stride</mtext><mo stretchy="false">[</mo><mn>0</mn><mo stretchy="false">]</mo><mo>+</mo><mi>j</mi><mo>×</mo><mtext>stride</mtext><mo stretchy="false">[</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">\text{storage\_offset}+i\times\text{stride}[0]+j\times\text{stride}[1]</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">storage_offset</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7429em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">stride</span></span><span class="mopen">[</span><span class="mord">0</span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05724em;">j</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">stride</span></span><span class="mopen">[</span><span class="mord">1</span><span class="mclose">]</span></span></span></span></span></div>
+
+<figure class="doc-figure" id="fig-1-2">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 1-2 张量的逻辑视图与共享 Storage（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-33.svg" alt="图 1-2 张量的逻辑视图与共享 Storage：原张量 x 与转置视图 y = x.T 共享同一段底层 Storage，仅交换 shape 与 stride，零数据复制。" loading="lazy">
+  </div>
+  <figcaption>图 1-2 张量的逻辑视图与共享 Storage：原张量 x 与转置视图 y = x.T 共享同一段底层 Storage，仅交换 shape 与 stride，零数据复制。（<a href="/images/llm-pretraining-nanogpt/figure-33.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p class="doc-code-label">验证转置零拷贝与非连续布局</p>
+<pre class="doc-code"><code class="language-python">import torch
+x = torch.arange(6).reshape(2, 3)      # shape=(2, 3), stride=(3, 1), contiguous=True
+y = x.T                                # shape=(3, 2), stride=(1, 3), contiguous=False
+assert x.data_ptr() == y.data_ptr()    # 共享同一底层内存起始地址</code></pre>
+
+<p>理解 <code>stride</code> 后，形状变换的内存成本一目了然：<code>transpose</code>、<code>permute</code>、基础切片与 <code>unsqueeze</code>/<code>squeeze</code> 只修改元信息，返回共享存储的视图；<code>view</code> 要求当前布局与目标形状兼容，不兼容直接报错；<code>reshape</code> 在兼容时返回视图，不兼容时悄然触发拷贝；高级索引（如整数张量索引）通常返回新副本。当下游算子（如某些 <code>view</code> 或 CUDA kernel）要求标准行主序连续布局时，调用 <code>.contiguous()</code> 仅在非连续时分配并复制，已连续时直接返回自身。</p>
+
+<h3 id="tensor-ops-broadcast-matmul">1.3 归约、广播与矩阵乘：为什么 shape 决定训练语义</h3>
+<p>归约算子（<code>sum</code>/<code>mean</code>）沿指定 <code>dim</code> 聚合数据并默认消去该轴，<code>keepdim=True</code> 保留长度为 1 的轴以便后续广播；<code>torch.cat</code> 沿已有轴拼接（不增轴），<code>torch.stack</code> 创建新轴再堆叠。删除单元素轴时优先使用带参数的 <code>squeeze(-1)</code>，避免在 <code>B=1</code> 的边界批次中误删 batch 轴。</p>
+<p>逐元素运算（<code>+</code>、<code>-</code>、<code>*</code>）遵循<strong>从右向左对齐</strong>的广播规则：对应轴长度相等或其中一方为 1 即可虚拟扩展（缺失的前导轴补 1），输入本身不会被复制，但结果张量按广播后的完整形状分配显存。</p>
+
+<figure class="doc-figure" id="fig-1-3">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 1-3 广播机制：小张量如何参与逐元素相加（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-04.svg" alt="图 1-3 广播机制：小张量如何参与逐元素相加：(3, 1) 与 (1, 4) 从右向左对齐并广播为 (3, 4)；训练中若把预测 (B, 1) 与标签 (B,) 直接相减，会静默广播成 (B, B) 的成对误差矩阵。" loading="lazy">
+  </div>
+  <figcaption>图 1-3 广播机制：小张量如何参与逐元素相加：(3, 1) 与 (1, 4) 从右向左对齐并广播为 (3, 4)；训练中若把预测 (B, 1) 与标签 (B,) 直接相减，会静默广播成 (B, B) 的成对误差矩阵。（<a href="/images/llm-pretraining-nanogpt/figure-04.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>矩阵乘法 <code>@</code>（<code>torch.matmul</code>）与逐元素乘法 <code>*</code> 含义完全不同。对二维矩阵，<code>(m, k) @ (k, n) -&gt; (m, n)</code> 将左矩阵第 <code>i</code> 行与右矩阵第 <code>j</code> 列做点积并沿内维 <code>k</code> 求和。高维张量（如 <code>(B, T, C_in) @ (C_in, C_out)</code>）把前导维视为批维，在最后两轴执行矩阵乘。特别需要注意：<strong><code>nn.Linear(C_in, C_out)</code> 内部存储的 <code>weight</code> 形状为 <code>(C_out, C_in)</code></strong>，前向实际计算 <code>X @ weight.T + bias</code>；数学推导常把权重记为 <code>W (C_in, C_out)</code>，二者互为转置，切分张量并行（TP）时必须以 PyTorch 真实存储轴为准。</p>
+
+<figure class="doc-figure" id="fig-1-4">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 1-4 矩阵乘与 nn.Linear 权重布局对照（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-05.svg" alt="图 1-4 矩阵乘与 nn.Linear 权重布局对照：X (2, 3) @ W (3, 2) + b (2,) -> Y (2, 2)；下方对照 nn.Linear(3, 2) 实际存储的 weight (2, 3) 与转置关系。" loading="lazy">
+  </div>
+  <figcaption>图 1-4 矩阵乘与 nn.Linear 权重布局对照：X (2, 3) @ W (3, 2) + b (2,) -&gt; Y (2, 2)；下方对照 nn.Linear(3, 2) 实际存储的 weight (2, 3) 与转置关系。（<a href="/images/llm-pretraining-nanogpt/figure-05.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<div class="doc-table"><table>
+  <thead><tr><th>表达式（<code>v</code> 为 <code>(3,)</code>，<code>row=(1,3)</code>，<code>col=(3,1)</code>）</th><th>输出 shape</th><th>计算语义</th></tr></thead>
+  <tbody>
+      <tr><td><code>v @ v</code></td><td><code>()</code></td><td>一维向量内积，得标量 <code>14</code></td></tr>
+      <tr><td><code>row @ col</code></td><td><code>(1, 1)</code></td><td>二维矩阵乘 <code>(1, 3) @ (3, 1)</code>，保留两个轴</td></tr>
+      <tr><td><code>col @ row</code></td><td><code>(3, 3)</code></td><td>外积矩阵 <code>(3, 1) @ (1, 3)</code></td></tr>
+      <tr><td><code>row @ v</code> / <code>v @ col</code></td><td><code>(1,)</code></td><td>一维输入在计算时临时视为列/行，结束后去掉临时轴</td></tr>
+      <tr><td><code>v * v</code></td><td><code>(3,)</code></td><td>逐元素平方 <code>[1, 4, 9]</code>，不做内维求和</td></tr>
+      <tr><td><code>col + v</code></td><td><code>(3, 3)</code></td><td>广播为 <code>(3, 1) + (1, 3)</code>，输出 <code>Z[i, j] = v[i] + v[j]</code></td></tr>
+  </tbody>
+</table></div>
+
+
+<h2 id="training-loop-autograd">2. 训练闭环：Autograd、优化器状态与数据管线</h2>
+
+<p>理解训练不必从百亿参数开始。无论线性回归还是百亿级 GPT，单步参数更新都遵循同一条因果链：<strong>输入与目标经前向得到 scalar loss → 反向传播沿计算图累积参数梯度 → 优化器读取梯度更新参数与持久状态 → 清理本轮梯度</strong>。</p>
+
+<h3 id="first-update-loop">2.1 一次参数更新的完整生命周期</h3>
+<p>以 <code>N=100</code> 个样本的线性模型 <code>pred = x @ w + b</code> 拟合 <code>y = 2x + 1</code> 为例：输入 <code>x</code>、目标 <code>y</code> 形状均为 <code>(100, 1)</code>，可训练参数 <code>w (1, 1)</code> 与 <code>b (1,)</code> 设置 <code>requires_grad=True</code>；均方误差 <code>loss = ((pred - y) ** 2).mean()</code> 归约为标量 <code>()</code>。</p>
+
+<figure class="doc-figure" id="fig-2-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 2-1 一次训练更新：数据、梯度与持久状态流（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-03.svg" alt="图 2-1 一次训练更新：数据、梯度与持久状态流：前向产出预测与标量 loss，backward() 把与参数同 shape 的梯度写入 .grad，参数更新在 torch.no_grad() 或 optimizer.step() 中完成，随后清梯度进入下一轮。" loading="lazy">
+  </div>
+  <figcaption>图 2-1 一次训练更新：数据、梯度与持久状态流：前向产出预测与标量 loss，backward() 把与参数同 shape 的梯度写入 .grad，参数更新在 torch.no_grad() 或 optimizer.step() 中完成，随后清梯度进入下一轮。（<a href="/images/llm-pretraining-nanogpt/figure-03.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p class="doc-code-label">手工 SGD 完成一次完整参数更新闭环</p>
+<pre class="doc-code"><code class="language-python">import torch
+
+x = torch.linspace(-1, 1, 100).reshape(-1, 1)
+y = 2 * x + 1
+w = torch.zeros(1, 1, requires_grad=True)
+b = torch.zeros(1, requires_grad=True)
+
+for step in range(200):
+    pred = x @ w + b
+    loss = ((pred - y) ** 2).mean()
+    loss.backward()                # 仅计算并累积梯度到 w.grad / b.grad，不改参数
+    with torch.no_grad():          # 更新动作不记入计算图
+        w -= 0.1 * w.grad
+        b -= 0.1 * b.grad
+    w.grad = None                  # 释放本轮梯度，避免下一轮继续叠加
+    b.grad = None</code></pre>
+
+<p>四个关键边界决定了绝大多数初级 Bug 的根因：① <code>loss.backward()</code> 只负责沿图求导并把结果<strong>累加</strong>到叶子参数的 <code>.grad</code>，它既不更新参数，也不会先清空旧梯度；② 参数原地更新必须放在 <code>torch.no_grad()</code> 内（或交给优化器），防止把更新步骤本身挂进下一次计算图；③ <code>w.grad = None</code>（对应 <code>optimizer.zero_grad(set_to_none=True)</code>）只释放梯度张量，不重置参数，也不影响 Adam 的历史矩估计；④ 记日志时取 <code>loss.item()</code> 或 <code>detach()</code>，切忌把带计算图引用的 <code>loss</code> 张量直接追加到 Python 列表导致显存泄漏。</p>
+
+<h3 id="autograd-and-chain-rule">2.2 Autograd：动态计算图、多路径汇合与 VJP</h3>
+<p>在默认 eager 模式下，只要输入张量中至少有一个启用了 <code>requires_grad=True</code>，每次前向执行可微算子时，PyTorch 都会动态构建一张有向无环计算图，并保存反向求导所需的中间张量（称为 saved tensors）。调用 <code>loss.backward()</code> 后，引擎按拓扑逆序应用链式法则，反向完成后默认立即释放保存的中间值（不要把 <code>retain_graph=True</code> 误用为梯度累加开关）。</p>
+
+<figure class="doc-figure" id="fig-2-2">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 2-2 自动求导反向传播：沿多条路径汇合梯度贡献（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-06.svg" alt="图 2-2 自动求导反向传播：沿多条路径汇合梯度贡献：以 f = a * b + a（a=2, b=-3）为例：前向算出 f=-4，反向分别沿乘法与加法两条路径把贡献回传并在共享节点 a 相加，得到 df/da = b + 1 = -2、df/db = a = 2。" loading="lazy">
+  </div>
+  <figcaption>图 2-2 自动求导反向传播：沿多条路径汇合梯度贡献：以 f = a * b + a（a=2, b=-3）为例：前向算出 f=-4，反向分别沿乘法与加法两条路径把贡献回传并在共享节点 a 相加，得到 df/da = b + 1 = -2、df/db = a = 2。（<a href="/images/llm-pretraining-nanogpt/figure-06.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>当一个参数在单张计算图中被多条路径复用时，各路径传回的偏导数在节点处相加；若先后建立多张图连续调用 <code>backward()</code> 而不清梯度，梯度则会在叶子张量的 <code>.grad</code> 上跨图累积（这正是梯度累积的基础）。直接创建且 <code>requires_grad=True</code> 的参数属于<strong>叶子张量（leaf）</strong>，其 <code>grad_fn</code> 为 <code>None</code> 且默认保留 <code>.grad</code>；中间非叶子张量带有指向反向节点的 <code>grad_fn</code>，默认反传后不保留自己的 <code>.grad</code>，仅在显式调用 <code>retain_grad()</code> 时保留。</p>
+<p>此外，对非标量输出 <span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><mn>4</mn><mo>×</mo><mn>2</mn></mrow></msup></mrow><annotation encoding="application/x-tex">Y\in\mathbb{R}^{4\times2}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathbb">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">4</span><span class="mbin mtight">×</span><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span></span> 调用 <code>backward(grad_tensors=G)</code> 时，必须传入与 <code>Y</code> 同形状的上游梯度 <code>G</code>，Autograd 计算的是向量—雅可比积（VJP）而非展开完整雅可比矩阵——这正是流水线并行（PP）在跨 stage 边界传递激活梯度时的底层机制。用 40 行纯 Python 拓扑排序实现同一标量反传引擎的完整代码见脚本包 <code>labs/basics/scalar_autograd.py</code>。</p>
+
+<h3 id="two-layer-mlp-and-building-blocks">2.3 两层 MLP 解析反向与核心网络组件</h3>
+<p>如果多层线性层之间没有非线性激活函数，<code>(X @ W1 + b1) @ W2 + b2</code> 可以等价折叠为单次仿射变换 <code>X @ (W1 @ W2) + (b1 @ W2 + b2)</code>，堆叠深度无法带来额外非线性表达能力。引入两层 MLP <code>Linear(3, 2) -&gt; ReLU -&gt; Linear(2, 1)</code>（<code>B=2</code> 样本，共 11 个参数元素），前向与解析反向的每一项形状和数值都可精确追踪：</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>阶段</th><th>数学表达与形状</th><th>本例数值（<code>X=[[1,2,3],[4,5,6]]</code>，<code>Y=[[1],[4]]</code>）</th></tr></thead>
+  <tbody>
+      <tr><td>第一层仿射</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mn>1</mn></msub><mo>=</mo><mi>X</mi><msub><mi>W</mi><mn>1</mn></msub><mo>+</mo><msub><mi>b</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">Z_1=XW_1+b_1</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">b</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>，<code>(2,3)@(3,2)+(2,) -&gt; (2,2)</code></td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mn>1</mn></msub><mo>=</mo><mrow><mo fence="true">[</mo><mtable columnalign="center center" columnspacing="1em" rowspacing="0.16em"><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mrow><mo>−</mo><mn>1</mn></mrow></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mrow><mo>−</mo><mn>1</mn></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>5</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>5</mn></mstyle></mtd></mtr></mtable><mo fence="true">]</mo></mrow></mrow><annotation encoding="application/x-tex">Z_1=\begin{bmatrix}-1&amp;-1\\5&amp;5\end{bmatrix}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">[</span></span><span class="mord"><span class="mtable"><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">−</span><span class="mord">1</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span><span class="arraycolsep" style="width:0.5em;"></span><span class="arraycolsep" style="width:0.5em;"></span><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">−</span><span class="mord">1</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">]</span></span></span></span></span></span></span>（<code>b1=[-5, -6]</code>）</td></tr>
+      <tr><td>非线性激活</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mi mathvariant="normal">ReLU</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>Z</mi><mn>1</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">H=\operatorname{ReLU}(Z_1)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.08125em;">H</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">ReLU</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span>，<code>(2,2) -&gt; (2,2)</code></td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mrow><mo fence="true">[</mo><mtable columnalign="center center" columnspacing="1em" rowspacing="0.16em"><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>0</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>0</mn></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>5</mn></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>5</mn></mstyle></mtd></mtr></mtable><mo fence="true">]</mo></mrow></mrow><annotation encoding="application/x-tex">H=\begin{bmatrix}0&amp;0\\5&amp;5\end{bmatrix}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.08125em;">H</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">[</span></span><span class="mord"><span class="mtable"><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span><span class="arraycolsep" style="width:0.5em;"></span><span class="arraycolsep" style="width:0.5em;"></span><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">]</span></span></span></span></span></span></span></td></tr>
+      <tr><td>第二层预测</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi></mrow><mo>=</mo><mi>H</mi><msub><mi>W</mi><mn>2</mn></msub><mo>+</mo><msub><mi>b</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\mathrm{pred}=HW_2+b_2</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathrm">pred</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord mathnormal" style="margin-right:0.08125em;">H</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">b</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>，<code>(2,2)@(2,1)+(1,) -&gt; (2,1)</code></td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi></mrow><mo>=</mo><mrow><mo fence="true">[</mo><mtable columnalign="center" columnspacing="1em" rowspacing="0.16em"><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>0.5</mn></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>3</mn></mstyle></mtd></mtr></mtable><mo fence="true">]</mo></mrow></mrow><annotation encoding="application/x-tex">\mathrm{pred}=\begin{bmatrix}0.5\\3\end{bmatrix}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathrm">pred</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">[</span></span><span class="mord"><span class="mtable"><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.5</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">]</span></span></span></span></span></span></span>（<code>W2=[[1],[-0.5]], b2=[0.5]</code>）</td></tr>
+      <tr><td>标量损失</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo>=</mo><mi mathvariant="normal">mean</mi><mo>⁡</mo><mtext> ⁣</mtext><mrow><mo fence="true">(</mo><mo stretchy="false">(</mo><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi></mrow><mo>−</mo><mi>Y</mi><msup><mo stretchy="false">)</mo><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">L=\operatorname{mean}\!\left((\mathrm{pred}-Y)^2\right)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2141em;vertical-align:-0.35em;"></span><span class="mop"><span class="mord mathrm">mean</span></span><span class="mspace" style="margin-right:-0.1667em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathrm">pred</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span></span></span></span></span>，<code>()</code></td><td><code>L = 0.625</code></td></tr>
+      <tr><td>反向梯度链</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mi>P</mi><mo>=</mo><mfrac><mrow><mi mathvariant="normal">∂</mi><mi>L</mi></mrow><mrow><mi mathvariant="normal">∂</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi></mrow></mrow></mfrac><mo>=</mo><mfrac><mn>2</mn><mi>B</mi></mfrac><mo stretchy="false">(</mo><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi></mrow><mo>−</mo><mi>Y</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">dP=\frac{\partial L}{\partial\mathrm{pred}}=\frac{2}{B}(\mathrm{pred}-Y)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.3612em;vertical-align:-0.4811em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8801em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight" style="margin-right:0.05556em;">∂</span><span class="mord mtight"><span class="mord mathrm mtight">pred</span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight" style="margin-right:0.05556em;">∂</span><span class="mord mathnormal mtight">L</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4811em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05017em;">B</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mopen">(</span><span class="mord"><span class="mord mathrm">pred</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mclose">)</span></span></span></span></span>；<span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><msub><mi>Z</mi><mn>1</mn></msub><mo>=</mo><mi>d</mi><mi>H</mi><mo>⊙</mo><msub><mn mathvariant="bold">1</mn><mrow><msub><mi>Z</mi><mn>1</mn></msub><mo>&gt;</mo><mn>0</mn></mrow></msub></mrow><annotation encoding="application/x-tex">dZ_1=dH\odot\mathbf{1}_{Z_1&gt;0}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord mathnormal">d</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">d</span><span class="mord mathnormal" style="margin-right:0.08125em;">H</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊙</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8945em;vertical-align:-0.2501em;"></span><span class="mord"><span class="mord mathbf">1</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.07153em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3173em;"><span style="top:-2.357em;margin-left:-0.0715em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span><span class="mrel mtight">&gt;</span><span class="mord mtight">0</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2501em;"><span></span></span></span></span></span></span></span></span></span></span></td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><msub><mi>W</mi><mn>1</mn></msub><mo>=</mo><mrow><mo fence="true">[</mo><mtable columnalign="center center" columnspacing="1em" rowspacing="0.16em"><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mrow><mo>−</mo><mn>4</mn></mrow></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>2</mn></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mrow><mo>−</mo><mn>5</mn></mrow></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>2.5</mn></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mrow><mo>−</mo><mn>6</mn></mrow></mstyle></mtd><mtd><mstyle displaystyle="false" scriptlevel="0"><mn>3</mn></mstyle></mtd></mtr></mtable><mo fence="true">]</mo></mrow></mrow><annotation encoding="application/x-tex">dW_1=\begin{bmatrix}-4&amp;2\\-5&amp;2.5\\-6&amp;3\end{bmatrix}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord mathnormal">d</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:3.6em;vertical-align:-1.55em;"></span><span class="minner"><span class="mopen"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.05em;"><span style="top:-4.05em;"><span class="pstrut" style="height:5.6em;"></span><span style="width:0.667em;height:3.600em;"><svg height="3.600em" viewBox="0 0 667 3600" width="0.667em" xmlns="http://www.w3.org/2000/svg"><path d="M403 1759 V84 H666 V0 H319 V1759 v0 v1759 h347 v-84
+H403z M403 1759 V0 H319 V1759 v0 v1759 h84z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.55em;"><span></span></span></span></span></span></span><span class="mord"><span class="mtable"><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.05em;"><span style="top:-4.21em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">−</span><span class="mord">4</span></span></span><span style="top:-3.01em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">−</span><span class="mord">5</span></span></span><span style="top:-1.81em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">−</span><span class="mord">6</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.55em;"><span></span></span></span></span></span><span class="arraycolsep" style="width:0.5em;"></span><span class="arraycolsep" style="width:0.5em;"></span><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.05em;"><span style="top:-4.21em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-3.01em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2.5</span></span></span><span style="top:-1.81em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.55em;"><span></span></span></span></span></span></span></span><span class="mclose"><span class="delimsizing mult"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.05em;"><span style="top:-4.05em;"><span class="pstrut" style="height:5.6em;"></span><span style="width:0.667em;height:3.600em;"><svg height="3.600em" viewBox="0 0 667 3600" width="0.667em" xmlns="http://www.w3.org/2000/svg"><path d="M347 1759 V0 H0 V84 H263 V1759 v0 v1759 H0 v84 H347z
+M347 1759 V0 H263 V1759 v0 v1759 h84z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.55em;"><span></span></span></span></span></span></span></span></span></span></span></span>，<code>db1=[-1, 0.5]</code>，<span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><msub><mi>W</mi><mn>2</mn></msub><mo>=</mo><mrow><mo fence="true">[</mo><mtable columnalign="center" columnspacing="1em" rowspacing="0.16em"><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mrow><mo>−</mo><mn>5</mn></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle displaystyle="false" scriptlevel="0"><mrow><mo>−</mo><mn>5</mn></mrow></mstyle></mtd></mtr></mtable><mo fence="true">]</mo></mrow></mrow><annotation encoding="application/x-tex">dW_2=\begin{bmatrix}-5\\-5\end{bmatrix}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord mathnormal">d</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">[</span></span><span class="mord"><span class="mtable"><span class="col-align-c"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-3.61em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">−</span><span class="mord">5</span></span></span><span style="top:-2.41em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">−</span><span class="mord">5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.95em;"><span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">]</span></span></span></span></span></span></span>，<code>db2=[-1.5]</code></td></tr>
+  </tbody>
+</table></div>
+
+<figure class="doc-figure" id="fig-2-3">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 2-3 两层 MLP 前向激活与反向梯度依赖链（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-07.svg" alt="图 2-3 两层 MLP 前向激活与反向梯度依赖链：第一条样本的隐藏激活被 ReLU 置零，因此在该点不向第一层权重贡献梯度，但第二层偏置 b2 仍收到两条样本的梯度贡献。计算 dW2 依赖前向保存的 H，计算 dW1 依赖 X 与 ReLU 掩码。" loading="lazy">
+  </div>
+  <figcaption>图 2-3 两层 MLP 前向激活与反向梯度依赖链：第一条样本的隐藏激活被 ReLU 置零，因此在该点不向第一层权重贡献梯度，但第二层偏置 b2 仍收到两条样本的梯度贡献。计算 dW2 依赖前向保存的 H，计算 dW1 依赖 X 与 ReLU 掩码。（<a href="/images/llm-pretraining-nanogpt/figure-07.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>配套验证脚本 <code>labs/basics/mlp_bridge_check.py</code> 在 <code>float64</code> 下逐项核对上述解析梯度与 Autograd 结果，<code>labs/basics/grad_finite_diff_check.py</code> 则进一步提供数值有限差分校验。在进入 Transformer 前，把常用组件统一对照如下：</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>组件类别</th><th>代表实现</th><th>公式 / 统计口径</th><th>使用位置与关键边界</th></tr></thead>
+  <tbody>
+      <tr><td>激活函数</td><td>ReLU / GELU / SiLU</td><td>ReLU 为 <code>max(0, x)</code>；GELU/SiLU 为平滑非线性</td><td>GPT 常用 GELU，LLaMA 配合 SwiGLU 使用 SiLU；Sigmoid/Tanh 易饱和，现主要用于门控或概率输出</td></tr>
+      <tr><td>概率归一化与损失</td><td>Softmax + CrossEntropyLoss</td><td><span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>p</mi><mi>i</mi></msub><mo>=</mo><mfrac><msup><mi>e</mi><msub><mi>z</mi><mi>i</mi></msub></msup><mrow><msubsup><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>K</mi><mo>−</mo><mn>1</mn></mrow></msubsup><msup><mi>e</mi><msub><mi>z</mi><mi>j</mi></msub></msup></mrow></mfrac></mrow><annotation encoding="application/x-tex">p_i=\frac{e^{z_i}}{\sum_{j=0}^{K-1}e^{z_j}}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.6685em;vertical-align:-0.7575em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.911em;"><span style="top:-2.5653em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mop op-symbol small-op mtight" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8924em;"><span style="top:-2.1777em;margin-left:0em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mrel mtight">=</span><span class="mord mtight">0</span></span></span></span><span style="top:-2.9043em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.07153em;">K</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4612em;"><span></span></span></span></span></span></span><span class="mspace mtight" style="margin-right:0.1952em;"></span><span class="mord mtight"><span class="mord mathnormal mtight">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.779em;"><span style="top:-2.9714em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.3448em;margin-left:-0.044em;margin-right:0.1em;"><span class="pstrut" style="height:2.6595em;"></span><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.5092em;"><span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7385em;"><span style="top:-2.931em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.04398em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.3448em;margin-left:-0.044em;margin-right:0.1em;"><span class="pstrut" style="height:2.6595em;"></span><span class="mord mathnormal mtight">i</span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3147em;"><span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7575em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span>，单样本损失 <code>-log(p_y)</code></td><td>Logits 为归一化前的实数原始分数；PyTorch <code>CrossEntropyLoss</code> 内部做数值稳定的 log-softmax，<strong>不要先手调 Softmax</strong></td></tr>
+      <tr><td>归一化</td><td>BatchNorm / LayerNorm / RMSNorm</td><td>BN 跨 batch+空间统计；LN 沿单样本特征轴减均值除标准差；RMSNorm 只按均方根缩放不减均值</td><td>BN 在 <code>eval()</code> 下改用累计统计量；LN/RMSNorm 在训练与评估均使用当前输入特征轴统计，适合变长序列与 Transformer</td></tr>
+  </tbody>
+</table></div>
+
+<h3 id="module-optimizer-and-dataloader">2.4 Module 状态管理、AdamW 数学原理与数据管线</h3>
+<p><code>nn.Module</code> 负责组织子模块树与状态字典：挂到模块属性上的 <code>nn.Parameter</code> 会自动进入 <code>model.parameters()</code> 与 <code>state_dict()</code>；随设备迁移但不由优化器更新的张量（如因果掩码或统计均值）通过 <code>register_buffer</code> 注册（<code>persistent=False</code> 可排除出 <code>state_dict</code>）；切忌把子层放在普通 Python <code>list</code> 中，必须使用 <code>nn.ModuleList</code> 或 <code>nn.Sequential</code>，否则 <code>.to(device)</code>、<code>parameters()</code> 和保存逻辑都会漏掉它们。务必先将模型移至目标设备再构造优化器。</p>
+<p>标准训练普遍采用 <strong>AdamW</strong>：在追踪一阶矩（梯度指数移动平均 <code>m</code>，对应 <code>exp_avg</code>）与二阶原始矩（梯度平方指数移动平均 <code>v</code>，对应 <code>exp_avg_sq</code>；注意 <code>v</code> 不是减去均值后的方差，也不是二阶导 Hessian）的同时，将权重衰减与自适应步长解耦。令更新步计数为 <code>t</code>、衰减系数为 <code>β1, β2</code>、学习率为 <code>η</code>、权重衰减系数为 <code>λ</code>，全部运算均逐元素执行：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="Adam 一阶矩偏差修正"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover accent="true"><mi>m</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><mfrac><msub><mi>m</mi><mi>t</mi></msub><mrow><mn>1</mn><mo>−</mo><msubsup><mi>β</mi><mn>1</mn><mi>t</mi></msubsup></mrow></mfrac></mrow><annotation encoding="application/x-tex">\hat m_t=\frac{m_t}{1-\beta_1^t}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">m</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2885em;vertical-align:-0.577em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7115em;"><span style="top:-2.6411em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mbin mtight">−</span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05278em;">β</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7841em;"><span style="top:-2.1885em;margin-left:-0.0528em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">1</span></span></span><span style="top:-2.8448em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3115em;"><span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.4101em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2963em;"><span style="top:-2.357em;margin-left:0em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.577em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<div class="doc-math" tabindex="0" role="region" aria-label="Adam 二阶原始矩偏差修正"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover accent="true"><mi>v</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><mfrac><msub><mi>v</mi><mi>t</mi></msub><mrow><mn>1</mn><mo>−</mo><msubsup><mi>β</mi><mn>2</mn><mi>t</mi></msubsup></mrow></mfrac></mrow><annotation encoding="application/x-tex">\hat v_t=\frac{v_t}{1-\beta_2^t}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.2222em;"><span class="mord">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2885em;vertical-align:-0.577em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7115em;"><span style="top:-2.6411em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mbin mtight">−</span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05278em;">β</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7841em;"><span style="top:-2.1885em;margin-left:-0.0528em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">2</span></span></span><span style="top:-2.8448em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3115em;"><span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.4101em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2963em;"><span style="top:-2.357em;margin-left:-0.0359em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.577em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<div class="doc-math" tabindex="0" role="region" aria-label="AdamW 解耦权重衰减参数更新公式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>θ</mi><mi>t</mi></msub><mo>=</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>η</mi><mi>λ</mi><mo stretchy="false">)</mo><msub><mi>θ</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>−</mo><mi>η</mi><mfrac><msub><mover accent="true"><mi>m</mi><mo>^</mo></mover><mi>t</mi></msub><mrow><msqrt><msub><mover accent="true"><mi>v</mi><mo>^</mo></mover><mi>t</mi></msub></msqrt><mo>+</mo><mi>ε</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">\theta_t=(1-\eta\lambda)\theta_{t-1}-\eta\frac{\hat m_t}{\sqrt{\hat v_t}+\varepsilon}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">η</span><span class="mord mathnormal">λ</span><span class="mclose">)</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">t</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.4342em;vertical-align:-0.538em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">η</span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8962em;"><span style="top:-2.5836em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord sqrt mtight"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8663em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mtight" style="padding-left:0.833em;"><span class="mord mtight"><span class="mord accent mtight"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mathnormal mtight" style="margin-right:0.03588em;">v</span></span><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="accent-body" style="left:-0.2222em;"><span class="mord mtight">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2963em;"><span style="top:-2.357em;margin-left:-0.0359em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span><span style="top:-2.8263em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail mtight" style="min-width:0.853em;height:1.08em;"><svg height="1.08em" preserveAspectRatio="xMinYMin slice" viewBox="0 0 400000 1080" width="400em" xmlns="http://www.w3.org/2000/svg"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"></path></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1737em;"><span></span></span></span></span></span><span class="mbin mtight">+</span><span class="mord mathnormal mtight">ε</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.4101em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord accent mtight"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6944em;"><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mathnormal mtight">m</span></span><span style="top:-2.7em;"><span class="pstrut" style="height:2.7em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord mtight">^</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2963em;"><span style="top:-2.357em;margin-left:0em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.538em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+
+<p>其中 <code>m_t = β1·m_(t-1) + (1-β1)·g_t</code>，<code>v_t = β2·v_(t-1) + (1-β2)·g_t²</code>。对含 <code>P</code> 个元素的纯 FP32 模型，参数、梯度、<code>m</code>、<code>v</code> 形状完全一致（各占 <code>4P</code> 字节），常驻状态合计 <strong><code>16P</code> 字节</strong>。由于 <code>m</code> 与 <code>v</code> 跨更新步持久保留，恢复训练（resume）必须同时加载模型 <code>state_dict</code>、优化器 <code>state_dict</code>、学习率调度器与步数，仅加载权重会让优化器从零冷启动（首步数值验算见 <code>labs/basics/adam_first_step_check.py</code>）。</p>
+<p>数据管线由 <code>Dataset</code>（定义 <code>__len__</code>/<code>__getitem__</code>，或流式 <code>IterableDataset</code>）与 <code>DataLoader</code>（负责采样、<code>shuffle</code>、<code>collate_fn</code> 组 batch、多进程 <code>num_workers</code> 预取；注意 <code>num_workers</code> 是 CPU 进程数，不是 GPU 数）协作完成。评估与推理时必须同时控制两个正交开关：<strong><code>model.eval()</code></strong> 切换 Dropout/BatchNorm 等层的行为，<strong><code>torch.no_grad()</code></strong>（或更轻量的 <code>torch.inference_mode()</code>）关闭 Autograd 依赖记录。以图像分类 MLP 为例（完整可运行代码见 <code>labs/basics/fashion_mnist_mlp.py</code>），每一层都严格保留第 0 轴的 batch 维度：</p>
+
+<figure class="doc-figure" id="fig-2-4">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 2-4 图像分类 MLP 数据流（784 -> 256 -> 128 -> 10）（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-38.svg" alt="图 2-4 图像分类 MLP 数据流（784 -> 256 -> 128 -> 10）：28×28 图像展平为 784 维特征，经两层隐藏线性变换与激活后输出 10 维 logits，全链路保持第 0 轴为 batch 维，构成与语言模型一致的训练/验证/测试/保存骨架。" loading="lazy">
+  </div>
+  <figcaption>图 2-4 图像分类 MLP 数据流（784 -&gt; 256 -&gt; 128 -&gt; 10）：28×28 图像展平为 784 维特征，经两层隐藏线性变换与激活后输出 10 维 logits，全链路保持第 0 轴为 batch 维，构成与语言模型一致的训练/验证/测试/保存骨架。（<a href="/images/llm-pretraining-nanogpt/figure-38.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+
+<h2 id="pytorch-runtime">3. PyTorch 运行架构：从 Python 代码到设备执行</h2>
+
+<p>当训练中出现“参数未更新”、“显存持续上涨”或“GPU 空转等待 CPU”时，只停留在 Python API 表面很难定位根因。把上节的两层 MLP 放进 PyTorch 内部执行链路，可以把一次训练更新拆解为五个各司其职的层次：</p>
+
+<figure class="doc-figure" id="fig-3-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 3-1 PyTorch 运行架构：从 Python 训练代码到设备执行与状态流转（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-08.svg" alt="图 3-1 PyTorch 运行架构：从 Python 训练代码到设备执行与状态流转：上半部展示算子经 Dispatcher 与 ATen 分派到 CPU/CUDA 后端（cuBLAS/cuDNN/原生 kernel）的执行设施；下半部展示前向记录 Autograd 依赖、反向产出梯度、优化器更新持久状态的时间顺序。" loading="lazy">
+  </div>
+  <figcaption>图 3-1 PyTorch 运行架构：从 Python 训练代码到设备执行与状态流转：上半部展示算子经 Dispatcher 与 ATen 分派到 CPU/CUDA 后端（cuBLAS/cuDNN/原生 kernel）的执行设施；下半部展示前向记录 Autograd 依赖、反向产出梯度、优化器更新持久状态的时间顺序。（<a href="/images/llm-pretraining-nanogpt/figure-08.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<div class="doc-table"><table>
+  <thead><tr><th>层次</th><th>核心对象 / 模块</th><th>职责与常见误区澄清</th></tr></thead>
+  <tbody>
+      <tr><td>1. 模型组织层</td><td><code>nn.Module</code>、<code>Parameter</code>、<code>Tensor</code></td><td>管理子模块树与参数注册。<strong>Module 树不等于 Autograd 计算图</strong>：同一模块前向调用两次会在计算图中生成两个独立节点。</td></tr>
+      <tr><td>2. 算子分派层</td><td><code>Dispatcher</code>、<code>ATen</code></td><td>按张量设备、布局、Autograd 状态及 AMP 策略多维分派具体实现。例如 PyTorch 2.9 中二维带偏置的 <code>F.linear</code> 常走 <code>aten::addmm</code>，高维或无偏置则走其他路径。</td></tr>
+      <tr><td>3. 设备执行层</td><td>CPU / CUDA 后端、cuBLAS、cuDNN、CUDA Runtime</td><td>执行数值计算。Python API、ATen 算子与 GPU kernel 并非一一对应：一次调用可拆成多个 kernel，融合算子可合多为一，视图操作甚至不启动计算 kernel。</td></tr>
+      <tr><td>4. 自动求导层</td><td>Autograd Engine、saved tensors</td><td>边前向边记录反向依赖；<code>backward()</code> 同样调用 ATen 算子在设备上计算梯度并累积到叶子 <code>.grad</code>，反传后释放不再被引用的保存张量。</td></tr>
+      <tr><td>5. 状态更新层</td><td><code>Optimizer</code>（SGD / AdamW）</td><td>在 <code>step()</code> 中同样通过张量算子原地更新参数与 <code>exp_avg</code>/<code>exp_avg_sq</code>；融合优化器（<code>fused=True</code>）将多张量更新打包进少量 kernel 以降低发射开销。</td></tr>
+  </tbody>
+</table></div>
+
+<p><strong>关于 <code>torch.compile</code> 的定位</strong>：<code>torch.compile(model)</code> 通过 TorchDynamo 捕获 Python 字节码中的张量计算子图，并交由 Inductor 等后端做算子融合与代码生成（如 Triton kernel），以减少 Python 调度开销和中间结果在显存中的往返读写。编译不改变前向、Autograd 反向与优化器的职责边界，且仅编译 <code>model</code> 不会自动编译外层 <code>optimizer.step()</code>；当图捕获遇到不支持的动态控制流或外部副作用时会产生 <strong>graph break</strong>（默认回退 eager 拼接执行，<code>fullgraph=True</code> 时报错）。脚本包中的 <code>labs/basics/pytorch_execution_probe.py</code> 可直接追踪两层 MLP 的四段状态变化并导出 <code>torch.profiler</code> trace。</p>
+
+
+<h2 id="gpu-cuda-architecture">4. GPU 硬件架构、CUDA 线程模型与异步计时</h2>
+
+<p>理解 PyTorch 如何把算子发往 GPU 之后，继续下钻到硬件层，回答四个核心性能问题：显存为何<strong>放不下</strong>、计算为何<strong>算得慢</strong>、访存为何<strong>搬得慢</strong>、以及 GPU 为何在<strong>等 CPU</strong>。</p>
+
+<h3 id="gpu-sm-and-cores">4.1 SM、CUDA Core 与 Tensor Core</h3>
+<p>CPU 拥有少量复杂核心与大容量缓存，擅长控制流分支与通用任务调度；GPU 通过海量轻量级并行线程隐藏访存延迟、拉满计算吞吐。独立 GPU 拥有专属设备显存，CPU 内存中的 Tensor 不会因为机器插了显卡就自动在 GPU 上运算，必须显式迁移。</p>
+
+<figure class="doc-figure" id="fig-4-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 4-1 GPU 架构全景：CPU 提交、SM 调度与片上计算存储路径（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-09.svg" alt="图 4-1 GPU 架构全景：CPU 提交、SM 调度与片上计算存储路径：主机 CPU 异步提交 kernel 到 GPU；硬件调度器把 thread block 分派到多个 SM，SM 内通过 warp 调度器交错发射指令，利用寄存器、shared memory 与缓存复用 tile 数据。" loading="lazy">
+  </div>
+  <figcaption>图 4-1 GPU 架构全景：CPU 提交、SM 调度与片上计算存储路径：主机 CPU 异步提交 kernel 到 GPU；硬件调度器把 thread block 分派到多个 SM，SM 内通过 warp 调度器交错发射指令，利用寄存器、shared memory 与缓存复用 tile 数据。（<a href="/images/llm-pretraining-nanogpt/figure-09.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p><strong>SM（Streaming Multiprocessor，流式多处理器）</strong>是 NVIDIA GPU 承载计算的基本硬件单元，内部集成 warp 调度器、标量算术单元（CUDA Core）、矩阵乘加专用单元（Tensor Core）、寄存器文件与共享内存。需要明确区分三组概念：</p>
+<ul>
+  <li><strong>CUDA Core ≠ CPU 核心 ≠ CUDA thread</strong>：CUDA Core 是 SM 内的标量执行管线，thread 是逻辑执行实例，动态分时复用硬件单元，并不独占物理核心。</li>
+  <li><strong>Tensor Core ≠ <code>torch.Tensor</code></strong>：<code>torch.Tensor</code> 是软件数据结构，创建它绝不意味着自动走 Tensor Core；是否命中 Tensor Core 取决于 GPU 架构、算子实现、dtype（如 BF16/FP16/TF32）及矩阵形状对齐。</li>
+  <li><strong>Tile 分块由 kernel 算法决定</strong>：cuBLAS 或 Triton 矩阵乘把大矩阵切成小块（tile）加载到片上缓存和寄存器供线程协作复用，硬件不会自动把任意 Python 循环拆成矩阵 tile。</li>
+</ul>
+
+<h3 id="cuda-thread-hierarchy">4.2 CUDA 线程层次、SIMT 与 Occupancy</h3>
+<p>一次 GPU kernel 启动创建一个 <strong>grid</strong>，grid 包含若干 <strong>block</strong>，每个 block 包含若干 <strong>thread</strong>；硬件按 block 内每连续 32 个线性线程划分为一个 <strong>warp（线程束）</strong>，作为 SM 的最小指令调度单位（SIMT：单指令多线程）。</p>
+
+<figure class="doc-figure" id="fig-4-2">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 4-2 CUDA 线程层次与 SIMT 执行：Grid -> Block -> Warp -> Thread（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-31.svg" alt="图 4-2 CUDA 线程层次与 SIMT 执行：Grid -> Block -> Warp -> Thread：以每 block 128 线程（4 个 warp）为例展开线程层次；同一 warp 内若遇到分支发散，不同路径线程分批激活执行，降低有效并行度。" loading="lazy">
+  </div>
+  <figcaption>图 4-2 CUDA 线程层次与 SIMT 执行：Grid -&gt; Block -&gt; Warp -&gt; Thread：以每 block 128 线程（4 个 warp）为例展开线程层次；同一 warp 内若遇到分支发散，不同路径线程分批激活执行，降低有效并行度。（<a href="/images/llm-pretraining-nanogpt/figure-31.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<div class="doc-table"><table>
+  <thead><tr><th>层次</th><th>职责与协作边界</th><th>常见误区</th></tr></thead>
+  <tbody>
+      <tr><td><code>thread</code></td><td>kernel 逻辑执行实例，持有独立索引与寄存器状态；单线程可处理多元素</td><td>与操作系统线程、batch 大小无固定一对一映射</td></tr>
+      <tr><td><code>warp</code>（32 线程）</td><td>SM 指令发射与调度基本单元；Volta 起支持独立线程调度，协作需显式同步原语</td><td>不是启动 kernel 时额外指定的维度，且不跨 block</td></tr>
+      <tr><td><code>block</code></td><td>驻留在单个 SM 上，块内线程可通过 Shared Memory 交换数据并做块内同步</td><td>不同 block 之间无执行顺序保证，也不能做普通全 grid 同步</td></tr>
+      <tr><td><code>grid</code></td><td>一次 kernel 启动的全部 block 集合，可分批调度到多个 SM 执行</td><td>grid 大小不等于 GPU 数量，也不要求所有 block 同时驻留 SM</td></tr>
+  </tbody>
+</table></div>
+
+<p>以长度 <code>N=1000</code> 的向量加法为例：若每线程处理 1 个元素、每 block 设为 256 线程，则需 <code>ceil(1000/256) = 4</code> 个 block（共 1024 线程、32 个 warp），并用边界判断 <code>if (i &lt; n)</code> 保护尾部的 24 个越界线程：</p>
+
+<p class="doc-code-label">CUDA 线程索引映射与边界保护示例</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 教学片段：向量加法 CUDA kernel 与 grid/block 启动配置</span>
+<span class="function">__global__ <span class="type">void</span> <span class="title">vec_add</span><span class="params">(<span class="type">const</span> <span class="type">float</span>* a, <span class="type">const</span> <span class="type">float</span>* b, <span class="type">float</span>* out, <span class="type">int</span> n)</span> </span>{
+    <span class="type">int</span> i = blockIdx.x * blockDim.x + threadIdx.x;
+    <span class="keyword">if</span> (i &lt; n) {
+        out[i] = a[i] + b[i];
+    }
+}
+<span class="comment">// 启动配置：int threads = 256; int blocks = (n + threads - 1) / threads;</span>
+<span class="comment">// vec_add&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(a, b, out, n);</span></code></pre>
+
+<p><strong>Occupancy（占用率）</strong>指单个 SM 上当前活跃驻留的 warp 数与该架构允许上限之比，受每线程寄存器用量、每 block 共享内存用量与硬件线程上限共同约束。提高 occupancy 有助于 SM 在某 warp 等待显存返回时切换其他就绪 warp 掩盖延迟，但 occupancy 既不是 <code>nvidia-smi</code> 面板上的“GPU 利用率”，也不代表越高就必然越快——过高的寄存器压榨反而可能引发溢出到慢速设备内存。</p>
+
+<h3 id="gpu-memory-hierarchy">4.3 GPU 存储层次与作用域</h3>
+<p>显存性能必须把<strong>容量</strong>（装不装得下）、<strong>带宽</strong>（单位时间搬多少字节）与<strong>算力</strong>（单位时间做多少次乘加）拆开看。典型独立 GPU 的存储层级按距离计算单元由远及近、容量由大到小、带宽由低到高排列如下：</p>
+
+<figure class="doc-figure" id="fig-4-3">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 4-3 GPU 内存位置与作用域层次（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-32.svg" alt="图 4-3 GPU 内存位置与作用域层次：展示 Host RAM、Device HBM/GDDR（Global Memory）、L2/L1 Cache、SM 片上 Shared Memory 与 Register 的包含关系与作用域；注意 CUDA 的 local memory 虽为线程私有，物理上却落在设备显存中（如寄存器溢出）。" loading="lazy">
+  </div>
+  <figcaption>图 4-3 GPU 内存位置与作用域层次：展示 Host RAM、Device HBM/GDDR（Global Memory）、L2/L1 Cache、SM 片上 Shared Memory 与 Register 的包含关系与作用域；注意 CUDA 的 local memory 虽为线程私有，物理上却落在设备显存中（如寄存器溢出）。（<a href="/images/llm-pretraining-nanogpt/figure-32.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>模型参数、梯度、前向保存激活和优化器状态全部常驻设备显存（数据中心卡如 H800/H20 使用 HBM，消费级卡多用 GDDR）。像矩阵乘这类算子借助 tile 分块在 Shared Memory 与寄存器中高频复用同一批输入，容易吃满算力（compute-bound）；而逐元素激活、残差加法或朴素 Attention 写回巨大 <code>(T, T)</code> 中间矩阵时，每搬运 1 字节只做极少运算，极易受限于 HBM 带宽（memory-bound）。</p>
+
+<h3 id="async-execution-and-timing">4.4 CPU–GPU 搬运、CUDA Stream 异步执行与规范计时</h3>
+<p>GPU 计算默认对主机 CPU <strong>异步提交</strong>：Python 调用 <code>y = x @ w</code> 仅将任务压入当前 CUDA stream 队列即刻返回，此时 GPU 甚至可能尚未开始执行。同一 stream 内的操作严格按提交顺序执行；跨 stream 仅在无数据依赖且硬件资源富余时才可能并发。</p>
+
+<figure class="doc-figure" id="fig-4-4">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 4-4 CPU–GPU 数据搬运成本与设备内复用原则（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-34.svg" alt="图 4-4 CPU–GPU 数据搬运成本与设备内复用原则：数据经 PCIe 往返主机与设备代价高昂；应让中间张量停留在 GPU 上持续复用，避免在训练内层循环频繁调用 .item() 或 .cpu() 触发隐式同步。" loading="lazy">
+  </div>
+  <figcaption>图 4-4 CPU–GPU 数据搬运成本与设备内复用原则：数据经 PCIe 往返主机与设备代价高昂；应让中间张量停留在 GPU 上持续复用，避免在训练内层循环频繁调用 .item() 或 .cpu() 触发隐式同步。（<a href="/images/llm-pretraining-nanogpt/figure-34.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>异步机制直接决定了 GPU 性能计时的正确姿势：① 先做若干轮预热（warmup），排除首次显存分配、cuBLAS 句柄初始化与 JIT 编译抖动；② 在计时起点与终点做显式同步，或使用同一 stream 上的 <code>torch.cuda.Event(enable_timing=True)</code>；③ 区分 <code>torch.cuda.memory_allocated()</code>（PyTorch 张量实际占用）与 <code>torch.cuda.memory_reserved()</code>（PyTorch 缓存分配器向驱动申请的显存池，释放张量后不会立即回落）；④ <code>DataLoader(pin_memory=True)</code> 配合 <code>tensor.to(device, non_blocking=True)</code> 为 H2D 异步传输提供条件，但能否真正与计算重叠仍取决于 stream 安排与数据依赖。</p>
+
+<p class="doc-code-label">CUDA Event 规范计时与显存查询最小模板</p>
+<pre class="doc-code"><code class="language-python">import torch
+
+device = torch.device("cuda:0")
+x = torch.randn(1024, 1024, device=device, dtype=torch.float32)  # 逻辑大小 4.0 MiB
+w = torch.randn_like(x)
+
+with torch.inference_mode():
+    for _ in range(10):
+        y = x @ w                               # 预热：排除首次分配与库初始化
+    torch.cuda.synchronize(device)
+    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+    repeats = 50
+    start.record()
+    for _ in range(repeats):
+        y = x @ w
+    end.record()
+    end.synchronize()                           # 等待该区间内已提交工作全部完成
+
+print(f"avg: {start.elapsed_time(end) / repeats:.3f} ms")
+print(f"allocated / reserved MiB: "
+      f"{torch.cuda.memory_allocated(device)/1024**2:.2f} / "
+      f"{torch.cuda.memory_reserved(device)/1024**2:.2f}")</code></pre>
+
+
+<h2 id="amp-memory-roofline">5. 混合精度（AMP）、显存账本与单卡算力建模</h2>
+
+<p>带着 PyTorch 状态流转与 GPU 硬件约束，现在把单卡训练中三个最实际的工程问题定量化：<strong>混合精度怎么省带宽、显存账本怎么算峰值、Roofline 模型怎么判瓶颈</strong>。</p>
+
+<h3 id="amp-and-floating-point">5.1 数值精度与 AMP：FP32、FP16 与 BF16</h3>
+<p>IEEE 浮点数的<strong>指数位（exponent）</strong>决定动态范围，<strong>尾数位（mantissa）</strong>决定数值精度。FP32 每元素占 4 字节（1 符号 + 8 指数 + 23 尾数）；FP16 与 BF16 均占 2 字节，但取舍截然不同：FP16 仅 5 位指数，最大有限值约 65,504（传入 <code>70000.0</code> 会直接溢出为 <code>inf</code>），且反向微小梯度极易下溢为零；BF16 保留与 FP32 相同的 8 位指数（<code>70000.0</code> 舍入为 <code>70144</code> 而不溢出），代价是尾数缩减至 7 位（<code>1/3</code> 约舍入为 <code>0.333984375</code>）。</p>
+
+<figure class="doc-figure" id="fig-5-1">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 5-1 FP32、FP16 与 BF16 浮点格式对比（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-35.svg" alt="图 5-1 FP32、FP16 与 BF16 浮点格式对比：比较三者的符号位、指数位与尾数位分配：BF16 以较粗的尾数精度换取与 FP32 接近的动态范围，大幅降低大模型训练溢出风险；同时注意单张量字节减半不等于整个训练峰值显存减半。" loading="lazy">
+  </div>
+  <figcaption>图 5-1 FP32、FP16 与 BF16 浮点格式对比：比较三者的符号位、指数位与尾数位分配：BF16 以较粗的尾数精度换取与 FP32 接近的动态范围，大幅降低大模型训练溢出风险；同时注意单张量字节减半不等于整个训练峰值显存减半。（<a href="/images/llm-pretraining-nanogpt/figure-35.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p>PyTorch 自动混合精度 <code>torch.amp.autocast("cuda", dtype=torch.bfloat16)</code> 会按算子白名单将矩阵乘等计算密集算子降到 16 位以减半访存并触发 Tensor Core，同时把 Softmax、LayerNorm、Loss 归约等数值敏感算子保留在 FP32。使用 FP16 时必须配合 <code>torch.amp.GradScaler("cuda")</code> 在反向前放大 loss 防止梯度下溢，并在 <code>step()</code> 前 unscale、遇到 <code>inf</code>/<code>NaN</code> 时跳过更新并缩减缩放因子（注意：<code>GradScaler</code> 缓解反向梯度下溢，无法阻止前向激活溢出）；使用 BF16 时通常无需开启 <code>GradScaler</code>。</p>
+
+<h3 id="memory-ledger">5.2 训练显存生命周期账本与重计算</h3>
+<p>训练总显存峰值由<strong>某一时刻同时存活的独立分配总量</strong>决定，绝不能把参数文件大小当作训练显存，也不能把整个训练步出现过的所有张量机械相加。沿第 2.3 节的两层 MLP（11 个参数，FP32 每元素 4 字节）追踪单步更新各时点的存活状态：</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>训练时点</th><th>此时存活的主要逻辑状态（11 参数 FP32 示例）</th><th>生命周期原因</th></tr></thead>
+  <tbody>
+      <tr><td>稳态起点（已清梯度）</td><td>参数 <code>44 B</code> + Adam <code>m/v</code> 共 <code>88 B</code> = <code>132 B</code>；<code>grad</code> 为 <code>None</code></td><td>参数与优化器状态跨步常驻（首次 <code>step()</code> 前 <code>m/v</code> 延迟创建）</td></tr>
+      <tr><td>前向完成</td><td>上述 <code>132 B</code> + 输入 <code>X (24 B)</code> + 隐藏激活 <code>H (16 B)</code> + 预测/掩码</td><td>反向算 <code>dW2</code> 依赖 <code>H</code>，算 <code>dW1</code> 依赖 <code>X</code> 与 ReLU 掩码</td></tr>
+      <tr><td>反向进行中</td><td>常驻状态 + 逐步生成的参数梯度（累计 <code>44 B</code>） + 尚未消费的保存激活</td><td>单层反向完成后释放其 saved tensors，但外部变量引用会阻止释放</td></tr>
+      <tr><td><code>optimizer.step()</code> 后</td><td>更新后的参数 + <code>m/v</code> + 尚未清理的 <code>44 B</code> 梯度</td><td><code>step()</code> 不负责清梯度，调用 <code>zero_grad(set_to_none=True)</code> 后回到稳态</td></tr>
+  </tbody>
+</table></div>
+
+<p>推广到 <code>P</code> 个参数的大模型，常驻状态的逻辑字节数应按实际精度逐项相加：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="大模型训练常驻状态字节估算公式"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>×</mo><mrow><mo fence="true">(</mo><mtext>参数字节数</mtext><mo>+</mo><mtext>梯度字节数</mtext><mo>+</mo><mi>m</mi><mtext> </mtext><mtext>字节数</mtext><mo>+</mo><mi>v</mi><mtext> </mtext><mtext>字节数</mtext><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">P\times\left(\text{参数字节数}+\text{梯度字节数}+m\,\text{字节数}+v\,\text{字节数}\right)</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;">(</span><span class="mord text"><span class="mord cjk_fallback">参数字节数</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord text"><span class="mord cjk_fallback">梯度字节数</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord cjk_fallback">字节数</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord cjk_fallback">字节数</span></span><span class="mclose delimcenter" style="top:0em;">)</span></span></span></span></span></span></div>
+
+<p>仅当具体混合精度实现确实额外保存了一份独立 FP32 主权重（master weight）时才计入该项，不可重复记账。面对显存 OOM 时，先区分压力来自<strong>激活</strong>还是<strong>常驻状态</strong>：激活过大（常见于大 batch 或长序列）通过缩小 micro-batch 配合梯度累积，或启用 <strong>Activation Checkpointing</strong>（<code>torch.utils.checkpoint.checkpoint(..., use_reentrant=False)</code>，只保留 Block 边界输入、反向时重算内部前向，以约 1/3 额外计算换取激活显存大幅下降）；常驻状态过大则需要 FSDP2 等跨卡状态分片（见<a href="/2026/10/20/llm-pretraining-nanogpt/#fsdp2-sharding">主篇第 5 节</a>）。</p>
+
+<h3 id="roofline-compute-vs-memory">5.3 算力与访存定量模型：算术强度与 Roofline 下界</h3>
+<p>对一次矩阵乘 <code>X (M, K) @ W (K, N) -&gt; Y (M, N)</code>（每元素占 <code>s</code> 字节），每个输出元素做 <code>K</code> 次乘加（计 <code>2K</code> 次浮点运算），总运算量为 <code>2MKN</code> FLOPs；若理想情况下两份输入各从 HBM 读一次、输出写回一次，最低数据搬运量为 <code>s(MK + KN + MN)</code> 字节。由此定义<strong>算术强度（Arithmetic Intensity）</strong>与计算/访存理想时间下界（硬件算力上限 <code>P</code> 单位 FLOP/s，显存带宽 <code>BW</code> 单位 byte/s）：</p>
+
+<div class="doc-math" tabindex="0" role="region" aria-label="算术强度定义"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>=</mo><mfrac><mrow><mi mathvariant="normal">F</mi><mi mathvariant="normal">L</mi><mi mathvariant="normal">O</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">s</mi></mrow><mtext>搬运字节数</mtext></mfrac></mrow><annotation encoding="application/x-tex">I=\frac{\mathrm{FLOPs}}{\text{搬运字节数}}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2173em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8723em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">搬运字节数</span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">FLOPs</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<div class="doc-math" tabindex="0" role="region" aria-label="理想计算时间下界"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi></mrow></msub><mo>=</mo><mfrac><mrow><mn>2</mn><mi>M</mi><mi>K</mi><mi>N</mi></mrow><mi>P</mi></mfrac></mrow><annotation encoding="application/x-tex">t_{\mathrm{compute}}=\frac{2MKN}{P}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.9012em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">compute</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2173em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8723em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">P</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span><span class="mord mathnormal mtight" style="margin-right:0.10903em;">M</span><span class="mord mathnormal mtight" style="margin-right:0.07153em;">K</span><span class="mord mathnormal mtight" style="margin-right:0.10903em;">N</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<div class="doc-math" tabindex="0" role="region" aria-label="理想显存搬运时间下界"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">y</mi></mrow></msub><mo>=</mo><mfrac><mrow><mi>s</mi><mo stretchy="false">(</mo><mi>M</mi><mi>K</mi><mo>+</mo><mi>K</mi><mi>N</mi><mo>+</mo><mi>M</mi><mi>N</mi><mo stretchy="false">)</mo></mrow><mrow><mi mathvariant="normal">B</mi><mi mathvariant="normal">W</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">t_{\mathrm{memory}}=\frac{s(MK+KN+MN)}{\mathrm{BW}}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.9012em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight" style="margin-right:0.01389em;">memory</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.355em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.01em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight" style="margin-right:0.01389em;">BW</span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.485em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">s</span><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.10903em;">M</span><span class="mord mathnormal mtight" style="margin-right:0.07153em;">K</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.07153em;">K</span><span class="mord mathnormal mtight" style="margin-right:0.10903em;">N</span><span class="mbin mtight">+</span><span class="mord mathnormal mtight" style="margin-right:0.10903em;">MN</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+
+<p>单次算子的理想时间下界约为 <code>max(t_compute, t_memory)</code>（不要把二者机械相加）。以同一线性层 <code>K=1024, N=4096</code>（FP32，<code>s=4</code>）只改变批量行数 <code>M</code> 为例，瓶颈特征发生根本翻转：</p>
+
+<div class="doc-table"><table>
+  <thead><tr><th>指标（<code>K=1024, N=4096, FP32</code>）</th><th><code>M = 1</code>（如小批 Decode）</th><th><code>M = 512</code>（如训练 / Prefill）</th></tr></thead>
+  <tbody>
+      <tr><td>矩阵乘运算量（<code>2MKN</code>）</td><td><code>8.39 × 10⁶ FLOPs</code></td><td><code>4.29 × 10⁹ FLOPs</code></td></tr>
+      <tr><td>理想 HBM 搬运量</td><td><code>16.02 MiB</code>（几乎全在读权重）</td><td><code>26.00 MiB</code>（权重被 512 行复用）</td></tr>
+      <tr><td>理想算术强度 <code>I</code></td><td><strong>约 0.50 FLOP/B</strong>（典型 memory-bound）</td><td><strong>约 157.54 FLOP/B</strong>（趋近 compute-bound）</td></tr>
+      <tr><td>工程含义</td><td>算力单元严重饥饿，启动与 HBM 读权重占主导</td><td>权重复用充分，增大算力吞吐才能明显提速</td></tr>
+  </tbody>
+</table></div>
+
+<p>配套脚本 <code>labs/basics/resource_probe.py</code> 可在 CPU 上核对 FLOPs、搬运量、显存账本与 Activation Checkpointing 数值等价性，并在 CUDA 设备上测量开启/关闭重计算后的实际耗时与 <code>max_memory_allocated</code> 差值。</p>
+
+<h3 id="single-gpu-optimization-loop">5.4 单卡组合优化闭环与单一变量验证</h3>
+<p>在真实训练脚本中，混合精度、梯度累积、梯度裁剪（<code>clip_grad_norm_</code> 防止单步梯度爆炸）、学习率调度（warmup + cosine decay，按参数更新步而非 micro-step 推进）、<code>fused=True</code> AdamW 与 <code>torch.compile</code> 最终组合在同一个外层循环里。工程上务必坚持<strong>以稳定收敛的 FP32 基线为参照、每次只改变一个因素</strong>，在固定模型、序列长度与有效 batch 口径下对比吞吐（<span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mtext>更新步数</mtext><mo>×</mo><mtext>每步有效&nbsp;batch</mtext><mo>×</mo><mtext>序列长度</mtext></mrow><mtext>秒数</mtext></mfrac></mrow><annotation encoding="application/x-tex">\frac{\text{更新步数}\times\text{每步有效 batch}\times\text{序列长度}}{\text{秒数}}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:1.2251em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8801em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">秒数</span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">更新步数</span></span><span class="mbin mtight">×</span><span class="mord text mtight"><span class="mord cjk_fallback mtight">每步有效</span><span class="mord mtight">&nbsp;batch</span></span><span class="mbin mtight">×</span><span class="mord text mtight"><span class="mord cjk_fallback mtight">序列长度</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span>）、峰值显存与验证 loss。</p>
+
+<figure class="doc-figure" id="fig-5-2">
+  <div class="doc-diagram" tabindex="0" role="region" aria-label="图 5-2 组合训练流程图：混合精度与梯度累积的单卡执行闭环（可横向滚动）">
+    <img src="/images/llm-pretraining-nanogpt/figure-36.svg" alt="图 5-2 组合训练流程图：混合精度与梯度累积的单卡执行闭环：循环内连续完成 N 个 micro-step 的 autocast 前向与损失缩放反向，累积结束后统一执行梯度裁剪、optimizer.step()、学习率调度推进与清梯度。" loading="lazy">
+  </div>
+  <figcaption>图 5-2 组合训练流程图：混合精度与梯度累积的单卡执行闭环：循环内连续完成 N 个 micro-step 的 autocast 前向与损失缩放反向，累积结束后统一执行梯度裁剪、optimizer.step()、学习率调度推进与清梯度。（<a href="/images/llm-pretraining-nanogpt/figure-36.svg">打开 SVG 原图</a>）</figcaption>
+</figure>
+
+<p class="doc-code-label">单卡 BF16 + 梯度累积 + 梯度裁剪 + LR 调度标准骨架</p>
+<pre class="doc-code"><code class="language-python"># 组合优化核心结构：A 个等大 micro-batch 累积后统一裁剪、更新并推进 LR 调度
+optimizer.zero_grad(set_to_none=True)
+for micro_step in range(accum_steps):
+    x, y = get_batch("train")
+    with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+        _, loss = model(x, y)
+    (loss / accum_steps).backward()        # 变长或不等大 micro-batch 需按有效 token 数加权
+
+torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+optimizer.step()
+scheduler.step()                           # 按参数更新步（而非 micro-step）推进</code></pre>
+
+
+<h2 id="troubleshooting-and-labs">6. 常见故障定位、API 迁移速查与实验脚本索引</h2>
+
+<h3 id="troubleshooting-checklist">6.1 高频训练报错与状态排查清单</h3>
+<div class="doc-table"><table>
+  <thead><tr><th>报错 / 异常现象</th><th>首要检查点</th><th>处理原则</th></tr></thead>
+  <tbody>
+      <tr><td><code>Expected all tensors to be on the same device</code></td><td>模型参数、buffer 与输入张量的 <code>.device</code></td><td>统一 <code>.to(device)</code> 并接住返回值；确认子层已用 <code>ModuleList</code> 注册</td></tr>
+      <tr><td><code>mat1 and mat2 shapes cannot be multiplied</code></td><td>矩阵乘内维是否匹配、<code>nn.Linear.weight</code> 转置布局</td><td>先写清每轴业务含义再修维度，切忌盲目 <code>reshape</code> 掩盖轴错位</td></tr>
+      <tr><td>交叉熵标签类型或形状报错</td><td>分类/语言模型标签应为 <code>torch.long</code> 且展平为 1D <code>(N,)</code></td><td>logits 保持 <code>(N, V)</code>，无需提前 softmax；明确 <code>ignore_index</code></td></tr>
+      <tr><td><code>CUDA out of memory</code></td><td><code>B / T</code>、是否保留带计算图引用的历史张量、优化器状态</td><td>用 <code>memory_summary()</code> 与 memory snapshot 定位来源；区分激活压力与状态压力</td></tr>
+      <tr><td>loss 震荡、不降或变 <code>NaN</code></td><td>学习率、广播错位（如 <code>(B,1)-(B,)</code>）、FP16 溢出、忘记清梯度</td><td>在极小固定数据集上用 FP32 过拟合验证，再逐项打开优化开关</td></tr>
+  </tbody>
+</table></div>
+
+<h3 id="modern-pytorch-api-migration">6.2 PyTorch 2.9 现代接口迁移速查</h3>
+<div class="doc-table"><table>
+  <thead><tr><th>旧写法 / 非主线方案</th><th>PyTorch 2.9 推荐做法</th><th>原因与边界</th></tr></thead>
+  <tbody>
+      <tr><td><code>Variable(tensor)</code></td><td>直接使用 <code>Tensor(requires_grad=True)</code></td><td><code>Variable</code> 早已并入 <code>Tensor</code></td></tr>
+      <tr><td><code>param.data</code> 绕过求导</td><td><code>.detach()</code> 或 <code>torch.no_grad()</code></td><td>避免破坏 Autograd 版本计数与原地修改检查</td></tr>
+      <tr><td><code>nn.DataParallel</code></td><td><code>DistributedDataParallel</code>（DDP）</td><td>单进程多线程受 GIL 限制且负载不均，多卡一律优先多进程 DDP</td></tr>
+      <tr><td><code>torch.distributed.launch</code></td><td><code>torchrun</code></td><td>旧启动器已废弃，<code>torchrun</code> 统一管理环境变量与弹性会合</td></tr>
+      <tr><td><code>apex.amp</code></td><td>原生 <code>torch.amp</code></td><td>内置维护，无需第三方 C++ 扩展编译</td></tr>
+      <tr><td>手写生产级 Attention</td><td><code>F.scaled_dot_product_attention</code>（SDPA）</td><td>自动按硬件与形状调度 FlashAttention / Memory-Efficient 融合后端</td></tr>
+      <tr><td>FSDP1 类包装 API</td><td>FSDP2 <code>fully_shard</code>（DTensor）</td><td>逐参数分片，原生兼容 <code>DeviceMesh</code>、TP 与 DCP</td></tr>
+      <tr><td><code>torch.save(model)</code></td><td>单卡存 <code>state_dict</code>；分布式存 DCP</td><td>避免序列化绑定具体 Python 类路径，分布式避免单卡聚合 OOM</td></tr>
+  </tbody>
+</table></div>
+
+<h3 id="basics-labs-index">6.3 本篇配套验证脚本索引</h3>
+<p>以下独立脚本均已收拢至 <a href="/downloads/llm-pretraining-nanogpt/nanogpt-learning-labs.zip"><code>nanogpt-learning-labs.zip</code></a> 的 <code>labs/basics/</code> 目录，可在 Python 3.12 + PyTorch 2.9.x 环境下直接运行：</p>
+<div class="doc-table"><table>
+  <thead><tr><th>脚本路径</th><th>核心验证目标</th></tr></thead>
+  <tbody>
+      <tr><td><code>labs/basics/scalar_autograd.py</code></td><td>40 行纯 Python 标量反传引擎（拓扑逆序 + 链式法则），核对 <code>f = a*b + a</code> 梯度</td></tr>
+      <tr><td><code>labs/basics/mlp_bridge_check.py</code></td><td>两层 MLP + ReLU 前向、手算解析梯度与 Autograd 一致性及单步 SGD 验证</td></tr>
+      <tr><td><code>labs/basics/grad_finite_diff_check.py</code></td><td>解析梯度、Autograd 与数值有限差分三方对照</td></tr>
+      <tr><td><code>labs/basics/adam_first_step_check.py</code></td><td>Adam 首步偏差修正及 <code>exp_avg</code>/<code>exp_avg_sq</code> 状态数值核对</td></tr>
+      <tr><td><code>labs/basics/batch_accum_verify.py</code></td><td>单批 16 样本 vs 4×4 micro-batch 梯度累积逐值等价验证</td></tr>
+      <tr><td><code>labs/basics/pytorch_execution_probe.py</code></td><td>追踪两层 MLP 前向/反向/更新/清梯度状态并导出 <code>torch.profiler</code> trace</td></tr>
+      <tr><td><code>labs/basics/resource_probe.py</code></td><td>FLOPs/访存/显存账本校验、Activation Checkpointing 正确性与可选 CUDA 耗时/峰值测量</td></tr>
+      <tr><td><code>labs/basics/fashion_mnist_mlp.py</code></td><td>图像分类 MLP 完整训练、验证、测试、checkpoint 保存与恢复参考实现</td></tr>
+  </tbody>
+</table></div>
+
+<p>掌握本篇的张量布局、Autograd 生命周期、GPU 硬件执行与显存/算力账本后，即可无缝进入主篇 <a href="/2026/10/20/llm-pretraining-nanogpt/">《大模型预训练入门与 nanoGPT 源码详解》</a>，从真实 GPT 源码出发推进到单机 DDP、FSDP2 状态分片与多机扩展。</p>
+
+
+<div class="series-nav">
+  <p><strong>系列延伸阅读</strong>：大模型训练与推理专题由以下四篇独立长文组成，按需阅读或跳转：</p>
+  <ul>
+    <li><strong>《PyTorch 训练与 GPU 执行基础》（本篇）</strong>：前置基础：Tensor 布局、Autograd、优化器状态、PyTorch Dispatcher、GPU/SM/显存层级、AMP 混合精度与显存/算力账本</li>
+    <li><a href="/2026/10/20/llm-pretraining-nanogpt/">《大模型预训练入门与 nanoGPT 源码详解》</a>：工程主线：Decoder-only GPT 架构、nanoGPT 源码与训练循环、单机 DDP、FSDP2 状态分片、多机扩展与现代 LLM 演进</li>
+    <li><a href="/2026/12/12/llm-pretraining-picotron-parallelism/">《从 Picotron 读懂 4D/5D 分布式并行训练》</a>：分布式进阶：从 Picotron 源码拆解 4D/5D 并行（DP / TP / SP / PP / CP / EP）、通信原语、通信/气泡定量模型与多维进程网格</li>
+    <li><a href="/2026/09/20/llm-inference-nano-vllm/">《大模型推理入门与 nano-vLLM 源码详解》</a>：推理衔接：训练完成后进入 Prefill/Decode、KV Cache、PagedAttention 与 nano-vLLM 源码详解</li>
+  </ul>
+  <p>配套实践脚本包：<a href="/downloads/llm-pretraining-nanogpt/nanogpt-learning-labs.zip"><code>nanogpt-learning-labs.zip</code></a>（统一基于 Python 3.12 与 PyTorch 2.9.x，含基础验证脚本、独立最小 GPT、nanoGPT 观测/DDP/FSDP2 验收脚本与通信探测工具）。</p>
+</div>
+
+</div>
+
+  </div>
+</article>
+
+        
+          <div id="footer-post-container">
+  <div id="footer-post">
+
+    <div id="nav-footer" style="display: none">
+      <ul>
+         
+          <li><a href="/">Home</a></li>
+         
+          <li><a href="/categories/technology">Technology</a></li>
+         
+          <li><a href="/categories/life">Life</a></li>
+         
+          <li><a href="/archives/">Archives</a></li>
+         
+          <li><a href="/tags/">Tags</a></li>
+         
+          <li><a href="/about">About</a></li>
+        
+      </ul>
+    </div>
+
+    <div id="toc-footer" style="display: none">
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#tensor-model"><span class="toc-number">1.</span> <span class="toc-text">1. Tensor 数据模型：轴、布局与矩阵运算</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#tensor-axes-and-dims"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 维度口径、一维向量与行列矩阵</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tensor-storage-stride"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 逻辑视图与共享 Storage：stride、view 与 contiguous</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tensor-ops-broadcast-matmul"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 归约、广播与矩阵乘：为什么 shape 决定训练语义</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#training-loop-autograd"><span class="toc-number">2.</span> <span class="toc-text">2. 训练闭环：Autograd、优化器状态与数据管线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#first-update-loop"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 一次参数更新的完整生命周期</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#autograd-and-chain-rule"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 Autograd：动态计算图、多路径汇合与 VJP</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#two-layer-mlp-and-building-blocks"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 两层 MLP 解析反向与核心网络组件</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#module-optimizer-and-dataloader"><span class="toc-number">2.4.</span> <span class="toc-text">2.4 Module 状态管理、AdamW 数学原理与数据管线</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#pytorch-runtime"><span class="toc-number">3.</span> <span class="toc-text">3. PyTorch 运行架构：从 Python 代码到设备执行</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#gpu-cuda-architecture"><span class="toc-number">4.</span> <span class="toc-text">4. GPU 硬件架构、CUDA 线程模型与异步计时</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#gpu-sm-and-cores"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 SM、CUDA Core 与 Tensor Core</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cuda-thread-hierarchy"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 CUDA 线程层次、SIMT 与 Occupancy</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#gpu-memory-hierarchy"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 GPU 存储层次与作用域</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#async-execution-and-timing"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 CPU–GPU 搬运、CUDA Stream 异步执行与规范计时</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#amp-memory-roofline"><span class="toc-number">5.</span> <span class="toc-text">5. 混合精度（AMP）、显存账本与单卡算力建模</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#amp-and-floating-point"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 数值精度与 AMP：FP32、FP16 与 BF16</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#memory-ledger"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 训练显存生命周期账本与重计算</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#roofline-compute-vs-memory"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 算力与访存定量模型：算术强度与 Roofline 下界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#single-gpu-optimization-loop"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 单卡组合优化闭环与单一变量验证</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#troubleshooting-and-labs"><span class="toc-number">6.</span> <span class="toc-text">6. 常见故障定位、API 迁移速查与实验脚本索引</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting-checklist"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 高频训练报错与状态排查清单</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#modern-pytorch-api-migration"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 PyTorch 2.9 现代接口迁移速查</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#basics-labs-index"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 本篇配套验证脚本索引</span></a></li></ol></li></ol>
+    </div>
+
+    <div id="share-footer" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&text=PyTorch 训练与 GPU 执行基础"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&is_video=false&description=PyTorch 训练与 GPU 执行基础"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=PyTorch 训练与 GPU 执行基础&body=Check out this article: https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&title=PyTorch 训练与 GPU 执行基础"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&name=PyTorch 训练与 GPU 执行基础&description="><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/12/12/llm-pretraining-pytorch-gpu-basics/&t=PyTorch 训练与 GPU 执行基础"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+
+    <div id="actions-footer">
+        
+        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+        
+        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
+        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
+        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
+        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
+    </div>
+
+  </div>
+</div>
+
+        
+        <footer id="footer">
+  <div class="footer-left">
+    Copyright &copy;
+    
+    
+    2017-2026
+    duanmeng
+  </div>
+  <div class="footer-right">
+    <nav>
+      <ul>
+        <!--
+       --><li><a href="/">Home</a></li><!--
+     --><!--
+       --><li><a href="/categories/technology">Technology</a></li><!--
+     --><!--
+       --><li><a href="/categories/life">Life</a></li><!--
+     --><!--
+       --><li><a href="/archives/">Archives</a></li><!--
+     --><!--
+       --><li><a href="/tags/">Tags</a></li><!--
+     --><!--
+       --><li><a href="/about">About</a></li><!--
+     -->
+      </ul>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <!-- styles -->
+
+
+ 
+  <link
+    rel="preload"
+    href="/lib/font-awesome/css/all.min.css"
+    as="style"
+    onload="this.onload=null;this.rel='stylesheet'"
+  />
+  <noscript
+    ><link
+      rel="stylesheet"
+      href="/lib/font-awesome/css/all.min.css"
+  /></noscript>
+
+
+
+  
+    <script defer src="/lib/mermaid/mermaid.min.js"></script>
+  
+  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
+  <script defer src="/js/mermaid-init.js"></script>
+
+
+    <!-- jquery -->
+ 
+  
+<script src="/lib/jquery/jquery.min.js"></script>
+
+
+
+
+
+<!-- clipboard -->
+
+   
+    
+<script src="/lib/clipboard/clipboard.min.js"></script>
+
+  
+  <script type="text/javascript">
+  $(function() {
+    // copy-btn HTML
+    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
+    btn += '<i class="far fa-clone"></i>';
+    btn += '</span>'; 
+    // mount it!
+    $(".highlight table").before(btn);
+    var clip = new ClipboardJS('.btn-copy', {
+      text: function(trigger) {
+        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
+      }
+    });
+    clip.on('success', function(e) {
+      e.trigger.setAttribute('aria-label', "Copied!");
+      e.clearSelection();
+    })
+  })
+  </script>
+
+
+<script src="/js/main.js"></script>
+
+<!-- search -->
+
+<!-- Google Analytics -->
+
+<!-- Baidu Analytics -->
+
+<!-- Cloudflare Analytics -->
+
+<!-- Umami Analytics -->
+
+<!-- Disqus Comments -->
+
+<!-- utterances Comments -->
+
+</body>
+</html>
