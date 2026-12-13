@@ -1,77 +1,174 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1246" viewBox="0 0 1280 1246" role="img" aria-labelledby="title desc">
-<title id="title">回收分两步：先释放资源，再归还额度</title><desc id="desc">pool_-&gt;reclaim(...) 与 shrink(false) 改变不同的账本；freeCapacity 才把额度交回全局。</desc>
-<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 9 5 L 0 9" fill="none" stroke="#657386" stroke-width="1.6" /></marker></defs>
-<rect x="0" y="0" width="1280" height="1257" rx="0" fill="white" stroke="none" stroke-width="1" />
-<rect x="8" y="8" width="1264" height="1241" rx="4" fill="white" stroke="none" stroke-width="1" />
-<rect x="9" y="9" width="1262" height="94" rx="0" fill="white" stroke="none" stroke-width="1" />
-<line x1="9" y1="103" x2="1271" y2="103" stroke="#dce3ea" stroke-width="1.85" />
-<text x="40" y="49" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="28" font-weight="600" text-anchor="start">回收分两步：先释放资源，再归还额度</text>
-<text x="40" y="80" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">pool_-&gt;reclaim(...) 与 shrink(false) 改变不同的账本；freeCapacity 才把额度交回全局。</text>
-<rect x="40" y="130" width="1200" height="490" rx="4" fill="white" stroke="#4078bd" stroke-width="1.55" />
-<rect x="40" y="135" width="5" height="480" rx="0" fill="none" stroke="none" stroke-width="1" />
-<text x="65" y="169" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#326cae" font-size="25" font-weight="600" text-anchor="start">阶段 1 · 执行层释放资源</text>
-<text x="65" y="199" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">进入安全回收区 → 释放算子资源 → 退出回收作用域；root capacity 暂时不变。</text>
-<rect x="65" y="225" width="675" height="84" rx="4" fill="#f3f7fc" stroke="#4078bd" stroke-width="1.55" />
-<rect x="65" y="229" width="4" height="76" rx="0" fill="none" stroke="none" stroke-width="1" />
-<text x="87" y="260" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#326cae" font-size="21" font-weight="600" text-anchor="start">① QueryCtx / Task：建立回收安全点</text>
-<text x="87" y="293" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">标记回收阶段；requestPause，等活跃 Driver 计数归零</text>
-<polyline points="402,316 402,340" fill="none" stroke="#657386" stroke-width="1.85" stroke-dasharray="6 5" marker-end="url(#arrow)" />
-<rect x="65" y="350" width="675" height="84" rx="4" fill="#f0f7f3" stroke="#39826d" stroke-width="1.55" />
-<rect x="65" y="354" width="4" height="76" rx="0" fill="none" stroke="none" stroke-width="1" />
-<text x="87" y="385" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#2e7963" font-size="21" font-weight="600" text-anchor="start">② Node / Operator：执行 reclaim</text>
-<text x="87" y="418" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">协调共享状态；检查 canReclaim / 非回收区；释放资源</text>
-<polyline points="402,441 402,465" fill="none" stroke="#657386" stroke-width="1.85" stroke-dasharray="6 5" marker-end="url(#arrow)" />
-<rect x="65" y="475" width="675" height="84" rx="4" fill="#f3f7fc" stroke="#4078bd" stroke-width="1.55" />
-<rect x="65" y="479" width="4" height="76" rx="0" fill="none" stroke="none" stroke-width="1" />
-<text x="87" y="510" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#326cae" font-size="21" font-weight="600" text-anchor="start">③ 退出作用域：恢复执行协调</text>
-<text x="87" y="543" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">Task::resume；QueryCtx 结束回收阶段并通知等待者</text>
-<text x="65" y="593" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">发起仲裁的 Driver 若已 suspended，就不计入正在运行的线程数。</text>
-<rect x="785" y="225" width="430" height="334" rx="4" fill="white" stroke="#dce3ea" stroke-width="1.55" />
-<text x="809" y="258" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="20" font-weight="600" text-anchor="start">同一个 root 的账本示例（MiB）</text>
-<rect x="809" y="315" width="286.5" height="38" rx="0" fill="#f3f7fc" stroke="#4078bd" stroke-width="1.55" />
-<rect x="1095.5" y="315" width="95.5" height="38" rx="0" fill="#faf7ef" stroke="#ac9c76" stroke-width="1.55" />
-<text x="952.25" y="340" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#326cae" font-size="18" font-weight="600" text-anchor="middle">768</text>
-<text x="1143.25" y="340" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="16" font-weight="400" text-anchor="middle">256</text>
-<text x="809" y="303" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">回收前：capacity = 1024</text>
-<rect x="809" y="410" width="191.0" height="38" rx="0" fill="#f3f7fc" stroke="#4078bd" stroke-width="1.55" />
-<rect x="1000.0" y="410" width="191.0" height="38" rx="0" fill="#faf7ef" stroke="#ac9c76" stroke-width="1.55" />
-<text x="904.5" y="435" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#326cae" font-size="18" font-weight="600" text-anchor="middle">512</text>
-<text x="1095.5" y="435" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="16" font-weight="400" text-anchor="middle">512</text>
-<text x="809" y="398" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">资源释放后：capacity 仍为 1024</text>
-<text x="809" y="490" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="16" font-weight="400" text-anchor="start">蓝色：reservation    暖灰：root 内空闲</text>
-<text x="809" y="526" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#326cae" font-size="19" font-weight="600" text-anchor="start">reservation −256；全局额度尚未增加</text>
-<polyline points="402,628 402,679" fill="none" stroke="#657386" stroke-width="1.85" stroke-dasharray="6 5" marker-end="url(#arrow)" />
-<rect x="442" y="635" width="764" height="34" rx="0" fill="white" stroke="none" stroke-width="1" />
-<text x="456" y="659" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="20" font-weight="600" text-anchor="start">交接点：pool_-&gt;reclaim(...) 已返回，再调用 shrink(false)</text>
-<rect x="40" y="690" width="1200" height="444.3333" rx="4" fill="white" stroke="#8d76b7" stroke-width="1.55" />
-<rect x="40" y="695" width="5" height="436.5882" rx="0" fill="none" stroke="none" stroke-width="1" />
-<text x="65" y="729" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#65537f" font-size="25" font-weight="600" text-anchor="start">阶段 2 · 额度层收缩并归还 capacity</text>
-<text x="65" y="759" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">root 内空闲 ≠ arbitrator 全局空闲；必须经过 shrink 与 freeCapacity。</text>
-<rect x="65" y="790" width="675" height="90" rx="4" fill="#f7f4fb" stroke="#8d76b7" stroke-width="1.55" />
-<rect x="65" y="794" width="4" height="82" rx="0" fill="none" stroke="none" stroke-width="1" />
-<text x="87" y="825" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#65537f" font-size="21" font-weight="600" text-anchor="start">④ Participant::shrink(false)</text>
-<text x="87" y="858" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">按空闲余量保护与 minimum 限制，降低 root capacity</text>
-<polyline points="402,888 402,920" fill="none" stroke="#657386" stroke-width="1.85" stroke-dasharray="6 5" marker-end="url(#arrow)" />
-<rect x="65" y="930" width="675" height="90" rx="4" fill="#faf7ef" stroke="#ac9c76" stroke-width="1.55" />
-<rect x="65" y="934" width="4" height="82" rx="0" fill="none" stroke="none" stroke-width="1" />
-<text x="87" y="965" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#877951" font-size="21" font-weight="600" text-anchor="start">⑤ SharedArbitrator::freeCapacity(bytes)</text>
-<text x="87" y="998" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">把实际退回的 capacity 计入全局；分配给 waiter 后出锁唤醒</text>
-<text x="65" y="1072" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="18" font-weight="400" text-anchor="start">本例保留空闲 = min(1024 × 25%, 128) = 128 MiB</text>
-<text x="65" y="1110" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#65537f" font-size="20" font-weight="600" text-anchor="start">可退回 capacity = 512 − 128 = 384 MiB</text>
-<rect x="785" y="790" width="430" height="292" rx="4" fill="white" stroke="#dce3ea" stroke-width="1.55" />
-<text x="809" y="824" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="20" font-weight="600" text-anchor="start">shrink 后：root capacity = 640</text>
-<rect x="809" y="870" width="191.0" height="38" rx="0" fill="#f3f7fc" stroke="#4078bd" stroke-width="1.55" />
-<rect x="1000.0" y="870" width="47.75" height="38" rx="0" fill="#faf7ef" stroke="#ac9c76" stroke-width="1.55" />
-<text x="904.5" y="895" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#326cae" font-size="18" font-weight="600" text-anchor="middle">512</text>
-<text x="1023.875" y="895" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="16" font-weight="400" text-anchor="middle">128</text>
-<text x="809" y="858" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">reservation 不因 shrink 再释放一次</text>
-<rect x="1047.75" y="870" width="143.25" height="38" rx="0" fill="white" stroke="#dce3ea" stroke-width="1.55" stroke-dasharray="6 5" />
-<text x="1122" y="895" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="middle">384</text>
-<polyline points="1122,920 1122,954" fill="none" stroke="#657386" stroke-width="1.85" stroke-dasharray="6 5" marker-end="url(#arrow)" />
-<rect x="809" y="967" width="382" height="75" rx="4" fill="#faf7ef" stroke="#ac9c76" stroke-width="1.55" />
-<text x="829" y="997" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#877951" font-size="19" font-weight="600" text-anchor="start">Arbitrator：全局可分配额度 +384</text>
-<text x="829" y="1024" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="16" font-weight="400" text-anchor="start">可继续满足其他 root 的增长请求</text>
-<rect x="40" y="1155" width="1200" height="70" rx="4" fill="#ffffff" stroke="none" stroke-width="1" /><line x1="40.0" y1="1155" x2="1240.0" y2="1155" stroke="#dce3ea" stroke-width="1.85" data-style-decoration="summary-divider" />
-<text x="60" y="1184" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#1f2d3d" font-size="19" font-weight="600" text-anchor="start">资源释放量、退回 capacity、spill 文件字节数是三个不同的量。</text>
-<text x="60" y="1209" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif" fill="#657386" font-size="17" font-weight="400" text-anchor="start">数值只演示两阶段：假设 reservation 减少 256 MiB，忽略并发和量化，且 minimum 不限制 shrink。</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="730" viewBox="0 0 1440 730">
+  <defs>
+    <pattern id="hatch-purple" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#e9d5ff" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-orange" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fed7aa" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-blue" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#dbeafe" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-rose" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fecdd3" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-green" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#bbf7d0" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-teal" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#99f6e4" stroke-width="3.5"/>
+    </pattern>
+    <marker id="m-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6b7280"/>
+    </marker>
+    <marker id="m-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="m-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#15803d"/>
+    </marker>
+    <marker id="m-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    </marker>
+    <marker id="m-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+    <marker id="m-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7e22ce"/>
+    </marker>
+    <marker id="m-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#be123c"/>
+    </marker>
+  </defs>
+
+  <!-- Clean Engineering Chassis -->
+  <rect x="0" y="0" width="1440" height="730" fill="#ffffff"/>
+  <rect x="16" y="14" width="1408" height="702" rx="8" fill="#ffffff" stroke="#d6d3cc" stroke-width="1.5"/>
+  <path d="M 17 22 Q 17 15 24 15 L 1416 15 Q 1423 15 1423 22 L 1423 89 L 17 89 Z" fill="#edf5ff"/>
+  <line x1="16" y1="89" x2="1424" y2="89" stroke="#d6d3cc" stroke-width="1.2"/>
+
+  <!-- Masthead Typography & Metric Pills -->
+  <text x="42" y="48" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="23" font-weight="700" fill="#111827">两阶段回收账本演进：执行层释放资源 vs 额度层收缩</text>
+  <text x="42" y="73" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" fill="#4b5563">pool_-&gt;reclaim() 仅降 used / reserved；须经 shrink(false) 与 freeCapacity() 才将配额交回全局</text>
+  <rect x="1120" y="35" width="280" height="34" rx="17.0" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.2"/>
+  <text x="1260.0" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#7e22ce">阶段 2 保留 min(cap*25%, 128M)</text>
+  <rect x="861" y="35" width="247" height="34" rx="17.0" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <text x="984.5" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">阶段 1 目标 max(128M, 25%)</text>
+
+  <!-- Diagram Body -->
+  <rect x="44" y="108" width="426" height="590" rx="8" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <rect x="64" y="124" width="304" height="30" rx="15.0" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <text x="216.0" y="143.375" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#1d4ed8">阶段 1: 执行层释放资源 (Root cap 不变)</text>
+  <rect x="64" y="162" width="386" height="28" rx="14.0" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="257.0" y="180.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#0f766e">最低目标取 max: max(req, max(128MB, cap * 25%))</text>
+  <rect x="64" y="206" width="386" height="110" rx="6" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.3"/>
+  <rect x="64" y="206" width="6" height="110" rx="3" fill="#1d4ed8"/>
+  <rect x="82" y="240.0" width="34" height="42" rx="5" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.4"/>
+  <path d="M 99 248.0 L 109 253.0 L 109 263.0 Q 109 271.0 99 275.0 Q 89 271.0 89 263.0 L 89 253.0 Z" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.6"/>
+  <line x1="99" y1="255.0" x2="99" y2="263.0" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="99" cy="268.0" r="1.4" fill="#1d4ed8"/>
+  <text x="128" y="241.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">[1] QUERYCTX &amp; TASK 安全点</text>
+  <text x="128" y="265.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">置仲裁态并调 requestPause</text>
+  <text x="128" y="288.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="400" fill="#4b5563">等活跃 Driver 归零 (保栈请求方不计)</text>
+  <rect x="64" y="340" width="236" height="126" rx="6" fill="#f0fdf4" stroke="#15803d" stroke-width="1.4"/>
+  <rect x="64" y="340" width="6" height="126" rx="3" fill="#15803d"/>
+  <text x="82" y="366" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#15803d">[2] NODE / OPERATOR</text>
+  <text x="82" y="391" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="15.5" font-weight="700" fill="#111827">执行 op-&gt;reclaim()</text>
+  <text x="82" y="417" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">核验 canReclaim 与非回收区</text>
+  <text x="82" y="441" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="600" fill="#15803d">落盘清容器 + pool-&gt;release()</text>
+  <path d="M 312,355.0 L 312,451.0 A 69.0,15.0 0 0,0 450,451.0 L 450,355.0 Z" fill="#fff7ed" stroke="#c2410c" stroke-width="1.6"/>
+  <ellipse cx="381.0" cy="355.0" rx="69.0" ry="15.0" fill="#ffedd5" stroke="#c2410c" stroke-width="1.6"/>
+  <path d="M 312,363.0 A 69.0,15.0 0 0,0 450,363.0" fill="none" stroke="#c2410c" stroke-width="1" stroke-opacity="0.4"/>
+  <text x="381.0" y="389.8" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">SPILL DISK</text>
+  <text x="381.0" y="417.68" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">溢写文件</text>
+  <text x="381.0" y="441.6" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">res -256M</text>
+  <path d="M 300,403 L 310,403" fill="none" stroke="#c2410c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-orange)"/>
+  <rect x="64" y="490" width="386" height="108" rx="6" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.3"/>
+  <rect x="64" y="490" width="6" height="108" rx="3" fill="#1d4ed8"/>
+  <rect x="82" y="523.0" width="34" height="42" rx="5" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.4"/>
+  <path d="M 91 545.0 L 97 551.0 L 108 537.0" fill="none" stroke="#1d4ed8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="128" y="524.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">[3] 退出回收作用域</text>
+  <text x="128" y="548.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">Task::resume &amp; finish</text>
+  <text x="128" y="571.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="400" fill="#4b5563">恢复普通 Driver；全局空闲仍 +0!</text>
+  <rect x="64" y="616" width="386" height="62" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="80" y="641" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#1d4ed8">两阶段交接点 (ArbitrationParticipant::reclaim):</text>
+  <text x="80" y="663" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">pool_-&gt;reclaim 返回后，在 reclaimMutex_ 内调 shrink(false)</text>
+  <path d="M 257,316 L 257,338" fill="none" stroke="#1d4ed8" stroke-width="1.7" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-blue)"/>
+  <path d="M 257,466 L 257,488" fill="none" stroke="#1d4ed8" stroke-width="1.7" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-blue)"/>
+  <rect x="512" y="108" width="426" height="590" rx="8" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <rect x="532" y="124" width="326" height="30" rx="15.0" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.2"/>
+  <text x="695.0" y="143.375" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#7e22ce">阶段 2: 额度层收缩归还 (Root 空闲 != 全局)</text>
+  <rect x="532" y="162" width="386" height="28" rx="14.0" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.2"/>
+  <text x="725.0" y="180.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#7e22ce">保留空闲取 min: min(cap * 25%, 128MB) 防抖动</text>
+  <rect x="532" y="206" width="386" height="154" rx="6" fill="#ffffff" stroke="#7e22ce" stroke-width="1.5"/>
+  <rect x="532" y="206" width="6" height="154" rx="3" fill="#7e22ce"/>
+  <text x="552" y="232" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#7e22ce">[4] PARTICIPANT::SHRINK(FALSE)</text>
+  <text x="552" y="256" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="15.5" font-weight="700" fill="#111827">按空闲保护与 minCapacity 降低 Root cap</text>
+  <text x="552" y="286" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="400" fill="#4b5563">保留空闲 = min(1024 * 25%, 128) = 128 MiB</text>
+  <text x="552" y="312" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="13" font-weight="700" fill="#7e22ce">可退回 cap = 512 - 128 = 384 MiB</text>
+  <text x="552" y="338" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#6b7280">注: 已跑完的 inactivePool 跳过保护直接全退</text>
+  <rect x="532" y="384" width="386" height="154" rx="6" fill="#ffffff" stroke="#15803d" stroke-width="1.5"/>
+  <rect x="532" y="384" width="6" height="154" rx="3" fill="#15803d"/>
+  <text x="552" y="410" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#15803d">[5] SHAREDARBITRATOR::FREECAPACITY(384M)</text>
+  <text x="552" y="434" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="15" font-weight="700" fill="#111827">入全局池 -&gt; 按年龄划拨 Waiter -&gt; 锁外唤醒</text>
+  <text x="725.0" y="459" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#15803d">优先补满 freeReserved，余量划拨排队 Waiter</text>
+  <line x1="552" y1="468" x2="898" y2="468" stroke="#15803d" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="552" y1="514" x2="898" y2="514" stroke="#15803d" stroke-width="2.4" stroke-linecap="round"/>
+  <rect x="562.0" y="475.0" width="104.0" height="32.0" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="4,3"/>
+  <text x="614.0" y="495.5" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#6b7280">Waiter Qk</text>
+  <rect x="673.0" y="475.0" width="104.0" height="32.0" rx="4" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+  <text x="725.0" y="495.5" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#15803d">Waiter Q1</text>
+  <rect x="784.0" y="475.0" width="104.0" height="32.0" rx="4" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+  <text x="836.0" y="495.5" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#15803d">+384M 入池</text>
+  <rect x="532" y="560" width="386" height="118" rx="6" fill="#fff1f2" stroke="#be123c" stroke-width="1.3"/>
+  <rect x="532" y="560" width="6" height="118" rx="3" fill="#be123c"/>
+  <rect x="550" y="598.0" width="34" height="42" rx="5" fill="#ffe4e6" stroke="#be123c" stroke-width="1.4"/>
+  <path d="M 567 606.0 L 577 611.0 L 577 621.0 Q 577 629.0 567 633.0 Q 557 629.0 557 621.0 L 557 611.0 Z" fill="#ffffff" stroke="#be123c" stroke-width="1.6"/>
+  <line x1="567" y1="613.0" x2="567" y2="621.0" stroke="#be123c" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="567" cy="626.0" r="1.4" fill="#be123c"/>
+  <text x="596" y="599.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">EXCEPTION -&gt; ABORTLOCKED 兜底</text>
+  <text x="596" y="623.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">置 aborted_ + Task::abort(6s)</text>
+  <text x="596" y="646.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="400" fill="#4b5563">先移出自身 waiter 再 shrink(true)</text>
+  <path d="M 450,544 L 491,544 L 491,283 L 530,283" fill="none" stroke="#7e22ce" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)"/>
+  <path d="M 725,360 L 725,382" fill="none" stroke="#15803d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-green)"/>
+  <path d="M 450,582 L 491,582 L 491,619 L 530,619" fill="none" stroke="#be123c" stroke-width="1.8" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-rose)"/>
+  <rect x="980" y="108" width="416" height="590" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="1002" y="136" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#1d4ed8">LEDGER EVOLUTION / 同一 Victim Root 账本 (MiB)</text>
+  <text x="1002" y="158" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#6b7280">按 1024 MiB 等比标尺对照两阶段账本差异</text>
+  <rect x="998" y="176" width="380" height="106" rx="6" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="1012" y="200" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#111827">T0 回收前: Root capacity = 1024 MiB</text>
+  <rect x="1012.0" y="214.0" width="260.0" height="46.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="1142.0" y="237.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">reserved = 768</text>
+  <text x="1142.0" y="252.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">执行态占用</text>
+  <rect x="1276.0" y="214.0" width="88.0" height="46.0" rx="4" fill="#ede4d3" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="1320.0" y="237.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">空闲 256</text>
+  <text x="1320.0" y="252.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">Root 内</text>
+  <rect x="998" y="298" width="380" height="122" rx="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.3"/>
+  <text x="1012" y="322" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">T1 阶段 1 释放后: capacity 仍为 1024 MiB!</text>
+  <rect x="1012.0" y="336.0" width="174.0" height="46.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="1099.0" y="359.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">reserved = 512</text>
+  <text x="1099.0" y="374.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">已降 256M</text>
+  <rect x="1190.0" y="336.0" width="174.0" height="46.0" rx="4" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="1277.0" y="359.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">Root 内空闲 = 512</text>
+  <text x="1277.0" y="374.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">尚未归还全局</text>
+  <text x="1012" y="405" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="600" fill="#0f766e">reservation -256 MiB；但 Arbitrator 全局空闲 +0</text>
+  <rect x="998" y="436" width="380" height="122" rx="6" fill="#ffffff" stroke="#7e22ce" stroke-width="1.4"/>
+  <text x="1012" y="460" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#7e22ce">T2 阶段 2 shrink 后: Root capacity = 640 MiB</text>
+  <rect x="1012.0" y="474.0" width="174.0" height="46.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="1099.0" y="497.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">reserved = 512</text>
+  <text x="1099.0" y="512.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">不重复扣减</text>
+  <rect x="1190.0" y="474.0" width="54.0" height="46.0" rx="4" fill="#ede4d3" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="1217.0" y="501.5" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#6b7280">留128</text>
+  <rect x="1248.0" y="474.0" width="116.0" height="46.0" rx="4" fill="url(#hatch-purple)" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="1306.0" y="497.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">退回 384</text>
+  <text x="1306.0" y="512.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">交回全局</text>
+  <text x="1012" y="543" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">留下 128M 空闲防恢复后立刻再触发仲裁</text>
+  <path d="M 1306,522 L 1306,574" fill="none" stroke="#15803d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-green)"/>
+  <rect x="998" y="576" width="380" height="66" rx="6" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/>
+  <text x="1014" y="602" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#15803d">Arbitrator 全局可分配额度 +384 MiB</text>
+  <text x="1014" y="626" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">按需划拨给 Q1 (如 +16M/目标增长)，非原封全塞给单一查询</text>
+  <rect x="998" y="654" width="380" height="30" rx="15.0" fill="#fff7ed" stroke="#c2410c" stroke-width="1.2"/>
+  <text x="1188.0" y="673.2" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#c2410c">区分三量: 释放字节 != 退回 cap != Spill 文件字节</text>
+  <path d="M 938,283 L 964,283 L 964,488 L 978,488" fill="none" stroke="#7e22ce" stroke-width="1.7" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)"/>
+  <path d="M 938,460 L 951,460 L 951,608 L 978,608" fill="none" stroke="#15803d" stroke-width="1.7" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-green)"/>
 </svg>
