@@ -1,1 +1,171 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="663" viewBox="0 0 1280 663" role="img" aria-labelledby="title desc" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif"><title id="title">RowNumber：恢复 partition counter，再继续输入</title><desc id="desc">这里是按 partition keys 计数的 RowNumber 算子，不是 RowContainer，也不是通用排序窗口。</desc><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#657386" /></marker></defs><rect x="0" y="0" width="1280" height="663" rx="0" fill="white" stroke="none" stroke-width="1" /><text x="48" y="55" font-size="28" fill="#1f2d3d" text-anchor="start" font-weight="600">RowNumber：恢复 partition counter，再继续输入</text><text x="48" y="91" font-size="18" fill="#657386" text-anchor="start">这里是按 partition keys 计数的 RowNumber 算子，不是 RowContainer，也不是通用排序窗口。</text><line x1="48" y1="112.1373" x2="1232" y2="112.1373" stroke="#dce3ea" stroke-width="1.85" /><rect x="60" y="137" width="540" height="150" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="137" x2="600.0" y2="137" stroke="#dce3ea" stroke-width="1.85" /><text x="78" y="170" font-size="22" fill="#326cae" text-anchor="start" font-weight="600">未 spill：边输入边输出</text><text x="78" y="204" font-size="17" fill="#657386" text-anchor="start">HashTable：partition keys → BIGINT counter</text><text x="78" y="233" font-size="17" fill="#657386" text-anchor="start">新分组计数初始化为 0；每行递增后输出 row number</text><text x="78" y="262" font-size="17" fill="#657386" text-anchor="start">没有 partition keys 时可以使用单个计数器。</text><rect x="680" y="137" width="540" height="150" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="680" y1="137" x2="1220.0" y2="137" stroke="#dce3ea" stroke-width="1.85" /><text x="698" y="170" font-size="22" fill="#65537f" text-anchor="start" font-weight="600">发生 spill 后的两类数据</text><text x="698" y="204" font-size="18" fill="#1f2d3d" text-anchor="start">A：已有 keys + counters，代表处理进度</text><text x="698" y="233" font-size="18" fill="#1f2d3d" text-anchor="start">B：后续未处理的输入 RowVectors</text><text x="698" y="262" font-size="18" fill="#1f2d3d" text-anchor="start">按相同 hash partition 写出，无需先排序。</text><polyline points="600,212 678,212" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><rect x="60" y="321" width="540" height="143.9412" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="321" x2="600.0" y2="321" stroke="#dce3ea" stroke-width="1.85" /><text x="78" y="354" font-size="22" fill="#877951" text-anchor="start" font-weight="600">恢复当前分区的状态文件 A</text><text x="78" y="388" font-size="18" fill="#1f2d3d" text-anchor="start">createUnorderedReader()</text><text x="78" y="417" font-size="18" fill="#1f2d3d" text-anchor="start">重建 HashTable，恢复已记录的 counters</text><text x="78" y="446" font-size="18" fill="#1f2d3d" text-anchor="start">不是把已输出过的结果再输出一次。</text><rect x="680" y="321" width="540" height="143.9412" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="680" y1="321" x2="1220.0" y2="321" stroke="#dce3ea" stroke-width="1.85" /><text x="698" y="354" font-size="22" fill="#2e7963" text-anchor="start" font-weight="600">重放同分区的输入文件 B</text><text x="698" y="388" font-size="18" fill="#1f2d3d" text-anchor="start">createUnorderedReader() → addInput()</text><text x="698" y="417" font-size="18" fill="#1f2d3d" text-anchor="start">probe 分组，更新 counter，产生新的输出</text><text x="698" y="446" font-size="18" fill="#1f2d3d" text-anchor="start">完成当前分区，再恢复下一分区。</text><polyline points="950,287 950,303.8062 325,303.8062 325,319" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><polyline points="600,401 678,401" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><rect x="60" y="490" width="1160" height="85.4333" rx="5" fill="#f3f7fc" stroke="#4078bd" stroke-width="1.55" /><text x="78" y="523" font-size="22" fill="#326cae" text-anchor="start" font-weight="600">内存仍不足：可递归 repartition / spill，直到配置的层数和资源限制。</text><text x="78" y="557" font-size="18" fill="#1f2d3d" text-anchor="start">带 ORDER BY 的窗口语义由相应计划 / 算子承担，不能把 unordered restore 推广到所有窗口计算。</text><line x1="48" y1="602" x2="1232" y2="602" stroke="#dce3ea" stroke-width="1.85" /><text x="48" y="629" font-size="18" fill="#657386" text-anchor="start">有序归并与无序恢复由算子状态决定：Aggregation 需要合并中间态；RowNumber 需要延续计数进度。</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="710" viewBox="0 0 1440 710">
+  <defs>
+    <pattern id="hatch-purple" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#e9d5ff" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-orange" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fed7aa" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-blue" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#dbeafe" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-rose" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fecdd3" stroke-width="3.5"/>
+    </pattern>
+    <marker id="m-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6b7280"/>
+    </marker>
+    <marker id="m-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="m-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#15803d"/>
+    </marker>
+    <marker id="m-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    </marker>
+    <marker id="m-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+    <marker id="m-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7e22ce"/>
+    </marker>
+    <marker id="m-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#be123c"/>
+    </marker>
+  </defs>
+
+  <!-- Clean Engineering Chassis -->
+  <rect x="0" y="0" width="1440" height="710" fill="#ffffff"/>
+  <rect x="16" y="14" width="1408" height="682" rx="8" fill="#ffffff" stroke="#d6d3cc" stroke-width="1.5"/>
+  <path d="M 17 22 Q 17 15 24 15 L 1416 15 Q 1423 15 1423 22 L 1423 89 L 17 89 Z" fill="#edf5ff"/>
+  <line x1="16" y1="89" x2="1424" y2="89" stroke="#d6d3cc" stroke-width="1.2"/>
+
+  <!-- Masthead Typography & Metric Pills -->
+  <text x="42" y="48" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="23" font-weight="700" fill="#111827">RowNumber：先恢复分区计数进度 A，再重放待处理输入 B</text>
+  <text x="42" y="73" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" fill="#4b5563">按 partition keys 计数的专用算子；双流按相同 Hash 分区无序落盘，免排序还原计数器并延续编号</text>
+  <rect x="1217" y="35" width="183" height="34" rx="17.0" fill="#f0fdf4" stroke="#15803d" stroke-width="1.2"/>
+  <text x="1308.5" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#15803d">文件 B 无序重放续算</text>
+  <rect x="1022" y="35" width="183" height="34" rx="17.0" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.2"/>
+  <text x="1113.5" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#7e22ce">文件 A 恢复计数起点</text>
+
+  <!-- Diagram Body -->
+  <rect x="58" y="130" width="416" height="232" rx="8" fill="#f2f7ff" stroke="#1d4ed8" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="6,4"/>
+  <rect x="51" y="124" width="416" height="232" rx="8" fill="#f2f7ff" stroke="#1d4ed8" stroke-opacity="0.7" stroke-width="1.4"/>
+  <rect x="44" y="118" width="416" height="232" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.8"/>
+  <path d="M 45 126 Q 45 119 52 119 L 452 119 Q 459 119 459 126 L 459 166 L 45 166 Z" fill="#f2f7ff"/>
+  <line x1="44" y1="166" x2="460" y2="166" stroke="#dbeafe" stroke-width="1.4"/>
+  <rect x="60" y="129.0" width="26" height="26" rx="5" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.7"/>
+  <line x1="65.7" y1="125.5" x2="65.7" y2="129.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="65.7" y1="155.0" x2="65.7" y2="158.5" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="56.5" y1="134.7" x2="60.0" y2="134.7" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="86.0" y1="134.7" x2="89.5" y2="134.7" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="73.0" y1="125.5" x2="73.0" y2="129.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="73.0" y1="155.0" x2="73.0" y2="158.5" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="56.5" y1="142.0" x2="60.0" y2="142.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="86.0" y1="142.0" x2="89.5" y2="142.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="80.3" y1="125.5" x2="80.3" y2="129.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="80.3" y1="155.0" x2="80.3" y2="158.5" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="56.5" y1="149.3" x2="60.0" y2="149.3" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="86.0" y1="149.3" x2="89.5" y2="149.3" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="64.9" y="133.9" width="6.5" height="6.5" rx="1.5" fill="#1d4ed8" fill-opacity="0.85"/>
+  <rect x="64.9" y="143.6" width="6.5" height="6.5" rx="1.5" fill="#1d4ed8" fill-opacity="0.85"/>
+  <rect x="74.6" y="133.9" width="6.5" height="6.5" rx="1.5" fill="#1d4ed8" fill-opacity="0.85"/>
+  <rect x="74.6" y="143.6" width="6.5" height="6.5" rx="1.5" fill="#1d4ed8" fill-opacity="0.85"/>
+  <text x="98" y="139" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">UNSPILLED STREAMING</text>
+  <text x="98" y="160" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">未 Spill : 边输入边计数输出</text>
+  <rect x="320" y="129.0" width="126" height="26" rx="13.0" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <text x="383.0" y="146.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#1d4ed8">RowNumber 算子</text>
+  <rect x="62.0" y="184.0" width="178.0" height="46.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="151.0" y="207.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">Partition Keys</text>
+  <text x="151.0" y="222.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">分组键映射</text>
+  <rect x="244.0" y="184.0" width="194.0" height="46.0" rx="4" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="341.0" y="207.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">BIGINT Counter</text>
+  <text x="341.0" y="222.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">初值 0，逐行递增</text>
+  <text x="62" y="258" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#111827">每行匹配分组递增 counter 后立即产出 row number</text>
+  <text x="62" y="282" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">无 partition keys 时退化为单标量计数器免建哈希表</text>
+  <text x="62" y="308" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="600" fill="#1d4ed8">注：本算子非 RowContainer，亦非通用排序窗口算子</text>
+  <rect x="518" y="118" width="878" height="238" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="540" y="145" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#7e22ce">TWO SPILL DATA STREAMS (NO SORT REQUIRED) / 发生 Spill 后按相同 Hash 分区写出两类无序文件</text>
+  <rect x="540" y="162" width="540" height="84" rx="6" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.3"/>
+  <rect x="540" y="162" width="6" height="84" rx="3" fill="#7e22ce"/>
+  <rect x="558" y="183.0" width="34" height="42" rx="5" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.4"/>
+  <line x1="565" y1="195.0" x2="585" y2="195.0" stroke="#7e22ce" stroke-width="2" stroke-linecap="round"/>
+  <line x1="565" y1="204.0" x2="585" y2="204.0" stroke="#7e22ce" stroke-width="2" stroke-linecap="round"/>
+  <line x1="565" y1="213.0" x2="577" y2="213.0" stroke="#7e22ce" stroke-width="2" stroke-linecap="round"/>
+  <text x="604" y="184.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">STREAM A : PARTITION PROGRESS</text>
+  <text x="604" y="208.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">类型 A : 已有 Keys + Counters (处理进度)</text>
+  <text x="604" y="231.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="400" fill="#4b5563">保存当前计数起点，绝非待重复输出的已完成结果</text>
+  <path d="M 1124,167.96 L 1124,236.04 A 125.0,11.96 0 0,0 1374,236.04 L 1374,167.96 Z" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.6"/>
+  <ellipse cx="1249.0" cy="167.96" rx="125.0" ry="11.96" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.6"/>
+  <path d="M 1124,175.96 A 125.0,11.96 0 0,0 1374,175.96" fill="none" stroke="#7e22ce" stroke-width="1" stroke-opacity="0.4"/>
+  <text x="1249.0" y="198.8304" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">STATE FILES A</text>
+  <text x="1249.0" y="224.3392" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16" font-weight="700" fill="#111827">分区状态文件 A</text>
+  <path d="M 1080,204 L 1122,204" fill="none" stroke="#7e22ce" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)"/>
+  <rect x="540" y="258" width="540" height="84" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="1.3"/>
+  <rect x="540" y="258" width="6" height="84" rx="3" fill="#c2410c"/>
+  <rect x="558" y="279.0" width="34" height="42" rx="5" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+  <rect x="563.0" y="288.0" width="4.8" height="24" rx="1" fill="#c2410c"/>
+  <rect x="569.5" y="294.0" width="4.8" height="18" rx="1" fill="#c2410c"/>
+  <rect x="576.0" y="299.0" width="4.8" height="13" rx="1" fill="#c2410c"/>
+  <rect x="582.5" y="304.0" width="4.8" height="8" rx="1" fill="#c2410c"/>
+  <text x="604" y="280.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">STREAM B : PENDING INPUT BATCHES</text>
+  <text x="604" y="304.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">类型 B : 后续未处理的输入 RowVectors</text>
+  <text x="604" y="327.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="400" fill="#4b5563">按完全相同的 Hash 分区函数直写落盘，无需预先排序</text>
+  <path d="M 1124,265.96 L 1124,334.04 A 125.0,11.96 0 0,0 1374,334.04 L 1374,265.96 Z" fill="#fff7ed" stroke="#c2410c" stroke-width="1.6"/>
+  <ellipse cx="1249.0" cy="265.96" rx="125.0" ry="11.96" fill="#ffedd5" stroke="#c2410c" stroke-width="1.6"/>
+  <path d="M 1124,273.96 A 125.0,11.96 0 0,0 1374,273.96" fill="none" stroke="#c2410c" stroke-width="1" stroke-opacity="0.4"/>
+  <text x="1249.0" y="296.8304" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">INPUT FILES B</text>
+  <text x="1249.0" y="322.3392" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16" font-weight="700" fill="#111827">分区输入文件 B</text>
+  <path d="M 1080,300 L 1122,300" fill="none" stroke="#c2410c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-orange)"/>
+  <path d="M 472,236 L 516,236" fill="none" stroke="#7e22ce" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)"/>
+  <line x1="42" y1="376" x2="1398" y2="376" stroke="#d6d3cc" stroke-width="1.3" stroke-dasharray="7,5"/>
+  <rect x="1040" y="363" width="217.0" height="26" rx="13.0" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="1148.5" y="380.2" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#0f766e">逐分区两步无序恢复与递归护栏</text>
+  <path d="M 810,356 L 810,404 L 256,404 L 256,428" fill="none" stroke="#7e22ce" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)"/>
+  <rect x="348.4" y="384.5" width="369.2" height="19.5" rx="4" fill="#ffffff" fill-opacity="0.95"/>
+  <text x="533" y="399" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#7e22ce">按分区逐一恢复 (先读状态 A 还原进度，再读同分区输入 B)</text>
+  <rect x="44" y="430" width="428" height="162" rx="6" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.35"/>
+  <rect x="44" y="430" width="6" height="162" rx="3" fill="#7e22ce"/>
+  <rect x="62" y="448" width="34" height="42" rx="5" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.4"/>
+  <path d="M 71 470 L 77 476 L 88 462" fill="none" stroke="#7e22ce" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="108" y="455" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">STEP 1 : RESTORE STATE FILE A</text>
+  <text x="108" y="478" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">恢复当前分区的状态文件 A</text>
+  <text x="108" y="503" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="600" fill="#7e22ce">createUnorderedReader() 顺序读取进度文件 A</text>
+  <text x="64" y="525" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">重建该分区内存 HashTable，还原已记录 counters</text>
+  <text x="64" y="547" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#111827">关键：仅恢复计数基线，不把历史结果再输出一次</text>
+  <rect x="520" y="430" width="444" height="162" rx="6" fill="#f0fdf4" stroke="#15803d" stroke-width="1.35"/>
+  <rect x="520" y="430" width="6" height="162" rx="3" fill="#15803d"/>
+  <rect x="538" y="448" width="34" height="42" rx="5" fill="#dcfce7" stroke="#15803d" stroke-width="1.4"/>
+  <rect x="543.0" y="457" width="4.8" height="24" rx="1" fill="#15803d"/>
+  <rect x="549.5" y="463" width="4.8" height="18" rx="1" fill="#15803d"/>
+  <rect x="556.0" y="468" width="4.8" height="13" rx="1" fill="#15803d"/>
+  <rect x="562.5" y="473" width="4.8" height="8" rx="1" fill="#15803d"/>
+  <text x="584" y="455" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">STEP 2 : REPLAY INPUT FILE B</text>
+  <text x="584" y="478" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">重放同分区的未处理输入文件 B</text>
+  <text x="584" y="503" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="600" fill="#15803d">createUnorderedReader() 读回批次送入 addInput()</text>
+  <text x="540" y="525" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">Probe 分组表，递增更新 counter 并产出新行号输出</text>
+  <text x="540" y="547" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">完成当前分区后释放内存，再切换恢复下一分区</text>
+  <path d="M 472,511 L 518,511" fill="none" stroke="#15803d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-green)"/>
+  <rect x="44" y="604" width="920" height="74" rx="6" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.3"/>
+  <rect x="44" y="604" width="6" height="74" rx="3" fill="#0f766e"/>
+  <rect x="62" y="620.0" width="34" height="42" rx="5" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.4"/>
+  <line x1="69" y1="632.0" x2="89" y2="632.0" stroke="#0f766e" stroke-width="2" stroke-linecap="round"/>
+  <line x1="69" y1="641.0" x2="89" y2="641.0" stroke="#0f766e" stroke-width="2" stroke-linecap="round"/>
+  <line x1="69" y1="650.0" x2="81" y2="650.0" stroke="#0f766e" stroke-width="2" stroke-linecap="round"/>
+  <text x="108" y="633.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">STATE STRUCTURE DICTATES RESTORE MODE</text>
+  <text x="108" y="657.0" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">Aggregation 靠排序归并中间态；RowNumber 靠双流无序重建延续计数进度</text>
+  <rect x="1000" y="430" width="396" height="246" rx="6" fill="#fff1f2" stroke="#be123c" stroke-width="1.35"/>
+  <rect x="1000" y="430" width="6" height="246" rx="3" fill="#be123c"/>
+  <rect x="1018" y="448" width="34" height="42" rx="5" fill="#ffe4e6" stroke="#be123c" stroke-width="1.4"/>
+  <path d="M 1035 456 L 1045 461 L 1045 471 Q 1045 479 1035 483 Q 1025 479 1025 471 L 1025 461 Z" fill="#ffffff" stroke="#be123c" stroke-width="1.6"/>
+  <line x1="1035" y1="463" x2="1035" y2="471" stroke="#be123c" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="1035" cy="476" r="1.4" fill="#be123c"/>
+  <text x="1064" y="455" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">RECURSION &amp; WINDOW BOUNDARIES</text>
+  <text x="1064" y="478" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">递归重分区与窗口语义边界</text>
+  <text x="1064" y="503" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">内存仍不足时：可在配置的最大层数与</text>
+  <text x="1020" y="525" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#be123c">资源限制内继续递归 Repartition / Spill</text>
+  <text x="1020" y="547" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">带 ORDER BY 的通用窗口语义由相应排序</text>
+  <text x="1020" y="569" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">计划与窗口算子承担，不可将此无序恢复</text>
+  <text x="1020" y="591" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#be123c">直接推广到所有窗口函数计算</text>
+</svg>

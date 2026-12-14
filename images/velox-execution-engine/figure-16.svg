@@ -1,1 +1,140 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="707" viewBox="0 0 1280 707" role="img" aria-labelledby="title desc" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif"><title id="title">HashTable：索引目录与真实行分离</title><desc id="desc">当前非 kArray 模式：tag / row pointer 目录定位 RowContainer 中的 key 与 payload。</desc><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#657386" /></marker></defs><rect x="0" y="0" width="1280" height="707" rx="0" fill="white" stroke="none" stroke-width="1" /><text x="48" y="55" font-size="28" fill="#1f2d3d" text-anchor="start" font-weight="600">HashTable：索引目录与真实行分离</text><text x="48" y="91" font-size="18" fill="#657386" text-anchor="start">当前非 kArray 模式：tag / row pointer 目录定位 RowContainer 中的 key 与 payload。</text><line x1="48" y1="111.8679" x2="1232" y2="111.8679" stroke="#dce3ea" stroke-width="1.85" /><rect x="60" y="135" width="360" height="245" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="135" x2="420.0" y2="135" stroke="#dce3ea" stroke-width="1.85" /><text x="78" y="168" font-size="22" fill="#326cae" text-anchor="start" font-weight="600">HashTable</text><text x="78" y="202" font-size="18" fill="#1f2d3d" text-anchor="start">table_ / tableAllocation_</text><text x="78" y="231" font-size="18" fill="#1f2d3d" text-anchor="start">rows_ → RowContainer</text><text x="78" y="260" font-size="18" fill="#1f2d3d" text-anchor="start">hashers_ → VectorHasher[]</text><text x="78" y="289" font-size="18" fill="#1f2d3d" text-anchor="start">hashMode_ / capacity_</text><rect x="525" y="135" width="690" height="160" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="525" y1="135" x2="1215.0" y2="135" stroke="#dce3ea" stroke-width="1.85" /><text x="543" y="168" font-size="22" fill="#2e7963" text-anchor="start" font-weight="600">连续的 Bucket 区域</text><text x="543" y="202" font-size="17" fill="#657386" text-anchor="start">每个 Bucket 128 B：16 tags + 16 × 6 B pointers + 16 B padding</text><text x="543" y="231" font-size="17" fill="#657386" text-anchor="start">Slot 的 tag 是筛选信息，不是完整 key。</text><polyline points="420,187 523,187" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><rect x="525" y="355" width="690" height="145" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="525" y1="355" x2="1215.0" y2="355" stroke="#dce3ea" stroke-width="1.85" /><text x="543" y="388" font-size="22" fill="#65537f" text-anchor="start" font-weight="600">RowContainer</text><text x="543" y="422" font-size="19" fill="#1f2d3d" text-anchor="start">聚合：group keys + aggregate states</text><text x="543" y="451" font-size="19" fill="#1f2d3d" text-anchor="start">Join：keys + payload；重复 key 可组织成行链</text><polyline points="925,295 925,353" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><polyline points="420,234 470,234 470,425 523,425" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><rect x="60" y="534" width="1155" height="88.6581" rx="5" fill="#faf7ef" stroke="#ac9c76" stroke-width="1.55" /><text x="78" y="567" font-size="22" fill="#877951" text-anchor="start" font-weight="600">VectorHasher</text><text x="78" y="601" font-size="18" fill="#1f2d3d" text-anchor="start">TypePtr type_ · column channel · DecodedVector decoded_ · value ID / hash 计算与范围分析</text><polyline points="238,380 238,532" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><line x1="48" y1="646" x2="1232" y2="646" stroke="#dce3ea" stroke-width="1.85" /><text x="48" y="673" font-size="18" fill="#657386" text-anchor="start">48-bit 指针布局是这一实现的地址假设；不能因为 CPU 支持 64 位指针就认为任意地址都可压缩为 6 B。</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="728" viewBox="0 0 1440 728">
+  <defs>
+    <pattern id="hatch-purple" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#e9d5ff" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-orange" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fed7aa" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-blue" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#dbeafe" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-rose" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fecdd3" stroke-width="3.5"/>
+    </pattern>
+    <marker id="m-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6b7280"/>
+    </marker>
+    <marker id="m-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="m-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#15803d"/>
+    </marker>
+    <marker id="m-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    </marker>
+    <marker id="m-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+    <marker id="m-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7e22ce"/>
+    </marker>
+    <marker id="m-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#be123c"/>
+    </marker>
+  </defs>
+
+  <!-- Clean Engineering Chassis -->
+  <rect x="0" y="0" width="1440" height="728" fill="#ffffff"/>
+  <rect x="16" y="14" width="1408" height="700" rx="8" fill="#ffffff" stroke="#d6d3cc" stroke-width="1.5"/>
+  <path d="M 17 22 Q 17 15 24 15 L 1416 15 Q 1423 15 1423 22 L 1423 89 L 17 89 Z" fill="#edf5ff"/>
+  <line x1="16" y1="89" x2="1424" y2="89" stroke="#d6d3cc" stroke-width="1.2"/>
+
+  <!-- Masthead Typography & Metric Pills -->
+  <text x="42" y="48" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="23" font-weight="700" fill="#111827">HashTable 架构：128B Bucket 紧凑目录与 RowContainer 真实行分离</text>
+  <text x="42" y="73" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" fill="#4b5563">Bucket 集中存放 16x1B SIMD tags 与 16x6B 行指针以提升缓存命中；真实 Key 与聚合/Join 状态统一由 RowContainer 承载</text>
+  <rect x="1148" y="35" width="252" height="34" rx="17.0" fill="#fff7ed" stroke="#c2410c" stroke-width="1.2"/>
+  <text x="1274.0" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#c2410c">kHashTableLoadFactor = 0.7</text>
+  <rect x="876" y="35" width="260" height="34" rx="17.0" fill="#f0fdf4" stroke="#15803d" stroke-width="1.2"/>
+  <text x="1006.0" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#15803d">Bucket 128B = 2 Cache Lines</text>
+
+  <!-- Diagram Body -->
+  <rect x="44" y="118" width="382" height="398" rx="7" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.4"/>
+  <rect x="44" y="118" width="6" height="398" rx="3" fill="#1d4ed8"/>
+  <rect x="64" y="138" width="34" height="42" rx="5" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.4"/>
+  <circle cx="81" cy="150" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.6"/>
+  <circle cx="73" cy="167" r="3.5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <circle cx="89" cy="167" r="3.5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <line x1="79" y1="153" x2="74" y2="164" stroke="#1d4ed8" stroke-width="1.5"/>
+  <line x1="83" y1="153" x2="88" y2="164" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="112" y="152" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">HASH TABLE CONTROL HUB</text>
+  <text x="112" y="177" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">exec::HashTable (目录与行分离)</text>
+  <rect x="64.0" y="198.0" width="166.0" height="48.0" rx="4" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+  <text x="147.0" y="222.16" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">table_ / Allocation</text>
+  <text x="147.0" y="238.48000000000002" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">连续 Bucket 目录</text>
+  <rect x="234.0" y="198.0" width="168.0" height="48.0" rx="4" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="318.0" y="222.16" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">rows_ -&gt; RowContainer</text>
+  <text x="318.0" y="238.48000000000002" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">真实 Key 与状态行</text>
+  <rect x="64.0" y="256.0" width="166.0" height="48.0" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="147.0" y="280.16" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">hashers_[]</text>
+  <text x="147.0" y="296.48" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">每列 VectorHasher</text>
+  <rect x="234.0" y="256.0" width="168.0" height="48.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="318.0" y="280.16" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">capacity_ (2^k x 16)</text>
+  <text x="318.0" y="296.48" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">loadFactor = 0.7</text>
+  <text x="64" y="334" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#1d4ed8">自适应索引模式 (decideHashMode):</text>
+  <rect x="64" y="348" width="342" height="30" rx="15.0" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="235.0" y="367.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#0f766e">1. kArray: 稠密 ValueID 直接寻址 (&lt;=2M 槽)</text>
+  <rect x="64" y="386" width="342" height="30" rx="15.0" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.2"/>
+  <text x="235.0" y="405.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#7e22ce">2. kNormalizedKey: 64-bit 无歧义组合键</text>
+  <rect x="64" y="424" width="342" height="30" rx="15.0" fill="#f0fdf4" stroke="#15803d" stroke-width="1.2"/>
+  <text x="235.0" y="443.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#15803d">3. kHash: Bucket 1B tag 初筛 + 原键比对</text>
+  <text x="64" y="484" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">GroupBy groupProbe 建新组 | Join probe 查构建表</text>
+  <rect x="488" y="118" width="908" height="184" rx="7" fill="#f0fdf4" stroke="#15803d" stroke-width="1.4"/>
+  <rect x="488" y="118" width="6" height="184" rx="3" fill="#15803d"/>
+  <text x="512" y="144" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#15803d">CONTIGUOUS BUCKET DIRECTORY (table_) / 非 kArray 模式：每个 Bucket 128 Bytes (恰好 2 x 64B Cache Line)</text>
+  <text x="512" y="170" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16" font-weight="700" fill="#111827">Bucket 目录仅存 1B 指纹与 6B 行指针，绝不内嵌完整 Key!</text>
+  <rect x="512.0" y="188.0" width="236.0" height="60.0" rx="4" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+  <text x="630.0" y="217.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">16 x 1B SIMD Tags (16 B)</text>
+  <text x="630.0" y="237.6" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">一次 128b SIMD 批量初筛指纹</text>
+  <rect x="752.0" y="188.0" width="434.0" height="60.0" rx="4" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="969.0" y="217.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">16 x 6B (48-bit) Row Pointers (96 B)</text>
+  <text x="969.0" y="237.6" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">指向下方 RowContainer 中的候选行首地址</text>
+  <rect x="1190.0" y="188.0" width="184.0" height="60.0" rx="4" fill="#f8fafc" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="1282.0" y="217.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#6b7280">Tail Padding (16 B)</text>
+  <text x="1282.0" y="237.6" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">对齐 128B 双缓存行</text>
+  <text x="512" y="278" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#c2410c">地址假设护栏: 6B 压缩指针依赖当前实现的低 48-bit 虚拟地址假设，非所有 64 位 CPU/OS 无条件成立</text>
+  <rect x="488" y="334" width="908" height="182" rx="7" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.4"/>
+  <rect x="488" y="334" width="6" height="182" rx="3" fill="#7e22ce"/>
+  <text x="512" y="360" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#7e22ce">ROWCONTAINER (rows_) / 完整保存真实 Key、聚合状态或 Join Payload (变长串与复杂态存 HashStringAllocator)</text>
+  <rect x="512.0" y="378.0" width="178.0" height="52.0" rx="4" fill="#f8fafc" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="601.0" y="403.84" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#6b7280">可选 8B normKey</text>
+  <text x="601.0" y="421.52" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">加速 kNormalizedKey</text>
+  <rect x="694.0" y="378.0" width="256.0" height="52.0" rx="4" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="822.0" y="403.84" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">GroupBy: 真实 Group Keys</text>
+  <text x="822.0" y="421.52" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">tag 命中后核对完整键</text>
+  <rect x="954.0" y="378.0" width="420.0" height="52.0" rx="4" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+  <text x="1164.0" y="403.84" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">Aggregate Accumulators (sum / count / HLL..)</text>
+  <text x="1164.0" y="421.52" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">原地更新分组聚合中间状态</text>
+  <rect x="512.0" y="442.0" width="256.0" height="52.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="640.0" y="467.84" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">HashJoin: 真实 Join Keys</text>
+  <text x="640.0" y="485.52" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">探测命中时精确判等</text>
+  <rect x="772.0" y="442.0" width="334.0" height="52.0" rx="4" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="939.0" y="467.84" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">Build Payload Columns</text>
+  <text x="939.0" y="485.52" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">连接输出的构建侧携带列</text>
+  <rect x="1110.0" y="442.0" width="264.0" height="52.0" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="1242.0" y="467.84" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">nextRow* 重复 Key 单向行链</text>
+  <text x="1242.0" y="485.52" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">串联相同 Key 的多条构建行</text>
+  <rect x="44" y="552" width="1352" height="144" rx="7" fill="#fff7ed" stroke="#c2410c" stroke-width="1.4"/>
+  <rect x="44" y="552" width="6" height="144" rx="3" fill="#c2410c"/>
+  <text x="68" y="578" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#c2410c">VECTORHASHER[] (hashers_) / 每列一个键分析与哈希/ValueID 编码器，驱动 HashTable 自适应选型与重编码</text>
+  <rect x="68.0" y="596.0" width="268.0" height="56.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="202.0" y="623.52" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">TypePtr type_ &amp; channel_</text>
+  <text x="202.0" y="642.56" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">绑定输入键列类型与列通道号</text>
+  <rect x="340.0" y="596.0" width="286.0" height="56.0" rx="4" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="483.0" y="623.52" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">DecodedVector decoded_</text>
+  <text x="483.0" y="642.56" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">统一解码 Flat / Dict / Const 键列</text>
+  <rect x="630.0" y="596.0" width="424.0" height="56.0" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="842.0" y="623.52" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">Range / Distinct ValueID 混合进制编码</text>
+  <text x="842.0" y="642.56" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">如 id = id0 + range0 * id1 (省去逐列比较)</text>
+  <rect x="1058.0" y="596.0" width="312.0" height="56.0" rx="4" fill="url(#hatch-rose)" stroke="#be123c" stroke-width="1.5"/>
+  <text x="1214.0" y="623.52" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">范围溢出 / 新值越界护栏</text>
+  <text x="1214.0" y="642.56" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">自动扩域重编码或回退 kNormalizedKey / kHash</text>
+  <text x="68" y="678" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">建表与扩容期动态采集每列值域和基数：综合 kArrayHashMaxSize (2M)、预留比例与多列乘积决定最优模式</text>
+  <path d="M 426,206 L 486,206" fill="none" stroke="#15803d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-green)"/>
+  <path d="M 426,424 L 486,424" fill="none" stroke="#7e22ce" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)"/>
+  <path d="M 1160,248 L 1160,332" fill="none" stroke="#0f766e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-teal)"/>
+  <text x="1272" y="317" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="600" fill="#0f766e">48-bit 行指针定位真实行</text>
+  <path d="M 235,516 L 235,550" fill="none" stroke="#c2410c" stroke-width="1.9" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-orange)"/>
+  <text x="318" y="536" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="600" fill="#c2410c">采样值域 / 计算 Hash &amp; ID</text>
+</svg>

@@ -1,1 +1,130 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="566.8" viewBox="0 0 1280 566.8" role="img" aria-labelledby="title desc" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif"><title id="title">Reservation 的量化，不是 malloc 的分配粒度</title><desc id="desc">MemoryPool::quantizedSize(size) 量化的是累计 reservation 需求。</desc><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#657386" /></marker></defs><rect x="0" y="0" width="1280" height="566.8" rx="0" fill="white" stroke="none" stroke-width="1" /><text x="48" y="55" font-size="28" fill="#1f2d3d" text-anchor="start" font-weight="600">Reservation 的量化，不是 malloc 的分配粒度</text><text x="48" y="91" font-size="18" fill="#657386" text-anchor="start">MemoryPool::quantizedSize(size) 量化的是累计 reservation 需求。</text><line x1="48" y1="109.127" x2="1232" y2="109.127" stroke="#dce3ea" stroke-width="1.85" /><rect x="60" y="125.6349" width="1160" height="64.1651" rx="3" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="125.6349" x2="1220.0" y2="125.6349" stroke="#dce3ea" stroke-width="1.85" /><text x="72" y="165" font-size="20" fill="#877951" text-anchor="start" font-weight="600">输入 size</text><text x="502" y="165" font-size="20" fill="#877951" text-anchor="start" font-weight="600">向上取整粒度</text><text x="857" y="165" font-size="20" fill="#877951" text-anchor="start" font-weight="600">代码中的边界</text><rect x="60" y="189.8" width="1160" height="80" rx="0" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="189.8" x2="1220.0" y2="189.8" stroke="#dce3ea" stroke-width="1.85" /><text x="72" y="245" font-size="20" fill="#1f2d3d" text-anchor="start">size &lt; 16 MiB</text><text x="502" y="245" font-size="20" fill="#1f2d3d" text-anchor="start">1 MiB</text><text x="857" y="245" font-size="20" fill="#1f2d3d" text-anchor="start">size &lt; 16 * kMB</text><line x1="60" y1="269.8" x2="1220" y2="269.8" stroke="#dce3ea" stroke-width="1.85" /><text x="72" y="325" font-size="20" fill="#1f2d3d" text-anchor="start">16 MiB ≤ size &lt; 64 MiB</text><text x="502" y="325" font-size="20" fill="#1f2d3d" text-anchor="start">4 MiB</text><text x="857" y="325" font-size="20" fill="#1f2d3d" text-anchor="start">size &lt; 64 * kMB</text><line x1="60" y1="349.8" x2="1220" y2="349.8" stroke="#dce3ea" stroke-width="1.85" /><rect x="60" y="349.8" width="1160" height="80" rx="0" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="349.8" x2="1220.0" y2="349.8" stroke="#dce3ea" stroke-width="1.85" /><text x="72" y="405" font-size="20" fill="#1f2d3d" text-anchor="start">size ≥ 64 MiB</text><text x="502" y="405" font-size="20" fill="#1f2d3d" text-anchor="start">8 MiB</text><text x="857" y="405" font-size="20" fill="#1f2d3d" text-anchor="start">其余情况</text><line x1="60" y1="429.8" x2="1220" y2="429.8" stroke="#dce3ea" stroke-width="1.85" /><rect x="60" y="426.8" width="1160" height="66.6667" rx="5" fill="#f0f7f3" stroke="#39826d" stroke-width="1.55" /><text x="78" y="459.8" font-size="22" fill="#2e7963" text-anchor="start" font-weight="600">目的：减少 leaf → root 的预留调整频率，在记账开销与闲置 reservation 之间取舍。</text><line x1="48" y1="505.8" x2="1232" y2="505.8" stroke="#dce3ea" stroke-width="1.85" /><text x="48" y="532.8" font-size="18" fill="#657386" text-anchor="start">这是配额 / 记账层规则；allocator 的字节分配与 page SizeClass 是另一层机制。</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 1440 680">
+  <defs>
+    <pattern id="hatch-purple" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#e9d5ff" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-orange" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fed7aa" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-blue" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#dbeafe" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-rose" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fecdd3" stroke-width="3.5"/>
+    </pattern>
+    <marker id="m-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6b7280"/>
+    </marker>
+    <marker id="m-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="m-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#15803d"/>
+    </marker>
+    <marker id="m-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    </marker>
+    <marker id="m-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+    <marker id="m-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7e22ce"/>
+    </marker>
+    <marker id="m-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#be123c"/>
+    </marker>
+  </defs>
+
+  <!-- Clean Engineering Chassis -->
+  <rect x="0" y="0" width="1440" height="680" fill="#ffffff"/>
+  <rect x="16" y="14" width="1408" height="652" rx="8" fill="#ffffff" stroke="#d6d3cc" stroke-width="1.5"/>
+  <path d="M 17 22 Q 17 15 24 15 L 1416 15 Q 1423 15 1423 22 L 1423 89 L 17 89 Z" fill="#edf5ff"/>
+  <line x1="16" y1="89" x2="1424" y2="89" stroke="#d6d3cc" stroke-width="1.2"/>
+
+  <!-- Masthead Typography & Metric Pills -->
+  <text x="42" y="48" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="23" font-weight="700" fill="#111827">Reservation 三档阶梯量化：预留步长而非物理分配粒度</text>
+  <text x="42" y="73" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" fill="#4b5563">MemoryPool::quantizedSize(size) 量化累计预留以降低沿树同步；Allocator 字节与页分配属另一层机制</text>
+  <rect x="1209" y="35" width="191" height="34" rx="17.0" fill="#fff7ed" stroke="#c2410c" stroke-width="1.2"/>
+  <text x="1304.5" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#c2410c">配额记账 != 物理分配</text>
+  <rect x="992" y="35" width="205" height="34" rx="17.0" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <text x="1094.5" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">1M / 4M / 8M 三档步长</text>
+
+  <!-- Diagram Body -->
+  <rect x="44" y="106" width="129" height="24" rx="12.0" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.2"/>
+  <text x="108.5" y="122.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#7e22ce">QUANTIZED SIZE</text>
+  <text x="185" y="123" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#7e22ce">MemoryPool::quantizedSize(size) 按累计预留需求分三档向上取整</text>
+  <rect x="44" y="146" width="424" height="264" rx="7" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <rect x="44" y="146" width="6" height="264" rx="3" fill="#1d4ed8"/>
+  <text x="66" y="173" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">TIER 1 : 小规模累计需求</text>
+  <text x="66" y="199" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="17" font-weight="700" fill="#111827">size &lt; 16 MiB</text>
+  <rect x="344" y="166" width="108" height="28" rx="14.0" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <text x="398.0" y="184.375" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#1d4ed8">步长 1 MiB</text>
+  <rect x="66" y="216" width="380" height="52" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-opacity="0.45" stroke-width="1.2"/>
+  <text x="78" y="237" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="600" fill="#4b5563">代码边界 : size &lt; 16 * kMB</text>
+  <text x="78" y="258" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#1d4ed8">bits::roundUp(size, 1 * kMB)</text>
+  <rect x="66.0" y="284.0" width="220.0" height="58.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="176.0" y="312.36" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">累计需求 2.3M</text>
+  <text x="176.0" y="332.08" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">实际申请</text>
+  <rect x="290.0" y="284.0" width="138.0" height="58.0" rx="4" fill="url(#hatch-blue)" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="359.0" y="312.36" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">+0.7M Slack</text>
+  <text x="359.0" y="332.08" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">凑整至 3 MiB</text>
+  <text x="66" y="368" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="600" fill="#1d4ed8">斜纹区为本地预留余量 (Reservation Slack)</text>
+  <text x="66" y="390" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">小内存算子按 1 MiB 细粒度起步，限制闲置预留浪费</text>
+  <rect x="508" y="146" width="424" height="264" rx="7" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <rect x="508" y="146" width="6" height="264" rx="3" fill="#7e22ce"/>
+  <text x="530" y="173" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">TIER 2 : 中等规模累计需求</text>
+  <text x="530" y="199" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="17" font-weight="700" fill="#111827">16 MiB &lt;= size &lt; 64 MiB</text>
+  <rect x="808" y="166" width="108" height="28" rx="14.0" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.2"/>
+  <text x="862.0" y="184.375" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#7e22ce">步长 4 MiB</text>
+  <rect x="530" y="216" width="380" height="52" rx="5" fill="#ffffff" stroke="#7e22ce" stroke-opacity="0.45" stroke-width="1.2"/>
+  <text x="542" y="237" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="600" fill="#4b5563">代码边界 : size &lt; 64 * kMB</text>
+  <text x="542" y="258" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#7e22ce">bits::roundUp(size, 4 * kMB)</text>
+  <rect x="530.0" y="284.0" width="236.0" height="58.0" rx="4" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="648.0" y="312.36" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">累计需求 21M</text>
+  <text x="648.0" y="332.08" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">实际申请</text>
+  <rect x="770.0" y="284.0" width="122.0" height="58.0" rx="4" fill="url(#hatch-purple)" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="831.0" y="312.36" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">+3M Slack</text>
+  <text x="831.0" y="332.08" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">凑整至 24 MiB</text>
+  <text x="530" y="368" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="600" fill="#7e22ce">斜纹区为本地预留余量 (Reservation Slack)</text>
+  <text x="530" y="390" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">步长扩至 4 MiB，减少中型算子扩容时的沿树加锁传播</text>
+  <rect x="972" y="146" width="424" height="264" rx="7" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5"/>
+  <rect x="972" y="146" width="6" height="264" rx="3" fill="#0f766e"/>
+  <text x="994" y="173" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">TIER 3 : 大状态算子需求</text>
+  <text x="994" y="199" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="17" font-weight="700" fill="#111827">size &gt;= 64 MiB</text>
+  <rect x="1272" y="166" width="108" height="28" rx="14.0" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="1326.0" y="184.375" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">步长 8 MiB</text>
+  <rect x="994" y="216" width="380" height="52" rx="5" fill="#ffffff" stroke="#0f766e" stroke-opacity="0.45" stroke-width="1.2"/>
+  <text x="1006" y="237" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="600" fill="#4b5563">代码边界 : 其余情况 (&gt;= 64 * kMB)</text>
+  <text x="1006" y="258" text-anchor="start" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#0f766e">bits::roundUp(size, 8 * kMB)</text>
+  <rect x="994.0" y="284.0" width="248.0" height="58.0" rx="4" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="1118.0" y="312.36" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">累计需求 66M</text>
+  <text x="1118.0" y="332.08" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">实际申请</text>
+  <rect x="1246.0" y="284.0" width="110.0" height="58.0" rx="4" fill="url(#hatch-orange)" stroke="#c2410c" stroke-width="1.5"/>
+  <text x="1301.0" y="312.36" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">+6M Slack</text>
+  <text x="1301.0" y="332.08" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">凑整至 72 MiB</text>
+  <text x="994" y="368" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="600" fill="#0f766e">斜纹区为本地预留余量 (Reservation Slack)</text>
+  <text x="994" y="390" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">高吞吐状态算子按 8 MiB 批量预留，大幅摊薄根池竞争</text>
+  <line x1="42" y1="436" x2="1398" y2="436" stroke="#d6d3cc" stroke-width="1.3" stroke-dasharray="7,5"/>
+  <rect x="520" y="423" width="297.5" height="26" rx="13.0" fill="#fff7ed" stroke="#c2410c" stroke-width="1.2"/>
+  <text x="668.75" y="440.2" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#c2410c">记账层预留步长 vs 物理分配层字节/页粒度</text>
+  <rect x="44" y="466" width="650" height="172" rx="6" fill="#f0fdf4" stroke="#15803d" stroke-width="1.35"/>
+  <rect x="44" y="466" width="6" height="172" rx="3" fill="#15803d"/>
+  <rect x="62" y="484" width="34" height="42" rx="5" fill="#dcfce7" stroke="#15803d" stroke-width="1.4"/>
+  <path d="M 71 506 L 77 512 L 88 498" fill="none" stroke="#15803d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="108" y="491" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">QUOTA ACCOUNTING PURPOSE (MEMORYPOOL)</text>
+  <text x="108" y="514" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">设计目的：折中沿树记账开销与闲置预留</text>
+  <text x="108" y="539" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">Leaf Pool 在本地已获预留余量内直接扣减小块分配，零树级同步</text>
+  <text x="64" y="561" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#15803d">仅当累计需求突破 1 / 4 / 8 MiB 量化台阶时，才向父池与 Root 批量调整</text>
+  <text x="64" y="583" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">显著降低多 Driver 并发执行时 Aggregate / Root Pool 的原子竞争</text>
+  <rect x="746" y="466" width="650" height="172" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="1.35"/>
+  <rect x="746" y="466" width="6" height="172" rx="3" fill="#c2410c"/>
+  <rect x="764" y="484" width="34" height="42" rx="5" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+  <path d="M 781 492 L 791 497 L 791 507 Q 791 515 781 519 Q 771 515 771 507 L 771 497 Z" fill="#ffffff" stroke="#c2410c" stroke-width="1.6"/>
+  <line x1="781" y1="499" x2="781" y2="507" stroke="#c2410c" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="781" cy="512" r="1.4" fill="#c2410c"/>
+  <text x="810" y="491" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">PHYSICAL ALLOCATION BOUNDARY (MEMORYALLOCATOR)</text>
+  <text x="810" y="514" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">关键边界：100 B 请求绝不等于物理分配 1 MiB</text>
+  <text x="810" y="539" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#c2410c">quantizedSize 仅作用于 MemoryPool 配额账本，绝非 malloc 分配粒度</text>
+  <text x="766" y="561" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">底层 MallocAllocator 字节分配与 MmapAllocator 的 4 KiB 页 SizeClass 独立运作</text>
+  <text x="766" y="583" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">小对象在预留配额保护下仍按真实紧凑尺寸占用物理内存</text>
+</svg>

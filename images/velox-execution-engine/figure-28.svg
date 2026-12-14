@@ -1,1 +1,174 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="684" viewBox="0 0 1280 684" role="img" aria-labelledby="title desc" font-family="Noto Sans SC, Noto Sans CJK SC, Inter, Arial, sans-serif"><title id="title">HashAggregation：分区 spill 与有序归并恢复</title><desc id="desc">输入阶段保存 group keys 与聚合中间态，按 grouping keys 排序形成 runs。</desc><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#657386" /></marker></defs><rect x="0" y="0" width="1280" height="684" rx="0" fill="white" stroke="none" stroke-width="1" /><text x="48" y="55" font-size="28" fill="#1f2d3d" text-anchor="start" font-weight="600">HashAggregation：分区 spill 与有序归并恢复</text><text x="48" y="91" font-size="18" fill="#657386" text-anchor="start">输入阶段保存 group keys 与聚合中间态，按 grouping keys 排序形成 runs。</text><line x1="48" y1="112.1373" x2="1232" y2="112.1373" stroke="#dce3ea" stroke-width="1.85" /><rect x="60" y="137" width="540" height="140" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="137" x2="600.0" y2="137" stroke="#dce3ea" stroke-width="1.85" /><text x="78" y="170" font-size="22" fill="#326cae" text-anchor="start" font-weight="600">输入阶段</text><text x="78" y="204" font-size="17" fill="#657386" text-anchor="start">RowVector → HashTable::groupProbe</text><text x="78" y="233" font-size="17" fill="#657386" text-anchor="start">RowContainer：group keys + accumulator</text><text x="78" y="262" font-size="17" fill="#657386" text-anchor="start">例如 avg 的中间态需要 sum / count，而非仅最终平均值。</text><rect x="680" y="137" width="540" height="140" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="680" y1="137" x2="1220.0" y2="137" stroke="#dce3ea" stroke-width="1.85" /><text x="698" y="170" font-size="22" fill="#65537f" text-anchor="start" font-weight="600">Spill 阶段</text><text x="698" y="204" font-size="17" fill="#657386" text-anchor="start">按 hash bits 分区，分区内部排序写出</text><text x="698" y="233" font-size="17" fill="#657386" text-anchor="start">同一分区可以有多个有序 spill files / runs</text><text x="698" y="262" font-size="17" fill="#657386" text-anchor="start">并行分区写出时冻结 HashStringAllocator 的修改。</text><polyline points="600,207 678,207" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><rect x="680" y="313" width="540" height="135" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="680" y1="313" x2="1220.0" y2="313" stroke="#dce3ea" stroke-width="1.85" /><text x="698" y="346" font-size="22" fill="#877951" text-anchor="start" font-weight="600">磁盘分区</text><text x="698" y="380" font-size="19" fill="#1f2d3d" text-anchor="start">P0：run 0、run 1、…</text><text x="698" y="409" font-size="19" fill="#1f2d3d" text-anchor="start">P1：run 0、run 1、…；P2、P3 同理</text><polyline points="950,277 950,311" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><rect x="60" y="313" width="540" height="135" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="313" x2="600.0" y2="313" stroke="#dce3ea" stroke-width="1.85" /><text x="78" y="346" font-size="22" fill="#326cae" text-anchor="start" font-weight="600">输入结束（已发生 spill）</text><text x="78" y="380" font-size="18" fill="#1f2d3d" text-anchor="start">冲出剩余状态，完成所有输入 runs</text><text x="78" y="409" font-size="18" fill="#1f2d3d" text-anchor="start">未 spill 查询走普通输出，不进入本图恢复支路</text><rect x="60" y="482" width="1160" height="119.2453" rx="5" fill="white" stroke="none" stroke-width="1" /><line x1="60" y1="482" x2="1220.0" y2="482" stroke="#dce3ea" stroke-width="1.85" /><text x="78" y="515" font-size="22" fill="#2e7963" text-anchor="start" font-weight="600">恢复一个分区 → createOrderedReader → 多路归并 → 合并同 key 的中间态 → 输出</text><text x="78" y="549" font-size="18" fill="#1f2d3d" text-anchor="start">用合并状态和受控批次逐步输出，再进入下一分区；不是一次重建所有分区的大 HashTable。</text><text x="78" y="578" font-size="18" fill="#1f2d3d" text-anchor="start">GroupingSet 还有输出阶段 spill 和 distinct 专用分支，不能把这张典型路径当作全部分支。</text><polyline points="950,448 950,480" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><polyline points="325,448 325,480" fill="none" stroke="#657386" stroke-width="1.85" marker-end="url(#arrow)" /><line x1="48" y1="623" x2="1232" y2="623" stroke="#dce3ea" stroke-width="1.85" /><text x="48" y="650" font-size="18" fill="#657386" text-anchor="start">排序服务于同 key 状态的归并，不保证 GROUP BY 的 SQL 结果天然有序。</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="710" viewBox="0 0 1440 710">
+  <defs>
+    <pattern id="hatch-purple" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#e9d5ff" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-orange" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fed7aa" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-blue" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#dbeafe" stroke-width="3.5"/>
+    </pattern>
+    <pattern id="hatch-rose" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#fecdd3" stroke-width="3.5"/>
+    </pattern>
+    <marker id="m-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6b7280"/>
+    </marker>
+    <marker id="m-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="m-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#15803d"/>
+    </marker>
+    <marker id="m-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    </marker>
+    <marker id="m-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+    <marker id="m-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7e22ce"/>
+    </marker>
+    <marker id="m-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.8" markerHeight="6.8" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#be123c"/>
+    </marker>
+  </defs>
+
+  <!-- Clean Engineering Chassis -->
+  <rect x="0" y="0" width="1440" height="710" fill="#ffffff"/>
+  <rect x="16" y="14" width="1408" height="682" rx="8" fill="#ffffff" stroke="#d6d3cc" stroke-width="1.5"/>
+  <path d="M 17 22 Q 17 15 24 15 L 1416 15 Q 1423 15 1423 22 L 1423 89 L 17 89 Z" fill="#edf5ff"/>
+  <line x1="16" y1="89" x2="1424" y2="89" stroke="#d6d3cc" stroke-width="1.2"/>
+
+  <!-- Masthead Typography & Metric Pills -->
+  <text x="42" y="48" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="23" font-weight="700" fill="#111827">HashAggregation：分区有序 Spill 与逐分区归并恢复</text>
+  <text x="42" y="73" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" fill="#4b5563">输入期保存分组键与可合并中间态并按 Key 排序成 Runs；恢复期逐分区多路归并，免重建全量大哈希表</text>
+  <rect x="1152" y="35" width="248" height="34" rx="17.0" fill="#f0fdf4" stroke="#15803d" stroke-width="1.2"/>
+  <text x="1276.0" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#15803d">逐分区 createOrderedReader</text>
+  <rect x="902" y="35" width="238" height="34" rx="17.0" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.2"/>
+  <text x="1021.0" y="56.55" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13" font-weight="700" fill="#7e22ce">freezeAndExecute 并发冻结</text>
+
+  <!-- Diagram Body -->
+  <rect x="44" y="106" width="121" height="24" rx="12.0" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <text x="104.5" y="122.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#1d4ed8">WRITE &amp; SPILL</text>
+  <text x="177" y="123" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#1d4ed8">1. 输入阶段累加可合并中间态，触发 Spill 时按 Hash 分区并在区内按 Key 排序落盘</text>
+  <rect x="58" y="156" width="400" height="206" rx="8" fill="#f2f7ff" stroke="#1d4ed8" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="6,4"/>
+  <rect x="51" y="150" width="400" height="206" rx="8" fill="#f2f7ff" stroke="#1d4ed8" stroke-opacity="0.7" stroke-width="1.4"/>
+  <rect x="44" y="144" width="400" height="206" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.8"/>
+  <path d="M 45 152 Q 45 145 52 145 L 436 145 Q 443 145 443 152 L 443 192 L 45 192 Z" fill="#f2f7ff"/>
+  <line x1="44" y1="192" x2="444" y2="192" stroke="#dbeafe" stroke-width="1.4"/>
+  <rect x="60" y="155.0" width="26" height="26" rx="5" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.7"/>
+  <line x1="65.7" y1="151.5" x2="65.7" y2="155.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="65.7" y1="181.0" x2="65.7" y2="184.5" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="56.5" y1="160.7" x2="60.0" y2="160.7" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="86.0" y1="160.7" x2="89.5" y2="160.7" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="73.0" y1="151.5" x2="73.0" y2="155.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="73.0" y1="181.0" x2="73.0" y2="184.5" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="56.5" y1="168.0" x2="60.0" y2="168.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="86.0" y1="168.0" x2="89.5" y2="168.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="80.3" y1="151.5" x2="80.3" y2="155.0" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="80.3" y1="181.0" x2="80.3" y2="184.5" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="56.5" y1="175.3" x2="60.0" y2="175.3" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="86.0" y1="175.3" x2="89.5" y2="175.3" stroke="#1d4ed8" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="64.9" y="159.9" width="6.5" height="6.5" rx="1.5" fill="#1d4ed8" fill-opacity="0.85"/>
+  <rect x="64.9" y="169.6" width="6.5" height="6.5" rx="1.5" fill="#1d4ed8" fill-opacity="0.85"/>
+  <rect x="74.6" y="159.9" width="6.5" height="6.5" rx="1.5" fill="#1d4ed8" fill-opacity="0.85"/>
+  <rect x="74.6" y="169.6" width="6.5" height="6.5" rx="1.5" fill="#1d4ed8" fill-opacity="0.85"/>
+  <text x="98" y="165" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">INPUT PHASE (GROUP PROBE)</text>
+  <text x="98" y="186" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">HashTable + RowContainer</text>
+  <rect x="341" y="155.0" width="89" height="26" rx="13.0" fill="#f2f7ff" stroke="#1d4ed8" stroke-width="1.2"/>
+  <text x="385.5" y="172.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#1d4ed8">中间态累加</text>
+  <rect x="62.0" y="210.0" width="166.0" height="46.0" rx="4" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="145.0" y="233.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">Group Keys</text>
+  <text x="145.0" y="248.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">分组键列</text>
+  <rect x="232.0" y="210.0" width="194.0" height="46.0" rx="4" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+  <text x="329.0" y="233.32" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#111827">Accumulator</text>
+  <text x="329.0" y="248.96" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">如 avg 存 sum/count</text>
+  <text x="62" y="282" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">未发生 Spill : 输入完结直接提取结果，不进恢复支路</text>
+  <text x="62" y="306" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#1d4ed8">已发生 Spill : noMoreInput 冲刷剩余内存状态封尾</text>
+  <text x="62" y="330" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">必须保存可合并中间态而非仅存最终单次均值</text>
+  <rect x="504" y="144" width="424" height="216" rx="7" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <rect x="504" y="144" width="6" height="216" rx="3" fill="#7e22ce"/>
+  <text x="526" y="170" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#7e22ce">SPILL &amp; SORT PHASE</text>
+  <text x="526" y="194" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">按 Hash Bits 分区 + 区内按分组键排序</text>
+  <text x="716.0" y="217" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12.5" font-weight="700" fill="#7e22ce">有序 SpillRun (同分区可写出多个有序 Runs)</text>
+  <line x1="526" y1="226" x2="906" y2="226" stroke="#7e22ce" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="526" y1="278" x2="906" y2="278" stroke="#7e22ce" stroke-width="2.4" stroke-linecap="round"/>
+  <rect x="536.0" y="233.0" width="84.8" height="38.0" rx="4" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="578.375" y="256.5" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#7e22ce">Key A</text>
+  <rect x="627.8" y="233.0" width="84.8" height="38.0" rx="4" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="670.125" y="256.5" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#7e22ce">Key C</text>
+  <rect x="719.5" y="233.0" width="84.8" height="38.0" rx="4" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="761.875" y="256.5" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#7e22ce">Key C</text>
+  <rect x="811.2" y="233.0" width="84.8" height="38.0" rx="4" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="853.625" y="256.5" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#7e22ce">Key K</text>
+  <text x="526" y="310" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#7e22ce">并行分区写出时调用 freezeAndExecute 冻结变长堆</text>
+  <text x="526" y="334" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="400" fill="#4b5563">禁止序列化期间修改 HashStringAllocator 保障线程安全</text>
+  <path d="M 976,163.0 L 976,341.0 A 101.0,15.0 0 0,0 1178,341.0 L 1178,163.0 Z" fill="#fff7ed" stroke="#c2410c" stroke-width="1.6"/>
+  <ellipse cx="1077.0" cy="163.0" rx="101.0" ry="15.0" fill="#ffedd5" stroke="#c2410c" stroke-width="1.6"/>
+  <path d="M 976,171.0 A 101.0,15.0 0 0,0 1178,171.0" fill="none" stroke="#c2410c" stroke-width="1" stroke-opacity="0.4"/>
+  <text x="1077.0" y="222.4" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">DISK PARTITION P0</text>
+  <text x="1077.0" y="273.24" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">P0 有序文件簇</text>
+  <text x="1077.0" y="319.29999999999995" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">run 0, run 1, ..</text>
+  <path d="M 1194,163.0 L 1194,341.0 A 101.0,15.0 0 0,0 1396,341.0 L 1396,163.0 Z" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.6"/>
+  <ellipse cx="1295.0" cy="163.0" rx="101.0" ry="15.0" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.6"/>
+  <path d="M 1194,171.0 A 101.0,15.0 0 0,0 1396,171.0" fill="none" stroke="#0f766e" stroke-width="1" stroke-opacity="0.4"/>
+  <text x="1295.0" y="222.4" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">DISK PARTITION P1..K</text>
+  <text x="1295.0" y="273.24" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">P1..Pk 有序文件簇</text>
+  <text x="1295.0" y="319.29999999999995" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">跨轮次同 Key 待归并</text>
+  <path d="M 456,248 L 502,248" fill="none" stroke="#7e22ce" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-purple)"/>
+  <path d="M 928,248 L 974,248" fill="none" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-orange)"/>
+  <line x1="42" y1="382" x2="1398" y2="382" stroke="#d6d3cc" stroke-width="1.3" stroke-dasharray="7,5"/>
+  <rect x="1140" y="369" width="176.5" height="26" rx="13.0" fill="#f0fdf4" stroke="#15803d" stroke-width="1.2"/>
+  <text x="1228.25" y="386.2" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#15803d">逐分区有序归并恢复闭环</text>
+  <path d="M 1077,356 L 1077,412 L 152,412 L 152,438" fill="none" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-orange)"/>
+  <rect x="439.4" y="392.5" width="349.2" height="19.5" rx="4" fill="#ffffff" fill-opacity="0.95"/>
+  <text x="614" y="407" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#c2410c">单次仅挑出一个磁盘分区 (如 P0) 读取其全部有序 Runs</text>
+  <path d="M 44,447 Q 44,442 49,442 L 244.0,442 L 260,458.0 L 260,505 Q 260,510 255,510 L 49,510 Q 44,510 44,505 Z" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <path d="M 244.0,442 L 244.0,458.0 L 260,458.0" fill="#ffedd5" stroke="#c2410c" stroke-width="1.3" stroke-linejoin="round"/>
+  <text x="152.0" y="473.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#c2410c">P0 : RUN 0</text>
+  <text x="152.0" y="496.32" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="14.5" font-weight="700" fill="#111827">有序中间态流 0</text>
+  <path d="M 44,525 Q 44,520 49,520 L 244.0,520 L 260,536.0 L 260,583 Q 260,588 255,588 L 49,588 Q 44,588 44,583 Z" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <path d="M 244.0,520 L 244.0,536.0 L 260,536.0" fill="#ffedd5" stroke="#c2410c" stroke-width="1.3" stroke-linejoin="round"/>
+  <text x="152.0" y="551.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#c2410c">P0 : RUN 1</text>
+  <text x="152.0" y="574.32" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="14.5" font-weight="700" fill="#111827">有序中间态流 1</text>
+  <path d="M 44,603 Q 44,598 49,598 L 244.0,598 L 260,614.0 L 260,661 Q 260,666 255,666 L 49,666 Q 44,666 44,661 Z" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+  <path d="M 244.0,598 L 244.0,614.0 L 260,614.0" fill="#ffedd5" stroke="#c2410c" stroke-width="1.3" stroke-linejoin="round"/>
+  <text x="152.0" y="629.2" text-anchor="middle" font-family="'SF Mono', 'Menlo', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="700" fill="#c2410c">P0 : RUN M</text>
+  <text x="152.0" y="652.32" text-anchor="middle" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="14.5" font-weight="700" fill="#111827">冲刷封尾流 M</text>
+  <polygon points="315.0,464.0 601.0,482.0 601.0,630.0 315.0,648.0" fill="#f0fdf4" stroke="#15803d" stroke-width="1.7" stroke-linejoin="round"/>
+  <circle cx="341.0" cy="490.0" r="5" fill="#dcfce7" stroke="#15803d" stroke-width="1.4"/>
+  <circle cx="341.0" cy="622.0" r="5" fill="#dcfce7" stroke="#15803d" stroke-width="1.4"/>
+  <circle cx="363.0" cy="556" r="5.5" fill="#15803d"/>
+  <line x1="346.0" y1="490.0" x2="358.0" y2="556" stroke="#15803d" stroke-width="1.4"/>
+  <line x1="346.0" y1="622.0" x2="358.0" y2="556" stroke="#15803d" stroke-width="1.4"/>
+  <text x="381.0" y="535" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">CREATE ORDERED READER</text>
+  <text x="381.0" y="559" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">多路败者树归并</text>
+  <text x="381.0" y="582" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">跨 Run 同 Key 连续吐出</text>
+  <path d="M 260,476 L 312,506" fill="none" stroke="#c2410c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-orange)"/>
+  <path d="M 260,554 L 312,556" fill="none" stroke="#c2410c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-orange)"/>
+  <path d="M 260,632 L 312,606" fill="none" stroke="#c2410c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-orange)"/>
+  <rect x="652" y="442" width="360" height="226" rx="6" fill="#f0fdf4" stroke="#15803d" stroke-width="1.35"/>
+  <rect x="652" y="442" width="6" height="226" rx="3" fill="#15803d"/>
+  <rect x="670" y="460" width="34" height="42" rx="5" fill="#dcfce7" stroke="#15803d" stroke-width="1.4"/>
+  <path d="M 679 482 L 685 488 L 696 474" fill="none" stroke="#15803d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="716" y="467" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">MERGE ACCUMULATORS &amp; EMIT</text>
+  <text x="716" y="490" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">合并同 Key 中间态并分批输出</text>
+  <text x="716" y="515" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#15803d">流式组合相同分组键的中间态并受控输出</text>
+  <text x="672" y="537" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">完结当前分区后再恢复下一分区 P1..Pk</text>
+  <text x="672" y="559" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#15803d">优势：无需一次性重建所有分区的大 HashTable</text>
+  <path d="M 602,556 L 650,556" fill="none" stroke="#15803d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-green)"/>
+  <rect x="1044" y="442" width="352" height="226" rx="6" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.35"/>
+  <rect x="1044" y="442" width="6" height="226" rx="3" fill="#0f766e"/>
+  <rect x="1062" y="460" width="34" height="42" rx="5" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.4"/>
+  <path d="M 1079 468 L 1089 473 L 1089 483 Q 1089 491 1079 495 Q 1069 491 1069 483 L 1069 473 Z" fill="#ffffff" stroke="#0f766e" stroke-width="1.6"/>
+  <line x1="1079" y1="475" x2="1079" y2="483" stroke="#0f766e" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="1079" cy="488" r="1.4" fill="#0f766e"/>
+  <text x="1108" y="467" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12" font-weight="700" fill="#6b7280">SEMANTIC &amp; BRANCH BOUNDARIES</text>
+  <text x="1108" y="490" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="16.5" font-weight="700" fill="#111827">排序目的与算子分支边界</text>
+  <text x="1108" y="515" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">区内排序仅服务于同 Key 归并，绝不保证</text>
+  <text x="1064" y="537" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="600" fill="#0f766e">GROUP BY 的最终 SQL 输出天然全局有序</text>
+  <text x="1064" y="559" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">GroupingSet 另有输出期 Spill 与 Distinct</text>
+  <text x="1064" y="581" text-anchor="start" font-family="'PingFang SC', 'Hiragino Sans GB', 'SF Pro Text', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif" font-size="12.5" font-weight="400" fill="#4b5563">专用分支，本图展示输入期典型归并主路径</text>
+</svg>
