@@ -15,6 +15,7 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/architecture.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/reservation.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/query-pool-tree.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/lifetime.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/detail-original-05.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/detail-original-01.svg">
@@ -22,6 +23,7 @@
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/global-arbitration.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/detail-original-04.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/reclaim.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/arbitration-driver-stop.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/detail-original-02.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-memory-pool-arbitration/detail-original-03.svg">
 <meta property="article:published_time" content="2026-03-02T11:11:03.000Z">
@@ -106,7 +108,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-overview"><span class="toc-number">1.</span> <span class="toc-text">1. E2E 心智骨架、五量账本与贯穿全文的 64 GiB 样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#component-boundaries"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 五大组件的职责边界与默认装配陷阱</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#five-ledger-metrics"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 五量账本：别把配额、预留和物理 RSS 混为一谈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#pool-tree"><span class="toc-number">2.</span> <span class="toc-text">2. Pool 树层次、量化预留与 Allocator 正交边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#pool-hierarchy-creation"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 四层执行树的建池顺序、特化节点与系统&#x2F;自定义池边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lifetime"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 反向所有权、Task 析构序与宿主 QueryContextCache</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#accounting"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 分级量化、单一 Root 检查点与 Allocator 正交回滚</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#local-arbitration"><span class="toc-number">3.</span> <span class="toc-text">3. Local Arbitration vs Global Arbitration：真实边界与 SharedArbitrator 全阶段</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#three-tier-quota"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 三层 Quota 守恒、双空闲池让行与非线性增长公式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-five-steps"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 追踪 Q1 穿过 Local 5 步（含 Query 内自救与跨查询空闲收缩）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#global-arbitration"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 全局仲裁全阶段：四方线程协作、内联首任务与 Spill → Abort 策略</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reclaim"><span class="toc-number">4.</span> <span class="toc-text">4. Query 内自救与 MemoryReclaimer：四层树、两阶段回收与 Abort 协议</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#reclaimer-hierarchy"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 四层 Reclaimer 镜像树与 Query 内额度转移机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#two-phase-reclaim-shrink"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 两阶段回收（reclaim + shrink）算账公式与 Abort 清理协议</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sync-deadlock"><span class="toc-number">5.</span> <span class="toc-text">5. 核心同步与防死锁协议：enterSuspended、requestPause 与并发仲裁协调</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#four-layer-bridge"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 破除自等与 AB-BA 死锁：enterArbitration → Task::enterSuspended 四层桥接</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#victim-pause-protocol"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 受害 Task 安全停稳窗口：requestPause → numThreads_ &#x3D;&#x3D; 0 → reclaim → resume</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#concurrency-liveness"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 并发仲裁协调：串行控制、超时预算、OOM&#x2F;Abort 与防活锁&#x2F;饿死</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#diagnostics"><span class="toc-number">6.</span> <span class="toc-text">6. 锁序全景、八类 Race 防线与线上排查手册</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#lock-hierarchy"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 六组核心锁的真实保护域与四条嵌套铁律</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#eight-races-and-invariants"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 八类典型并发 Race 定向防线与状态机不变量</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#config-and-troubleshooting"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 最新配置约束表与分层故障排查手册</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 设计取舍、五条不可违背的不变量与源码精读路线</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-overview"><span class="toc-number">1.</span> <span class="toc-text">1. E2E 心智骨架、五量账本与贯穿全文的 64 GiB 样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#component-boundaries"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 五大组件职责边界与默认装配陷阱</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#five-ledger-metrics"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 五量账本：别把逻辑配额和物理 RSS 混为一谈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#pool-tree"><span class="toc-number">2.</span> <span class="toc-text">2. Query Node 树 ↔ MemoryPool 四级树、触发条件与 Allocator 边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#pool-hierarchy-creation"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 Query PlanNode 执行树 ↔ MemoryPool 四级树（谁建池、谁绑 Reclaimer）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#accounting"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 如何触发 Arbitration：量化冒泡、三条分支与 arbitrationStateCheckCb_</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lifetime"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 反向所有权、Task 析构序与宿主 QueryContextCache</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#local-arbitration"><span class="toc-number">3.</span> <span class="toc-text">3. Local Arbitration vs Global Arbitration：真实边界与完整执行过程</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#three-tier-quota"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 三层配额守恒、双空闲池让行与非线性增长公式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-five-steps"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 一镜到底追踪 Q1 (+64 MiB)：穿透 Local 5 步与 Global 跨查询抢占</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reclaim"><span class="toc-number">4.</span> <span class="toc-text">4. Query 内自救、四层 Reclaimer 与两阶段回收（reclaim + shrink）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#two-phase-reclaim-shrink"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 两阶段回收（reclaim + shrink）算账公式与 Abort 清理协议</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sync-deadlock"><span class="toc-number">5.</span> <span class="toc-text">5. 如何让 Driver 停止执行与「停止粒度」全景拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#why-cooperative-stop"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 为什么绝不能用 OS 信号或强行挂起线程（三个精确反例）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#three-driver-stop-paths"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 三类 Driver 各自的停止路径与 Suspended 真相核实</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stop-granularity"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 停止粒度是什么：四维粒度矩阵一锤定音</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#concurrency-liveness"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 并发仲裁协调：串行控制、超时预算与防活锁&#x2F;饿死</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#diagnostics"><span class="toc-number">6.</span> <span class="toc-text">6. 锁序全景、八类 Race 防线与线上排查手册</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#lock-hierarchy"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 六组核心锁的真实保护域与四条嵌套铁律</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#eight-races-and-invariants"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 八类典型并发 Race 防线与单向状态机不变量</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#config-and-troubleshooting"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 最新配置约束表与分层故障排查手册</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 设计取舍、五条不可违背的不变量与源码精读路线</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -231,22 +233,22 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
 
 <div class="post-body memory-article velox-detailed">
 
-<p>在多租户分析型执行节点上，内存子系统被一条无法妥协的物理约束死死箍住：<strong>单机物理 RAM 是一道硬天花板</strong>（一旦突破，Linux OOM Killer 直接击杀整个 worker 进程，所有并发查询一起陪葬）；与此同时，<strong>多 Query、多 Task、多 Driver 的工作集在毫秒级剧烈震荡</strong>，必须动态借还额度；然而一旦内存告急需要<strong>跨线程强行回收正在运行算子的内存</strong>，哪怕只提前一个微秒去写盘清空别人的 <code>HashTable</code> 或 <code>RowContainer</code>，轻则制造灾难性 Data Race，重则触发 AB-BA 与自等待死锁。</p>
+<p>在多租户分析型执行节点上，内存子系统被一条无法妥协的物理约束死死箍住：<strong>单机物理 RAM 是一道硬天花板</strong>（一旦突破，Linux OOM Killer 直接击杀整个 worker 进程，所有并发查询一起陪葬）；与此同时，<strong>多 Query、多 Task、多 Driver 的工作集在毫秒级剧烈震荡</strong>，必须动态借还额度；然而一旦内存告急需要<strong>跨线程强行回收正在运行算子的内存</strong>，哪怕提前一微秒去写盘清空别人正在改写的 <code>HashTable</code> 或 <code>RowContainer</code>，轻则制造灾难性 Data Race，重则触发 AB-BA 与自等待死锁。</p>
 
-<p>先看两种朴素方案为什么必然崩溃：如果按最大并发数静态切分预算（比如 64 GiB 均分给 16 个查询，每人锁死 4 GiB），当机器上只有 2 个大 Join 在跑时，56 GiB 内存白白闲置却依然频繁落盘甚至 OOM；反过来，如果完全不做分层隔离、所有算子共用一把全局 <code>malloc</code> 计数器，高频 4 KiB 小分配瞬间把全局锁打成热点，更致命的是——当查询 Q1 内存见底时，没有隔离边界就无法判断该暂停谁、按什么顺序挑哪个算子写盘、更无法在不引发死锁的前提下让受害线程停稳。</p>
+<p>两种朴素方案都会在生产环境迅速崩溃：若按最大并发数静态切分预算（比如 64 GiB 均分给 16 个查询，每人锁死 4 GiB），机器只跑 2 个大 Join 时有 56 GiB 闲置却依然频繁落盘甚至 OOM；若不做分层隔离、所有算子共用一把全局 <code>malloc</code> 计数器，高频 4 KiB 分配会把全局锁打成热点，更致命的是——内存见底时没有隔离边界，系统既不知道该暂停谁、按什么顺序挑算子写盘，更无法在不引发死锁的前提下让受害线程停稳。</p>
 
-<p>Velox 内存治理的全部设计，归根结底都在解开<strong>「预算隔离 × 弹性复用 × 安全跨线程抢占回收」</strong>这个三角矛盾。它没有把三件事硬塞进一个分配器，而是把<strong>逻辑配额账本（<code>MemoryPool</code> + <code>MemoryArbitrator</code>）</strong>、<strong>物理存储供应（<code>MemoryAllocator</code>）</strong>与<strong>协作式执行回收（<code>MemoryReclaimer</code>）</strong>彻底正交解耦：末端分级批量预留消掉全局锁热点，顶端单点守恒仲裁实现毫秒级跨查询腾挪，再借由 <code>enterSuspended</code> 挂起协议与 <code>Task::requestPause()</code> 停稳窗口，在不抢占 OS 线程的前提下完成安全的跨线程 Spill 与 Abort。</p>
+<p>Velox 内存治理的全部设计都在同时解开<strong>「预算隔离 × 弹性复用 × 安全跨线程抢占回收」</strong>这个三角矛盾：它把<strong>逻辑配额账本（<code>MemoryPool</code> + <code>MemoryArbitrator</code>）</strong>、<strong>物理存储供应（<code>MemoryAllocator</code>）</strong>与<strong>协作式执行回收（<code>MemoryReclaimer</code>）</strong>彻底正交解耦——末端分级批量预留消掉全局锁热点，顶端单点守恒仲裁实现毫秒级跨查询腾挪，再借由 <code>Task::requestPause()</code> 停稳窗口与 <code>enterSuspended</code> 挂起安全点，在不抢占 OS 线程的前提下完成安全的跨线程 Spill 与 Abort。</p>
 
-<p class="detail-reading-note"><strong>源码基准与阅读说明</strong>：全文类名、方法签名、常量默认值、锁序与源码链接统一核对并固定至 Velox <code>origin/main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/963b0f74f559ba732fb14277908c67f3854c4bbf"><code>963b0f74f</code></a>（含 2026-12-15 合并的 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/commit/12bc3d9c71dbe30c8a6c97af201a08d11eff618b"><code>#20936</code></a> 关闭全局仲裁时外部 <code>shrinkCapacity</code> 修复与部分释放外部记账契约）。本文采用<strong>沙漏结构</strong>：第 1 章立住端到端心智骨架与贯穿全文的 64 GiB 追踪样例；第 2–5 章沿三角矛盾逐层下钻分层账本与 Allocator 边界、Local vs Global 仲裁真实界线、Query 内四层 Reclaimer 与两阶段回收、以及防死锁同步协议；第 6–7 章收拢至锁序全景、八类 Race 防线、排查手册与设计取舍。算子内部落盘格式见 <a href="/2025/11/30/velox-spiller/">Velox Spiller</a>，Driver 状态机可对照 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>。文内 C++ 片段均为 10–25 行热路径验证锚点，教学数值用于状态推演。</p>
+<p class="detail-reading-note"><strong>源码基准与阅读说明</strong>：全文类名、方法签名、常量默认值、锁序与源码链接统一核对并固定至 Velox <code>origin/main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/963b0f74f559ba732fb14277908c67f3854c4bbf"><code>963b0f74f</code></a>（含 2026-12-15 合并的 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/commit/12bc3d9c71dbe30c8a6c97af201a08d11eff618b"><code>#20936</code></a> 关闭全局仲裁时外部 <code>shrinkCapacity</code> 修复与部分释放外部记账契约）。本文采用<strong>沙漏结构</strong>：第 1 章立住端到端心智骨架与贯穿全文的 64 GiB 追踪样例；第 2–5 章依次深挖「Query PlanNode 树 ↔ MemoryPool 四级树与触发条件」「Local vs Global Arbitration 真实边界与全阶段」「Query 内四层 Reclaimer 与两阶段回收」「如何让 Driver 协作停止与四维停止粒度」；第 6–7 章收拢至锁序全景、八类 Race 防线、排查手册与设计取舍。算子内部写盘格式见 <a href="/2025/11/30/velox-spiller/">Velox Spiller</a>，Driver 状态机可对照 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>。</p>
 
 <nav aria-label="文章目录" class="mm-toc">
 <p class="mm-toc-title">目录</p>
 <ol>
 <li><a href="#scope-overview">E2E 心智骨架、五量账本与贯穿全文的 64 GiB 样例</a></li>
-<li><a href="#pool-tree">Pool 树层次、量化预留与 Allocator 正交边界</a></li>
-<li><a href="#local-arbitration">Local Arbitration vs Global Arbitration：真实边界与 SharedArbitrator 全阶段</a></li>
-<li><a href="#reclaim">Query 内自救与 MemoryReclaimer：四层树、两阶段回收与 Abort 协议</a></li>
-<li><a href="#sync-deadlock">核心同步与防死锁协议：enterSuspended、requestPause 与并发仲裁协调</a></li>
+<li><a href="#pool-tree">Query Node 树 ↔ MemoryPool 四级树、触发条件与 Allocator 边界</a></li>
+<li><a href="#local-arbitration">Local Arbitration vs Global Arbitration：真实边界与完整执行过程</a></li>
+<li><a href="#reclaim">Query 内自救、四层 Reclaimer 与两阶段回收（reclaim + shrink）</a></li>
+<li><a href="#sync-deadlock">如何让 Driver 停止执行与「停止粒度」全景拆解</a></li>
 <li><a href="#diagnostics">锁序全景、八类 Race 防线与线上排查手册</a></li>
 <li><a href="#design-tradeoffs">设计取舍、五条不可违背的不变量与源码精读路线</a></li>
 </ol>
@@ -254,9 +256,9 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
 
 <h2 id="scope-overview">1. E2E 心智骨架、五量账本与贯穿全文的 64 GiB 样例</h2>
 
-<p>在扎进锁序与仲裁状态机之前，先用一张图和两张表把整个子系统的角色边界与计量口径锁死：<strong><code>MemoryPool</code> 与 <code>MemoryArbitrator</code> 只管“逻辑配额能不能批”；<code>MemoryAllocator</code> 负责“物理字节与页给不给得出”；<code>MemoryReclaimer</code> 负责“额度不够时怎么把压力安全翻译成执行层落盘或终止”。</strong></p>
+<p>在进入树形结构与同步协议前，先锁定五个组件的正交边界：<strong><code>MemoryPool</code> 与 <code>MemoryArbitrator</code> 只裁决“逻辑配额批不批”；<code>MemoryAllocator</code> 负责“物理字节与页给不给得出”；<code>MemoryReclaimer</code> 负责“配额见底时把压力安全翻译成执行层落盘或终止”。</strong></p>
 
-<h3 id="component-boundaries">1.1 五大组件的职责边界与默认装配陷阱</h3>
+<h3 id="component-boundaries">1.1 五大组件职责边界与默认装配陷阱</h3>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -270,22 +272,22 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
 <tr>
 <td><code>MemoryManager</code></td>
 <td>装配默认 <code>MemoryAllocator</code> 与 <code>MemoryArbitrator</code>；弱引用跟踪全部 query root；托管系统内存池树</td>
-<td>既可显式构造独立实例，也提供进程单例 <code>memoryManager()</code>；它不是查询 root 的强引用拥有者</td>
+<td>既可独立构造也提供进程单例 <code>memoryManager()</code>；不是查询 root 的强引用拥有者</td>
 </tr>
 <tr>
 <td><code>MemoryPool</code></td>
-<td>向上层提供分配/释放/预留接口，维护分级量化记账，在 root 节点执行唯一一次 <code>capacity</code> 准入检查</td>
-<td><code>kAggregate</code> 汇总子树并挂载回收路由，不能直接分配；实际分配与外部记账全部发生在 <code>kLeaf</code></td>
+<td>对外提供分配/释放/预留接口，维护分级量化记账，在 root 节点执行唯一一次 <code>capacity</code> 准入检查</td>
+<td><code>kAggregate</code> 只汇总子树与挂载回收路由，不能直接分配；实际分配与外部记账全在 <code>kLeaf</code></td>
 </tr>
 <tr>
 <td><code>MemoryAllocator</code></td>
-<td>向 OS 申请/释放字节与页，实施独立容量天花板，挂接 <code>AsyncDataCache</code> 时协作驱逐缓存页</td>
-<td>Allocator 有独立于 Arbitrator 的限额检查；它返回 <code>nullptr</code> 可能是缓存/系统池占满，不等同物理 RAM 耗尽</td>
+<td>向 OS 申请/释放字节与页，实施独立容量上限，挂接 <code>AsyncDataCache</code> 时协作驱逐缓存页</td>
+<td>Allocator 有独立于 Arbitrator 的限额检查；返回 <code>nullptr</code> 可能是缓存/系统池占满，不等同 RAM 耗尽</td>
 </tr>
 <tr>
 <td><code>MemoryArbitrator</code></td>
 <td>掌管受控 query root 的逻辑 <code>capacity</code> 授予、收缩与跨查询腾挪</td>
-<td>调大/调小 <code>capacity</code> 是<strong>纯账本操作</strong>，本身不调用 <code>malloc/mmap</code>，也不直接写盘</td>
+<td>调整 <code>capacity</code> 是<strong>纯账本操作</strong>，本身不调用 <code>malloc/mmap</code>，也不直接写盘</td>
 </tr>
 <tr>
 <td><code>MemoryReclaimer</code></td>
@@ -295,7 +297,7 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
 </tbody>
 </table></div>
 
-<p>启动装配时有两个极易踩坑的默认行为：第一，在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L47"><code>createAllocator()</code></a> 中默认创建 <code>MallocAllocator</code>，仅显式设置 <code>useMmapAllocator = true</code> 才启用 <code>MmapAllocator</code>；第二，在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L67"><code>createArbitrator()</code></a> 中，仲裁总配额取 <code>std::min(options.arbitratorCapacity, options.allocatorCapacity)</code>，但若 <code>arbitratorKind</code> 留空，默认构造的是 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryArbitrator.cpp#L79"><code>NoopArbitrator</code></a>——它直接把新 root 的 <code>capacity</code> 设死为 <code>maxCapacity</code>，完全不做跨查询仲裁。生产部署必须显式注册并配置 <code>kind = "SHARED"</code> 才会激活 <code>SharedArbitrator</code>。</p>
+<p>启动装配时务必核对两个默认行为：① <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L47"><code>createAllocator()</code></a> 默认构造 <code>MallocAllocator</code>，仅显式置 <code>useMmapAllocator = true</code> 才切到 <code>MmapAllocator</code>；② <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L67"><code>createArbitrator()</code></a> 将总仲裁额度取 <code>std::min(options.arbitratorCapacity, options.allocatorCapacity)</code>，且若 <code>arbitratorKind</code> 为空会构造 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryArbitrator.cpp#L79"><code>NoopArbitrator</code></a>（直接把新 root <code>capacity</code> 设死为 <code>maxCapacity</code>，完全不做跨查询仲裁），生产环境必须显式注册并配置 <code>kind = "SHARED"</code> 启用 <code>SharedArbitrator</code>。</p>
 
 <figure class="mm-figure">
 <div aria-label="图 1，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
@@ -304,9 +306,7 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
 <figcaption>图 1：<code>MemoryManager</code> 全局拓扑与两棵内存池树边界。查询树挂入 <code>SharedArbitrator</code> 参与跨查询仲裁；<code>__sys_root__</code> 旁路仲裁但默认共用同一个 <code>MemoryAllocator</code>；<code>CustomMemoryResource</code> 则自带独立 Allocator 与 Arbitrator。 <a href="/images/velox-memory-pool-arbitration/architecture.svg">打开原图</a></figcaption>
 </figure>
 
-<h3 id="five-ledger-metrics">1.2 五量账本：别把配额、预留和物理 RSS 混为一谈</h3>
-
-<p>排查内存问题时，90% 的误判来自把“账本配额”直接当成“物理常驻内存”。把这五个观测量拆开看，所有数字立刻各归其位：</p>
+<h3 id="five-ledger-metrics">1.2 五量账本：别把逻辑配额和物理 RSS 混为一谈</h3>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -314,49 +314,44 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
 <th>观测量</th>
 <th>源码口径与观测层级</th>
 <th>真正回答的问题</th>
-<th>绝对不能直接画等号的对象</th>
+<th>不可直接画等号的对象</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>used</code></td>
-<td>Leaf 的 <code>usedReservationBytes_</code>；Aggregate 递归汇总所有子孙 leaf（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L850"><code>usedBytes()</code></a>）</td>
+<td>Leaf 的 <code>usedReservationBytes_</code>；Aggregate 递归汇总子孙 leaf（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L850"><code>usedBytes()</code></a>）</td>
 <td>实际已分配（含对齐）及经 <code>reportExternalAllocation</code> 上报的字节数</td>
 <td>不等于向父链占住的 <code>reserved</code>，也不等于进程 RSS</td>
 </tr>
 <tr>
 <td><code>reserved</code></td>
 <td>每层的 <code>reservationBytes_</code>（leaf 经 <code>quantizedSize</code> 向上取整，aggregate 汇总子树）</td>
-<td>该子树已经向上游锁定了多少记账额度</td>
-<td>内含尚未消费的量化余量；也不代表物理页都已发生缺页驻留</td>
+<td>该子树已经向上游锁定的记账额度</td>
+<td>内含未消费的量化余量；也不代表物理页全已缺页驻留</td>
 </tr>
 <tr>
 <td><code>capacity</code></td>
 <td><strong>仅 Root 维护</strong>的 <code>capacity_</code>（由 Arbitrator 经 <code>grow / shrink</code> 动态调整）</td>
-<td>Arbitrator 此刻授予整棵查询树的总逻辑额度</td>
-<td>改 <code>capacity</code> 零物理页分配；<code>used</code> 下降也不会自动缩小 <code>capacity</code></td>
+<td>Arbitrator 此刻授予整棵查询树的逻辑总额度</td>
+<td>改 <code>capacity</code> 零物理页分配；<code>used</code> 下降也不会自动缩 <code>capacity</code></td>
 </tr>
 <tr>
 <td><code>maxCapacity</code></td>
 <td><strong>仅 Root 维护</strong>的 <code>maxCapacity_</code>（创建时确定，子 pool 沿父链读取）</td>
-<td>单个查询永远不可突破的硬上限契约</td>
+<td>单查询永远不可突破的硬上限契约</td>
 <td>可大于 <code>arbitrator.capacity_</code>（默认 <code>kMaxMemory</code>）</td>
 </tr>
 <tr>
 <td>进程 <code>RSS</code></td>
 <td>OS 页表统计的常驻物理内存</td>
 <td>进程实际消耗的物理 RAM</td>
-<td>叠加了延迟缺页、Allocator 缓存页、<code>AsyncDataCache</code>、<code>__sys_root__</code> 与非池化分配</td>
+<td>叠加延迟缺页、Allocator 缓存、<code>AsyncDataCache</code>、<code>__sys_root__</code> 与非池化分配</td>
 </tr>
 </tbody>
 </table></div>
 
-<p>常态下，一棵有限查询 root 严格满足 <strong><code>0 &lt;= used &lt;= reserved &lt;= capacity &lt;= maxCapacity</code></strong>，但要牢记三条高频例外与衍生口径：</p>
-<ul>
-<li><strong>仲裁期临时超支豁免</strong>：当线程处于仲裁上下文（<code>underMemoryArbitration() == true</code>）时，<code>maybeIncrementReservation()</code> 允许 <code>reservationBytes_ + size &gt; capacity_</code>，确保回收或写盘本身申请小缓冲区时不会再触发嵌套仲裁死锁。</li>
-<li><strong>三个易混衍生接口</strong>：Leaf 的 <code>availableReservation() = reservationBytes_ - usedReservationBytes_</code> 是留在本地免锁消费的量化余量；<code>freeBytes()</code> 在有限 root 上是 <code>max(0, capacity_ - reservationBytes_)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1180"><code>freeBytes()</code></a>），任意子 pool 调用都返回其 root 的空闲配额；Leaf 的 <code>minReservationBytes_</code> 仅是 <code>maybeReserve()</code> 锁定的本地预留地板，与 Arbitrator 的全局保留池毫无关系。</li>
-<li><strong>Aggregate 峰值与累计口径</strong>：Aggregate 的 <code>peakBytes_</code> 与 <code>cumulativeBytes_</code> 在 reservation 增量上传时更新（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1051"><code>incrementReservationLocked()</code></a>），而非每次精确 <code>allocate()</code> 时更新，因此不能直接把不同层级的 <code>cumulativeBytes</code> 累加等同于底层 <code>malloc</code> 字节流。</li>
-</ul>
+<p>常态下有限查询 root 满足 <strong><code>0 &lt;= used &lt;= reserved &lt;= capacity &lt;= maxCapacity</code></strong>，仅三处关键例外与衍生口径须记牢：① 线程处于仲裁上下文（<code>underMemoryArbitration() == true</code>）时，<code>maybeIncrementReservation()</code> 豁免允许 <code>reservationBytes_ + size &gt; capacity_</code>，防止回收/写盘自身申请小缓冲时触发嵌套仲裁死锁；② Leaf 的 <code>availableReservation() = reservationBytes_ - usedReservationBytes_</code> 是本地免锁余量，<code>freeBytes()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1180"><code>MemoryPool.cpp:1180</code></a>）一律返回 root 口径的 <code>max(0, capacity_ - reservationBytes_)</code>，而 Leaf 的 <code>minReservationBytes_</code> 仅是 <code>maybeReserve()</code> 锁定的本地预留地板；③ Aggregate 的 <code>peakBytes_ / cumulativeBytes_</code> 在 reservation 增量上传时更新（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1051"><code>L1051</code></a>），不等同逐字节 <code>malloc</code> 累计。</p>
 
 <figure class="mm-figure">
 <div aria-label="图 2，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
@@ -367,103 +362,104 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
 
 <div class="detail-example-box" id="running-example">
 <p style="margin-top:0;"><strong>贯穿全文的 64 GiB 追踪样例（Running Example）</strong></p>
-<p>单台 Worker 节点配置 <code>allocatorCapacity = 72 GiB</code>、<code>SharedArbitrator::capacity_ = 64 GiB</code>（留出 <code>8 GiB</code> 配置口径余量给 <code>__sys_root__</code> 与缓存），全局保留池 <code>reserved-capacity = 4 GiB</code>、单查询最低保障 <code>memory-pool-reserved-capacity = 512 MiB</code>，其余均取代码默认（<code>init = 256 MiB</code>、<code>fastLimit = 512 MiB</code>、<code>slowRatio = 25%</code>、<code>minFree = min(25%, 128 MiB)</code>、<code>minReclaim = max(25%, 128 MiB)</code>、<code>globalReclaimPct = 10%</code> 即单轮下限 <code>6.4 GiB</code>、<code>maxArbitrationTime = 5m</code>）。此时节点上并发跑着两个查询：</p>
+<p>单台 Worker 配置 <code>allocatorCapacity = 72 GiB</code>、<code>SharedArbitrator::capacity_ = 64 GiB</code>（留 <code>8 GiB</code> 配置口径余量给 <code>__sys_root__</code> 与缓存），全局保留池 <code>reserved-capacity = 4 GiB</code>、单查询最低保障 <code>memory-pool-reserved-capacity = 512 MiB</code>，其余取代码默认（<code>init = 256 MiB</code>、<code>fastLimit = 512 MiB</code>、<code>slowRatio = 25%</code>、<code>minFree = min(25%, 128 MiB)</code>、<code>minReclaim = max(25%, 128 MiB)</code>、<code>globalReclaimPct = 10%</code> 即单轮下限 <code>6.4 GiB</code>、<code>maxArbitrationTime = 5m</code>）。此时节点并发跑着两个查询：</p>
 <ul style="margin-bottom:0;">
-<li><strong>查询 <code>Q1</code>（<code>participantId = 1</code>，较老查询，<code>maxCapacity = 40 GiB</code>）</strong>：包含 2 个活跃 Task——<code>Task 1A</code>（<code>HashBuild</code> + <code>HashProbe</code>，4 Drivers）与 <code>Task 1B</code>（<code>HashAggregation</code>，4 Drivers，可回收）。当前 <code>capacity = 24 GiB (24,576 MiB)</code>、<code>reserved = 24,528 MiB</code>（root 剩余空闲 <code>freeBytes() = 48 MiB</code>）。</li>
-<li><strong>查询 <code>Q2</code>（<code>participantId = 2</code>，较新查询，<code>maxCapacity = 48 GiB</code>）</strong>：包含 1 个重型 <code>Task 2A</code>（<code>OrderBy</code> / <code>HashAggregation</code>，8 Drivers，可回收）。当前 <code>capacity = 36 GiB</code>、<code>reserved = 35 GiB + 896 MiB</code>（root 剩余空闲仅 <code>128 MiB</code>）。</li>
-<li><strong>全局账本守恒校验</strong>：<code>Q1 (24 GiB) + Q2 (36 GiB) + freeNonReserved (0 GiB) + freeReserved (4 GiB) == 64 GiB</code>。</li>
-<li><strong>触发事件</strong>：<code>Task 1A</code> 中 Driver 0 的 <code>HashBuild</code> 算子（LeafPool <code>op.node2.0.0.HashBuild</code>，已用 <code>512 MiB</code>）哈希表翻倍，调用 <strong><code>leaf-&gt;allocate(64 MiB)</code></strong>——接下来四章，我们全程盯住这笔 <strong>64 MiB</strong> 申请如何穿透池树、触发仲裁、绕过死锁、跨查询抢回额度并安全落地。</li>
+<li><strong>查询 <code>Q1</code>（<code>participantId = 1</code>，较老查询，<code>maxCapacity = 40 GiB</code>）</strong>：包含 <code>Task 1A</code>（<code>Pipeline 0: TableScan → HashBuild</code>、<code>Pipeline 1: Exchange → HashProbe</code>，各 4 Drivers）与 <code>Task 1B</code>（<code>FilterProject → HashAggregation</code>，4 Drivers，可回收）。当前 <code>capacity = 24 GiB (24,576 MiB)</code>、<code>reserved = 24,528 MiB</code>（root 剩余空闲 <code>48 MiB</code>）。</li>
+<li><strong>查询 <code>Q2</code>（<code>participantId = 2</code>，较新查询，<code>maxCapacity = 48 GiB</code>）</strong>：包含 <code>Task 2A</code>（<code>OrderBy / HashAggregation</code>，8 Drivers，可回收）。当前 <code>capacity = 36 GiB</code>、<code>reserved = 35 GiB + 896 MiB</code>（root 剩余空闲仅 <code>128 MiB</code>）。</li>
+<li><strong>全局守恒账本</strong>：<code>Q1 (24 GiB) + Q2 (36 GiB) + freeNonReserved (0 GiB) + freeReserved (4 GiB) == 64 GiB</code>。</li>
+<li><strong>触发事件</strong>：<code>Task 1A</code> 中 Driver 0（下文称 <strong>Driver A</strong>）的 <code>HashBuild</code> 算子（<code>op.N2.0.0.HashBuild</code>，已用 <code>512 MiB</code>）哈希表翻倍，调用 <strong><code>leaf-&gt;allocate(64 MiB)</code></strong>——后续四章一镜到底追踪这笔 <strong>64 MiB</strong> 申请如何穿透池树、触发仲裁、让三类 Driver 安全停稳并抢回额度。</li>
 </ul>
 </div>
 
-<h2 id="pool-tree">2. Pool 树层次、量化预留与 Allocator 正交边界</h2>
+<h2 id="pool-tree">2. Query Node 树 ↔ MemoryPool 四级树、触发条件与 Allocator 边界</h2>
 
-<p><strong>问题场景</strong>：如果 <code>Q1</code> 和 <code>Q2</code> 共有 16 条 Driver 线程，每条线程每秒做数万次 4 KiB ~ 64 KiB 的向量缓冲区分配，该如何既把账精确记到每个算子头上，又不把 <code>Q1</code> Root 的锁打成多核串行瓶颈？</p>
+<p><strong>问题场景</strong>：一个 Query 在单台 Worker 上往往同时跑着多个 Stage 对应的 <code>Task</code>、每个 <code>Task</code> 拆出多条 <code>Pipeline</code>、每条 <code>Pipeline</code> 挂着一串 <code>PlanNode</code>、每个 <code>PlanNode</code> 又实例化为多个并发 <code>Driver</code> 上的 <code>Operator</code>。内存池树应该怎样与执行拓扑对齐，才能同时做到<strong>“细粒度算子记账不打热点锁 + 查询级配额统一裁决 + 精准按 Task 停稳并按算子落盘”</strong>？</p>
 
-<p><strong>朴素解崩在哪里</strong>：设想所有算子每次 <code>allocate(4 KiB)</code> 都直接顺着 <code>Operator → Node → Task → Root</code> 逐层加锁更新并检查 <code>capacity</code>。一次 4 KiB 分配触发 4 次互斥锁加解锁、把 4 个共享缓存行在多个 CPU 核心间反复乒乓失效；如果 <code>HashBuild</code> 累计分配 64 MiB，用 4 KiB 步长要冲到 Root <strong>16,384 次</strong>！</p>
+<h3 id="pool-hierarchy-creation">2.1 Query PlanNode 执行树 ↔ MemoryPool 四级树（谁建池、谁绑 Reclaimer）</h3>
 
-<p><strong>算账对照与真实解法</strong>：Velox 用两道设计直接把跨层同步削掉 3 个数量级——<strong>① 四层树形归属 + 唯一 Root 检查点</strong>（只在 Root 验 <code>capacity_</code>，中间层只透传汇总）；<strong>② Leaf 侧三档分级量化预留</strong>（按 <code>1 MiB / 4 MiB / 8 MiB</code> 批量向父链批货，小分配全在本地消化）。同样的 64 MiB 累积分配，以 <code>8 MiB</code> 档位最多向 Root 汇报 <strong>8 次</strong>（对比 16,384 次，跨层锁竞争直接压降 <strong>2,048 倍</strong>）；而对于本次直接申请的 <code>64 MiB</code>，因为 <code>64 MiB</code> 已是 <code>8 MiB</code> 的整数倍，Leaf 一次性向上提交 <code>+64 MiB</code> 预留增量。</p>
-
-<h3 id="pool-hierarchy-creation">2.1 四层执行树的建池顺序、特化节点与系统/自定义池边界</h3>
-
-<p>默认查询执行采用 <code>Query Root → Task → Node → Operator</code> 四层树（注意<strong>没有单独的 Driver Pool 层</strong>，<code>pipelineId</code> 与 <code>driverId</code> 仅编在 leaf 名称里用于定位）：</p>
-
-<pre class="detail-trace"><code>MemoryManager
-  └── Root Pool        "query.&lt;queryId&gt;.&lt;seq&gt;" (或宿主注入)      kAggregate — 唯一 capacity 持有与检查点 (Q1: 24 GiB)
-        └── Task Pool  "task.&lt;taskId&gt;"                           kAggregate — Task pause / resume 停稳边界 (Task 1A / 1B)
-              └── Node Pool  "node.&lt;planNodeId&gt;"                 kAggregate — 懒建，同 planNodeId 跨 Driver 共享
-                    ├── Op Pool "op.node2.0.0.HashBuild"         kLeaf      — Driver 0 算子实例分配入口 (本次请求 64 MiB)
-                    └── Op Pool "op.node2.0.1.HashBuild"         kLeaf      — Driver 1 算子实例分配入口</code></pre>
-
-<ul>
-<li><strong>Root Pool（Query 级）</strong>：<code>QueryCtx::Builder::build()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.cpp#L78"><code>QueryCtx.cpp:78</code></a>）未收到宿主注入 pool 时，经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.h#L566"><code>QueryCtx::initPool()</code></a> 创建 root（初建 <code>capacity = 0</code>，再由 <code>arbitrator_-&gt;addPool()</code> 授初始额度），随后在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.cpp#L182"><code>maybeSetReclaimer()</code></a> 中按需安装 <code>QueryCtx::MemoryReclaimer</code>（保留宿主自定义 reclaimer）。同一 worker 上属于同一查询的 <code>Task 1A</code> 与 <code>Task 1B</code> 共享同一个 <code>QueryCtx</code> 与 root。</li>
-<li><strong>Task Pool</strong>：在 <code>Task::init()</code> 中经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L836"><code>Task::initTaskPool()</code></a> 同步建出并挂 <code>Task::MemoryReclaimer</code>，同时经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L843"><code>initCustomTaskPools()</code></a> 同步建出自定义资源 task 子池。</li>
-<li><strong>Node Pool（懒建 + 特化）</strong>：直到算子实例构造时才在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L861"><code>Task::getOrAddNodePool()</code></a> 按 <code>planNodeId</code> 懒创建，默认挂 <code>ParallelMemoryReclaimer(queryCtx_-&gt;spillExecutor())</code>。对 <code>HashBuild / HashProbe</code> 等 HashJoin 算子，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L901"><code>Task::getOrAddJoinNodePool()</code></a> 按 <code>splitGroupId</code> 建池并挂 <code>HashJoinMemoryReclaimer</code>，统一协调跨 pipeline 共享哈希表的回收。</li>
-<li><strong>Operator Pool（Leaf）</strong>：由 <code>OperatorCtx</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L32"><code>Operator.cpp:32</code></a>）调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L1017"><code>Task::addOperatorPool()</code></a> 建为 <code>kLeaf</code>（每个 Driver 的每个算子实例独享）。Connector 子池由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L1035"><code>Task::addConnectorPoolLocked()</code></a> 创建，ExchangeClient 也持有独立 leaf。</li>
-</ul>
-
-<p id="system-and-custom-pools"><strong>两类容易混算的特殊池边界</strong>：① <strong><code>__sys_root__</code> 系统池树</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L144"><code>Memory.cpp:144</code></a>）：挂只返回 0 的 <code>SysMemoryReclaimer</code>、不注册到 <code>SharedArbitrator</code>、<code>maxCapacity = kMaxMemory</code>，下设 <code>__sys_spilling__ / __sys_caching__ / __sys_tracing__</code>。注意 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L349"><code>MemoryManager::addLeafPool()</code></a> 建出的是 <code>__sys_root__</code> 下的 leaf，完全绕过查询配额，算子绝不可误调；同时它默认共享 <code>allocator_</code>，因此我们样例里 <code>72 GiB - 64 GiB = 8 GiB</code> 是配置口径预留空间而非预 <code>mmap</code> 物理页。② <strong><code>CustomMemoryResource</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L292"><code>addCustomRootPool()</code></a>）：供异构硬件/独立存储池自带独立的 Allocator 与 Arbitrator（<code>#20936</code> 已修正测试工具 <code>testingRunArbitration()</code> 直接对 <code>pool-&gt;arbitrator()</code> 收缩而非误收缩 manager 默认仲裁器）。</p>
-
-<h3 id="lifetime">2.2 反向所有权、Task 析构序与宿主 QueryContextCache</h3>
-
-<p>Pool 树的逻辑父子关系和 C++ 强引用方向恰好<strong>相反</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.h#L618"><code>MemoryPool.h:618-636</code></a>）：父池 <code>children_</code> 存 <code>weak_ptr</code>，子池 <code>parent_</code> 持 <code>shared_ptr</code>；<code>MemoryManager::pools_</code> 与 <code>ArbitrationParticipant::poolWeakPtr_</code> 也只存 <code>weak_ptr</code>，后台回收选中候选时经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L117"><code>ArbitrationParticipant::lock()</code></a> 构造 <code>ScopedArbitrationParticipant</code> 临时升级为 <code>shared_ptr</code> 保活全程。在执行层（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.h#L1447"><code>Task.h:1447</code></a>），<code>Task</code> 借 <code>pool_</code> 与 <code>childPools_</code> 统一强持所有执行子池，Operator 仅持裸指针 <code>pool_</code>——于是 <code>op-&gt;close()</code> 只归还多余预留而不销毁池，允许不同 Driver 零拷贝共享 Vector/Buffer 到整个 Task 析构。</p>
+<p>对照 Velox 官方内存架构与 <code>963b0f74f</code> 源码，Velox 没有为 <code>Driver</code> 单独建一层池（<code>pipelineId</code> 与 <code>driverId</code> 直接编码进叶池名称 <code>op.&lt;planNodeId&gt;.&lt;pipelineId&gt;.&lt;driverId&gt;.&lt;operatorType&gt;</code>），而是建立了一棵与执行计划严格 1:1 对应的<strong>四级树</strong>——前三级全为 <code>kAggregate</code>（只汇总账本与承载回收路由，调用 <code>allocate()</code> 会直接断言失败），仅第四级 <code>kLeaf</code> 执行真实存储分配：</p>
 
 <figure class="mm-figure">
 <div aria-label="图 3，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
-<img alt="父 pool 用 weak_ptr 跟踪孩子，孩子用 shared_ptr 保活父亲。Task 保留执行子池；仲裁期间 scoped participant 另行保活 root。" loading="lazy" src="/images/velox-memory-pool-arbitration/lifetime.svg">
+<img alt="左侧展示 QueryCtx、Task、Pipeline、PlanNode 与多 Driver 算子执行拓扑；右侧 1:1 映射 Root、Task、Node 与 Operator Leaf 四级内存池树、各级 MemoryReclaimer 以及自底向上触发流与自顶向下回收流。" loading="lazy" src="/images/velox-memory-pool-arbitration/query-pool-tree.svg">
 </div>
-<figcaption>图 3：Pool 树反向强弱引用与四步解耦退出链路。释放 Buffer、退预留、<code>shrink</code> 归还 <code>capacity</code>、析构池是四个相互独立事件；残留 child pool 或后台 <code>ScopedArbitrationParticipant</code> 均可让 root 活得比 <code>QueryCtx</code> 更久。 <a href="/images/velox-memory-pool-arbitration/lifetime.svg">打开原图</a></figcaption>
+<figcaption>图 3：Query PlanNode 执行树 ↔ MemoryPool 四级层级树与双向仲裁主干流对照。左侧是 <code>Q1</code> 的执行拓扑（<code>Task 1A</code> 双 Pipeline Join + <code>Task 1B</code> 聚合），右侧 1:1 映射四级池树与各级 <code>MemoryReclaimer</code>；红色粗实线为自底向上 <code>reserve → growCapacity</code> 触发流，绿色粗实线为自顶向下 <code>Task Pause → Operator Spill</code> 回收流。 <a href="/images/velox-memory-pool-arbitration/query-pool-tree.svg">打开原图</a></figcaption>
 </figure>
-
-<p>子池在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L472"><code>~MemoryPoolImpl()</code></a> 中调 <code>parent-&gt;dropChild(this)</code> 并对 <code>used / reserved / minReservation</code> 做泄漏断言（绝非自动 GC）；Root 析构触发 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L367"><code>MemoryManager::dropPool()</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L485"><code>SharedArbitrator::removePool()</code></a> 收回全部剩余 <code>capacity</code>。因此 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L592"><code>Task::~Task()</code></a> 必须严格自底向上按 <code>drivers_.clear()</code>（释放 buffer）→ <code>nodePools_.clear()</code>（清空裸索引）→ <code>childPools_.clear()</code>（析构 Op/Node 池）→ <code>pool_.reset()</code>（析构 Task 池）→ <code>queryCtx_.reset()</code>（归零析构 Root）清理。宿主侧（如 Presto Native <code>QueryContextCache</code>）仅对 <code>QueryCtx</code> 存 <code>weak_ptr</code>，缓存满时只淘汰失效项否则翻倍扩容，且给新 root 追加单调递增 <code>poolId</code> 后缀，防止被后台仲裁短暂保活的旧 root 撞名。</p>
-
-<h3 id="accounting">2.3 分级量化、单一 Root 检查点与 Allocator 正交回滚</h3>
-<span class="legacy-anchor" id="quantized-reservation" aria-hidden="true"></span>
-<span class="legacy-anchor" id="single-checkpoint" aria-hidden="true"></span>
-<span class="legacy-anchor" id="allocator-boundary" aria-hidden="true"></span>
-
-<p>追踪 <code>Q1</code> 中 <code>HashBuild</code> 的 <code>leaf-&gt;allocate(64 MiB)</code>，先看 Leaf 侧的 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.h#L549"><code>quantizedSize()</code></a> 三档批量步长：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
-<th>Leaf 新总需求范围</th>
-<th>量化步长</th>
-<th>对我们的样例与高频小分配的影响</th>
+<th>Pool 层级与类型</th>
+<th>创建入口与时机（<code>963b0f74f</code>）</th>
+<th>绑定的 <code>MemoryReclaimer</code> 与核心职责</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>&lt; 16 MiB</code></td>
-<td><code>1 MiB</code></td>
-<td>首次申请对齐后 100 KiB 向上预留 1 MiB（Allocator 仍只分 100 KiB），后续小分配直接吃掉本地 924 KiB 余量</td>
+<td><strong>L1: Root Pool</strong><br><code>kAggregate</code>（Query 级）</td>
+<td><code>QueryCtx::Builder::build()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.cpp#L78"><code>QueryCtx.cpp:78</code></a>）→ <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.h#L566"><code>initPool()</code></a>（初建 <code>cap=0</code>，交 <code>addPool()</code> 授初值）</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.cpp#L182"><code>maybeSetReclaimer()</code></a> 挂 <code>QueryCtx::MemoryReclaimer</code>（保留宿主自定义）；在仲裁器侧映射为 <code>ArbitrationParticipant</code>，是整棵树<strong>唯一 <code>capacity_</code> 检查点</strong></td>
 </tr>
 <tr>
-<td><code>16 MiB ~ &lt; 64 MiB</code></td>
-<td><code>4 MiB</code></td>
-<td>中等工作集进一步降低跨层汇报频率</td>
+<td><strong>L2: Task Pool</strong><br><code>kAggregate</code>（Task 级）</td>
+<td><code>Task::init()</code> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L836"><code>Task::initTaskPool()</code></a>（同步建出自定义资源子池 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L843"><code>initCustomTaskPools()</code></a>）</td>
+<td>挂 <code>Task::MemoryReclaimer</code>：负责 <strong>Task 级 <code>requestPause()</code> 停稳窗口与 <code>Task::resume()</code></strong>，是跨线程回收的安全边界</td>
 </tr>
 <tr>
-<td><code>&gt;= 64 MiB</code></td>
-<td><code>8 MiB</code></td>
-<td>本例 <code>HashBuild</code> 已有 512 MiB，再加 64 MiB 落在此档，精确提交 <code>+64 MiB</code> 预留增量</td>
+<td><strong>L3: PlanNode Pool</strong><br><code>kAggregate</code>（算子组级）</td>
+<td>算子构造时<strong>懒建</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L861"><code>getOrAddNodePool()</code></a>（同 <code>planNodeId</code> 跨 Driver 共享）；HashJoin 走 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L901"><code>getOrAddJoinNodePool()</code></a> 按 <code>splitGroupId</code> 合并 Build+Probe</td>
+<td>普通节点挂 <code>ParallelMemoryReclaimer(spillExecutor)</code>（1+N 并行回收同节点多 Driver）；HashJoin 挂专属 <code>HashJoinMemoryReclaimer</code> 协调跨 Pipeline 共享哈希表</td>
+</tr>
+<tr>
+<td><strong>L4: Operator / Exchange / Connector</strong><br><code>kLeaf</code>（分配末端）</td>
+<td><code>OperatorCtx</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L32"><code>Operator.cpp:32</code></a>）→ <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L1017"><code>addOperatorPool()</code></a> 建 <code>kLeaf</code>；ExchangeClient 经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L1067"><code>addExchangeClientPool()</code></a> 建 <code>kLeaf</code>；Connector 经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L1035"><code>addConnectorPoolLocked()</code></a> 在 Node 下建 <code>kAggregate</code> 再由 Connector 自建内部 Leaf</td>
+<td>每个算子在 <code>Driver::initializeOperators()</code> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L138"><code>Operator::maybeSetReclaimer()</code></a> 统一绑定 <code>Operator::MemoryReclaimer</code>（见下方关键区分）</td>
 </tr>
 </tbody>
 </table></div>
 
-<p>此外，算子写入大块状态前可调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L906"><code>maybeReserve(increment)</code></a> 按 <code>8 MiB</code> 向上取整显式锁定 <code>minReservationBytes_</code>（失败返回 <code>false</code> 提示算子自主 spill，但若 <code>aborted()</code> 为真必须重抛异常），直到调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1059"><code>release()</code></a> 才清零地板归还多余预留。在线程安全 leaf 上，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L938"><code>reserveThreadSafe()</code></a> 坚持<strong>“锁内算增量 → 释放本地 <code>mutex_</code> 再沿父链冲到 Root → 回锁重检（冲突计入 <code>numCollisions_</code>）”</strong>，绝不持 leaf 锁进入慢速仲裁。</p>
+<p><strong>为什么 <code>FilterProject</code> / <code>TableScan</code> 不可 Spill，却依然绑定了 <code>Operator::MemoryReclaimer</code>？</strong> 核对 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L138"><code>Operator::maybeSetReclaimer()</code></a> 可见：只要父 Node Pool 有 reclaimer，<strong>所有算子都会在 <code>initialize()</code> 时绑定 <code>Operator::MemoryReclaimer</code></strong>——原因在于 <code>Operator::MemoryReclaimer</code> 承担着<strong>双职责</strong>：一是任何算子（包括无状态的 <code>FilterProject</code> 输出缓冲扩容或 <code>TableScan</code> 解码）一旦在 <code>allocate()</code> 时触发仲裁，都必须经由它的 <code>enterArbitration()</code> 把当前 Driver 挂起防死锁；二是真正执行落盘回收时，才由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.h#L432"><code>Operator::canReclaim()</code></a>（默认等价 <code>canSpill() = spillConfig_.has_value()</code>）把关——只有 <code>HashBuild</code>、<code>HashProbe</code>、<code>HashAggregation</code>、<code>OrderBy</code>、<code>Window</code>、<code>RowNumber</code>、<code>TopNRowNumber</code>、<code>MarkDistinct</code>、<code>TableWriter</code> 等有状态且启用了 <code>spillConfig_</code> 的算子返回 <code>true</code> 并实现 <code>op_-&gt;reclaim()</code>；<code>FilterProject</code> / <code>TableScan</code> 等无累积容器算子返回 <code>false</code>（<code>reclaimableBytes() == 0</code>），回收阶段直接跳过。</p>
 
-<p>到达 <code>Q1</code> Root 后，整个池树<strong>唯一一次 <code>capacity</code> 裁决</strong>发生在这里——对于我们的样例，<code>24,528 MiB + 64 MiB &gt; 24,576 MiB</code> 且当前不在仲裁上下文，于是直接返回 <code>false</code> 进入 <code>growCapacity()</code>：</p>
+<p id="system-and-custom-pools"><strong>两类旁路池边界</strong>：① <strong><code>__sys_root__</code> 系统池树</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L144"><code>Memory.cpp:144</code></a>）：挂只返 0 的 <code>SysMemoryReclaimer</code>、不进 <code>SharedArbitrator</code>，下设 <code>__sys_spilling__</code>（供落盘排序/压缩暂存）、<code>__sys_caching__</code>、<code>__sys_tracing__</code>。注意 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L349"><code>MemoryManager::addLeafPool()</code></a> 建在 <code>__sys_root__</code> 下会绕过查询配额，查询算子严禁误调；它默认共用 <code>allocator_</code>，故样例中 <code>72 GiB - 64 GiB = 8 GiB</code> 是配置口径余量而非预 <code>mmap</code> 物理页。② <strong><code>CustomMemoryResource</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L292"><code>addCustomRootPool()</code></a>）：异构硬件自带独立 Allocator 与 Arbitrator（<code>#20936</code> 已修正测试工具直接收缩 <code>pool-&gt;arbitrator()</code>）。</p>
 
-<p class="detail-code-label">验证锚点（963b0f74f）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1009">MemoryPool.cpp:1009-1049</a>（Root 单一检查点与防重入闸门）</p>
+<h3 id="accounting">2.2 如何触发 Arbitration：量化冒泡、三条分支与 <code>arbitrationStateCheckCb_</code></h3>
+<span class="legacy-anchor" id="quantized-reservation" aria-hidden="true"></span>
+<span class="legacy-anchor" id="single-checkpoint" aria-hidden="true"></span>
+<span class="legacy-anchor" id="allocator-boundary" aria-hidden="true"></span>
+
+<p><strong>算账推导（为什么不能每次 <code>allocate</code> 都查 Root）</strong>：如果 <code>HashBuild</code> 以 4 KiB 步长累计分配 64 MiB 且每次都沿四级树锁到 Root，跨层加锁高达 <strong>16,384 次</strong>。Velox 在 Leaf 侧用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.h#L549"><code>quantizedSize()</code></a> 实施三档批货——需求 <code>&lt; 16 MiB</code> 按 <strong><code>1 MiB</code></strong> 取整、<code>16~64 MiB</code> 按 <strong><code>4 MiB</code></strong>、<code>&gt;= 64 MiB</code> 按 <strong><code>8 MiB</code></strong>——同样的 64 MiB 最多向 Root 汇报 <strong>8 次</strong>（锁竞争压降 <strong>2,048 倍</strong>）。大块写入前算子也可调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L906"><code>maybeReserve()</code></a> 按 <code>8 MiB</code> 向上锁定 <code>minReservationBytes_</code>（失败返 <code>false</code> 提示自主 spill，若 <code>aborted()</code> 必重抛），直至 <code>release()</code> 归还。</p>
+
+<p>无论是字节接口（<code>allocate / allocateAligned / reallocate</code>，见 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L530"><code>MemoryPool.cpp:530, 601</code></a>）、页接口（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L717"><code>allocateNonContiguous</code></a> 通过回调 <code>preAllocate=true</code> 触发 <code>reserve</code>，以及 <code>allocateContiguous</code>），还是 <code>maybeReserve()</code> / <code>reportExternalAllocation()</code>（<code>963b0f74f</code> 已放宽 <code>reportExternalFree()</code> 支持分批部分释放、总和守恒即可），<strong>触发 Arbitration 的完整调用链全部汇聚到同一根主干</strong>：</p>
+
+<pre class="detail-trace"><code>Operator::allocate(64 MiB) / allocateNonContiguous() / reallocate()
+  -&gt; MemoryPoolImpl::reserve(alignedSize)
+    -&gt; reserveThreadSafe() [锁内按 quantizedSize 算增量 -&gt; 释放 leaf mutex_!] (MemoryPool.cpp:938)
+      -&gt; incrementReservationThreadSafe() [沿 parent_ 递归冒泡到 Root Pool] (MemoryPool.cpp:982)
+        -&gt; Root::maybeIncrementReservation(+64 MiB):
+             24,528 MiB + 64 MiB &gt; 24,576 MiB &amp;&amp; !underMemoryArbitration()  =&gt;  返回 false!
+          -&gt; Root::growCapacity(leaf, 64 MiB):
+               1. MemoryPoolArbitrationSection(leaf)  -&gt; leaf-&gt;enterArbitration() (Driver A 保栈 enterSuspended)
+               2. SharedArbitrator::growCapacity(root, 64 MiB):
+                    ScopedArbitration 构造 -&gt; 调 arbitrationStateCheckCb_(*root) 门卫校验 (SharedArbitrator.cpp:1563)
+                    -&gt; startArbitration() 进同 Query 串行队列 -&gt; 步入三条分支!</code></pre>
+
+<p>注意门卫回调 <strong><code>arbitrationStateCheckCb_</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1563"><code>SharedArbitrator.cpp:1563</code></a>）：宿主可在 <code>MemoryManager::Options</code> 注册该回调，<code>ScopedArbitration</code> 一构造就立即校验（在排队与回收之前），用于断言调用线程已处于合法挂起状态、未持有禁止跨仲裁的外部锁。随后 <code>SharedArbitrator::growCapacity()</code> 按当前系统状态精确分流到 <strong>三条触发分支</strong>：</p>
+
+<ol>
+<li><strong>分支 1：触碰单 Query 硬上限 <code>maxCapacity_</code>（或 <code>arbitrator.capacity_</code>）</strong>——核对 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1157"><code>ensureCapacity()</code></a>，<strong>绝不是直接抛 OOM！</strong> 系统先对该 Query 执行 <code>shrink(true)</code> 退回本 Root 空闲；若 <code>capacity + requestBytes</code> 仍超上限，直接在当前请求线程对该 Query 触发<strong>自救 <code>reclaim(localArbitration=true)</code></strong>（暂停同 Query 可回收 Task 落盘释放预留），再 <code>shrink(true)</code> 复检；只有自救后依然越界，才抛出 <code>VELOX_MEM_POOL_CAP_EXCEEDED</code>。</li>
+<li><strong>分支 2：全局空闲充裕的 Fast Path 直接划拨</strong>——当未撞自身上限且 <code>freeNonReservedCapacity_</code>（Step 3）或收缩其他 Query 闲置额度 <code>reclaimUnusedCapacity()</code>（Step 4）足以覆盖请求时，直接经 <code>checkedGrowOrFree()</code> 原子提交 <code>capacity + reservation</code> 返回，<strong>全程不暂停任何 Driver、零磁盘 I/O</strong>。</li>
+<li><strong>分支 3：全局空闲枯竭，真正进入抢占回收</strong>——前 4 步挤不出额度时，若关闭 <code>global-arbitration-enabled</code> 则尝试一次本 Query 自救 Spill（不足抛 <code>VELOX_MEM_ARBITRATION_FAILED</code>）；若开启全局仲裁，则登记 <code>globalArbitrationWaiters_</code> 唤醒后台控制线程跨查询 Spill / Abort。</li>
+</ol>
+
+<p class="detail-code-label">验证锚点（963b0f74f）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1009">MemoryPool.cpp:1009-1049</a>（Root 单一检查点、防重入闸门与离开后 abort 复检）</p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">MemoryPoolImpl::growCapacity</span><span class="params">(MemoryPool* requestor, <span class="type">uint64_t</span> size)</span> </span>{
   <span class="built_in">VELOX_CHECK</span>(requestor-&gt;<span class="built_in">isLeaf</span>());
   ++numCapacityGrowths_;
   {
     <span class="function">MemoryPoolArbitrationSection <span class="title">arbitrationSection</span><span class="params">(requestor)</span></span>; <span class="comment">// 1. 保栈 enterSuspended</span>
-    arbitrator_-&gt;<span class="built_in">growCapacity</span>(<span class="keyword">this</span>, size);                      <span class="comment">// 2. 触发 SharedArbitrator</span>
+    arbitrator_-&gt;<span class="built_in">growCapacity</span>(<span class="keyword">this</span>, size);                      <span class="comment">// 2. 进 SharedArbitrator</span>
   } <span class="comment">// 析构自动 leaveArbitration (noexcept)</span>
-  <span class="keyword">if</span> (<span class="built_in">aborted</span>()) [[unlikely]] { <span class="comment">// 3. 离开仲裁前后可能刚被并发 abort，必须撤回预留并重抛！</span>
+  <span class="keyword">if</span> (<span class="built_in">aborted</span>()) [[unlikely]] { <span class="comment">// 3. 离开仲裁前后可能刚被并发 abort，必撤回预留并重抛</span>
     <span class="built_in">decrementReservation</span>(size);
     std::<span class="built_in">rethrow_exception</span>(<span class="built_in">abortError</span>());
   }
@@ -474,61 +470,68 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
   <span class="keyword">if</span> (<span class="built_in">isRoot</span>()) {
     <span class="built_in">checkIfAborted</span>();
     <span class="keyword">if</span> ((reservationBytes_ + size &gt; capacity_) &amp;&amp; !<span class="built_in">underMemoryArbitration</span>()) [[unlikely]] {
-      <span class="keyword">return</span> <span class="literal">false</span>; <span class="comment">// 触发仲裁；若在仲裁/spill 上下文中则豁免放行防嵌套死锁</span>
+      <span class="keyword">return</span> <span class="literal">false</span>; <span class="comment">// 触发仲裁；处于仲裁/spill 上下文中则豁免放行防嵌套死锁</span>
     }
   }
   <span class="built_in">incrementReservationLocked</span>(size);
   <span class="keyword">return</span> <span class="literal">true</span>;
 }</code></pre>
 
-<p>配额账本与物理分配的<strong>正交边界</strong>同样清晰：只有 <code>reserve(alignedSize)</code> 成功提交后，<code>allocate()</code> 才调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L546"><code>allocator_-&gt;allocateBytes()</code></a>（非连续页 <code>allocateNonContiguous</code> 与连续页 <code>allocateContiguous</code> 各自走独立接口，外部记账 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L564"><code>reportExternalAllocation</code></a> / <code>reportExternalFree</code> 只走账本且在 <code>963b0f74f</code> 已放宽支持分批部分释放、总和守恒即可）。在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryAllocator.cpp#L343"><code>MemoryAllocator::allocateBytes()</code></a> 中，挂接 <code>AsyncDataCache</code> 时会先 <code>cache()-&gt;makeSpace()</code> 驱逐缓存，而 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MallocAllocator.cpp#L290"><code>MallocAllocator::allocateBytesWithoutRetry()</code></a> 会先检自身 <code>allocatorCapacity</code>（72 GiB）。若底层仍返回 <code>nullptr</code>，字节路径立刻 <code>release(alignedSize)</code> 回滚记账再抛 <code>MEM_ALLOC_ERROR</code>；对称地，<code>free()</code> 永远<strong>先 <code>allocator_-&gt;freeBytes()</code>，再 <code>release(alignedSize)</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L647"><code>MemoryPool.cpp:647</code></a>），防止账本额度提前释放被其他线程抢去耗尽最后一点物理配额。</p>
+<p><strong>Allocator 正交边界与失败回滚</strong>：<code>reserve()</code> 成功只代表逻辑配额获批，随后才调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L546"><code>allocator_-&gt;allocateBytes()</code></a>（挂 <code>AsyncDataCache</code> 时先调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryAllocator.cpp#L343"><code>cache()-&gt;makeSpace()</code></a> 驱逐缓存，再经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MallocAllocator.cpp#L290"><code>MallocAllocator</code></a> 验 72 GiB 上限）。若仍返回 <code>nullptr</code>，立刻 <code>release(alignedSize)</code> 回滚记账再抛 <code>MEM_ALLOC_ERROR</code>；对称地，<code>free()</code> 严格<strong>先 <code>allocator_-&gt;freeBytes()</code> 再 <code>release(alignedSize)</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L647"><code>L647</code></a>），防止配额提前释放被抢走最后一点物理空间。</p>
 
-<h2 id="local-arbitration">3. Local Arbitration vs Global Arbitration：真实边界与 SharedArbitrator 全阶段</h2>
-<span class="legacy-anchor" id="allocation-end-to-end" aria-hidden="true"></span>
-<span class="legacy-anchor" id="end-to-end-numeric-example" aria-hidden="true"></span>
+<h3 id="lifetime">2.3 反向所有权、Task 析构序与宿主 QueryContextCache</h3>
 
-<p><strong>问题场景</strong>：现在 <code>Q1</code> Root 拒绝了 <code>HashBuild</code> 的 <code>+64 MiB</code> 预留增量，控制权交给 <code>SharedArbitrator</code>。一个最常被讲混的核心问题是：<strong>到底什么是 Local Arbitration，什么又是 Global Arbitration？</strong></p>
-
-<p><strong>朴素认知错在哪里</strong>：很多人凭字面把两者切分成“Local = 只在当前 Query 内自救，Global = 跨 Query 抢内存”。对照 <code>origin/main@963b0f74f</code> 源码，这个直觉<strong>只对了一半，另一半完全搞反了</strong>——真实实现里，Local 路径同样会跨查询去收缩其他 Query 的未使用空闲 <code>capacity</code>，而 Global 路径也完全可能选到自己！</p>
-
-<p><strong>真实分界线（两个正交维度）</strong>：在 <code>SharedArbitrator</code> 中，<strong>Local vs Global 划清的是「执行线程归属」与「是否跨查询强制回收已用内存（Spill / Abort）」</strong>：</p>
-<ul>
-<li><strong>Local Arbitration（请求线程内顺序快路径）</strong>：代码在触发 <code>allocate()</code> 的 Requestor 线程上、挂 <code>kLocal</code> 上下文执行，只经同 Query 的 <code>ArbitrationParticipant</code> 串行队列（<code>runningOp_ + waitOps_</code>），绝不惊动全局后台控制线程。它可以做四类事：① 捡本 Query 刚腾出的内部余量；② 撞本 Query <code>maxCapacity</code> 时<strong>在 Query 内自救 Spill</strong>（把本 Query 算子 A 腾出的额度转给算子 B）；③ 从全局双空闲池划拨额度；④ <strong>跨查询纯账本收缩其他 Query 的空闲 <code>capacity</code></strong>（不 pause 对方 Task、不落盘）。仅当 <code>global-arbitration-enabled = false</code> 时，Local 末尾才会兜底做一次本 Query 自救 Spill。</li>
-<li><strong>Global Arbitration（常驻控制线程驱动的跨查询抢占回收）</strong>：当节点物理总预算耗尽（前 4 步一字节也挤不出来）且 <code>global-arbitration-enabled = true</code>，Requestor 挂入有序等待表 <code>globalArbitrationWaiters_</code>，由唯一后台控制线程 <code>globalArbitrationMain()</code> 按全局视图统一挑 Victim：先<strong>跨查询强制暂停并 Spill 回收已用内存</strong>（<code>reclaimUsedMemoryBySpill</code>），超时无进展或禁用 spill 时升级为<strong>兜底 Abort 牺牲者</strong>（<code>reclaimUsedMemoryByAbort</code>），并在任意回收方 <code>freeCapacity()</code> 时按查询年龄唤醒等待者。</li>
-</ul>
+<p>Pool 树逻辑父子与 C++ 强引用方向<strong>完全相反</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.h#L618"><code>MemoryPool.h:618-636</code></a>）：父池 <code>children_</code> 存 <code>weak_ptr</code>，子池 <code>parent_</code> 持 <code>shared_ptr</code>；<code>MemoryManager::pools_</code> 与 <code>ArbitrationParticipant::poolWeakPtr_</code> 亦只存 <code>weak_ptr</code>（后台选中候选时经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L117"><code>lock()</code></a> 构造 <code>ScopedArbitrationParticipant</code> 升级 <code>shared_ptr</code> 保活）。<code>Task</code> 借 <code>pool_</code> 与 <code>childPools_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.h#L1447"><code>Task.h:1447</code></a>）统一保活执行子池，Operator 仅持裸指针 <code>pool_</code>，使跨 Driver 零拷贝共享 Vector 直到整个 Task 析构都安全。</p>
 
 <figure class="mm-figure">
 <div aria-label="图 4，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
-<img alt="从 Operator allocate 失败触发 growCapacity，经本地 5 步与全局 spill/abort，到额度授予或失败的完整路径。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-05.svg">
+<img alt="父 pool 用 weak_ptr 跟踪孩子，孩子用 shared_ptr 保活父亲。Task 保留执行子池；仲裁期间 scoped participant 另行保活 root。" loading="lazy" src="/images/velox-memory-pool-arbitration/lifetime.svg">
 </div>
-<figcaption>图 4：从 <code>allocate</code> 预算不足到额度授予或失败回滚的完整 E2E 路径。本地 4 步优先以零 I/O 代价解决，仅当全局无空闲且开启全局仲裁时才转入后台跨查询 Spill / Abort。 <a href="/images/velox-memory-pool-arbitration/detail-original-05.svg">打开原图</a></figcaption>
+<figcaption>图 4：Pool 树反向强弱引用与四步解耦退出链路。释放 Buffer、退预留、<code>shrink</code> 退 <code>capacity</code>、析构池是四个相互独立事件；残留 child pool 或后台 <code>ScopedArbitrationParticipant</code> 均可让 root 活得比 <code>QueryCtx</code> 更久。 <a href="/images/velox-memory-pool-arbitration/lifetime.svg">打开原图</a></figcaption>
 </figure>
 
-<h3 id="three-tier-quota">3.1 三层 Quota 守恒、双空闲池让行与非线性增长公式</h3>
-<span class="legacy-anchor" id="addpool-and-growth-formula" aria-hidden="true"></span>
+<p>子池 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L472"><code>~MemoryPoolImpl()</code></a> 调 <code>parent-&gt;dropChild(this)</code> 并做 0 泄漏断言（非自动 GC）；Root 析构经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.cpp#L367"><code>dropPool()</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L485"><code>removePool()</code></a> 收回全部剩余 <code>capacity</code>。因此 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L592"><code>Task::~Task()</code></a> 严格按 <code>drivers_.clear() → nodePools_.clear() → childPools_.clear() → pool_.reset() → queryCtx_.reset()</code> 自底向上析构。宿主 <code>QueryContextCache</code> 仅存 <code>weak_ptr&lt;QueryCtx&gt;</code>，并给新 root 追加单调 <code>poolId</code> 后缀防止延迟析构的旧 root 重名。</p>
 
-<p>在 <code>SharedArbitrator</code> 中，每个注册进来的 Query Root 对应一个 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.h#L64"><code>ArbitrationParticipant</code></a>（持有单调递增 <code>id_</code>、<code>poolWeakPtr_</code>、局部串行队列与 <code>reclaimMutex_</code>）。整个进程的逻辑配额严格满足守恒式：</p>
+<h2 id="local-arbitration">3. Local Arbitration vs Global Arbitration：真实边界与完整执行过程</h2>
+<span class="legacy-anchor" id="allocation-end-to-end" aria-hidden="true"></span>
+<span class="legacy-anchor" id="end-to-end-numeric-example" aria-hidden="true"></span>
 
-<pre class="detail-trace"><code>freeReservedCapacity_ (4 GiB) + freeNonReservedCapacity_ (0 GiB) + Q1.cap (24 GiB) + Q2.cap (36 GiB) == capacity_ (64 GiB)</code></pre>
+<p><strong>打破最常见误解</strong>：很多人望文生义认为“Local = 只在当前 Query 内自救，Global = 跨 Query 抢内存”。核对 <code>963b0f74f</code> 源码，<strong>Local vs Global 真正切分的是「执行线程归属」与「是否跨查询强制回收已用内存（Spill / Abort）」</strong>：</p>
+<ul>
+<li><strong>Local 路径（Requestor 线程内 <code>kLocal</code> 上下文）</strong>：经同 Query 串行队列后顺序尝试 4 个快步骤——不仅会在撞单 Query <code>maxCapacity</code> 时做 <strong>Query 内自救 Spill</strong>（Step 2），还会<strong>跨查询纯账本收缩其他 Query 的空闲 <code>capacity</code></strong>（Step 4，不 pause 对方 Task、零 I/O）。</li>
+<li><strong>Global 路径（常驻后台控制线程 <code>globalArbitrationMain</code>）</strong>：仅当本地 4 步一字节也挤不出来且 <code>global-arbitration-enabled = true</code> 时启动，以全局视角跨查询<strong>强制 Pause + Spill 回收已用内存</strong>，超时无进展或禁 Spill 时升级为<strong>兜底 Abort 牺牲者</strong>（且全局选择同样可能选到 Requestor 自身）。</li>
+</ul>
 
 <figure class="mm-figure">
 <div aria-label="图 5，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
-<img alt="SharedArbitrator 进程总配额下，多个 query root 在动态 capacity 与各自 maxCapacity 之间的额度划分示意。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-01.svg">
+<img alt="从 Operator allocate 失败触发 growCapacity，经本地 5 步与全局 spill/abort，到额度授予或失败的完整路径。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-05.svg">
 </div>
-<figcaption>图 5：三层配额守恒与双空闲池结构示意（图中以 80 GB、<code>init = 128M</code> 展示通用划分，本文追踪样例为 64 GiB、默认 <code>init = 256MB</code>）。 <a href="/images/velox-memory-pool-arbitration/detail-original-01.svg">打开原图</a></figcaption>
+<figcaption>图 5：容量获取、跨查询回收与失败回滚端到端全路径。本地 4 步优先零 I/O 化解，仅全局枯竭时才入队等待后台跨查询 Spill / Abort。 <a href="/images/velox-memory-pool-arbitration/detail-original-05.svg">打开原图</a></figcaption>
 </figure>
 
-<p>最容易被误解的不是总额守恒，而是全局空闲池拆成 <strong><code>freeNonReservedCapacity_</code>（普通池）</strong> 与 <strong><code>freeReservedCapacity_</code>（全局保留池，本例 4 GiB）</strong> 的真实准入规则。为什么不让 <code>Q1</code> 直接把这 4 GiB 拿走？因为如果允许大查询把最后 4 GiB 吃光，新进来的轻量小查询连最基本的 <code>512 MiB</code> 启动预算（<code>memory-pool-reserved-capacity</code>）都拿不到，瞬间陷入全局活锁！对照 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L720"><code>allocateCapacityLocked()</code></a>：</p>
+<h3 id="three-tier-quota">3.1 三层配额守恒、双空闲池让行与非线性增长公式</h3>
+<span class="legacy-anchor" id="addpool-and-growth-formula" aria-hidden="true"></span>
 
-<p class="detail-code-label">验证锚点（963b0f74f）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L720">SharedArbitrator.cpp:720-755</a>（双空闲池准入与老查询让行）</p>
+<p>每个注册 Query Root 在 <code>SharedArbitrator</code> 内对应一个 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.h#L64"><code>ArbitrationParticipant</code></a>（持有单调 <code>id_</code>、串行队列与 <code>reclaimMutex_</code>），全进程严格满足配额守恒：<code>freeReservedCapacity_ (4 GiB) + freeNonReservedCapacity_ (0 GiB) + Q1.cap (24 GiB) + Q2.cap (36 GiB) == 64 GiB</code>。</p>
+
+<figure class="mm-figure">
+<div aria-label="图 6，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
+<img alt="SharedArbitrator 进程总配额下，多个 query root 在动态 capacity 与各自 maxCapacity 之间的额度划分示意。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-01.svg">
+</div>
+<figcaption>图 6：三层配额守恒与双空闲池结构示意（图中以 80 GB、<code>init = 128M</code> 示意通用划分，本文追踪样例为 64 GiB、默认 <code>init = 256MB</code>）。 <a href="/images/velox-memory-pool-arbitration/detail-original-01.svg">打开原图</a></figcaption>
+</figure>
+
+<p>为什么 <code>Q1</code> 不能直接动用空闲的 <code>4 GiB</code> <code>freeReservedCapacity_</code>？为了防止大查询吃光最后一点保底预算、导致新进小查询连 <code>memory-pool-reserved-capacity (512 MiB)</code> 都拿不到而活锁，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L720"><code>allocateCapacityLocked()</code></a> 编码了三条铁律：</p>
+
+<p class="detail-code-label">验证锚点（963b0f74f）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L720">SharedArbitrator.cpp:720-755</a>（老查询让行与双空闲池准入）</p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">uint64_t</span> <span class="title">SharedArbitrator::allocateCapacityLocked</span><span class="params">(
     <span class="type">uint64_t</span> participantId, <span class="type">uint64_t</span> requestBytes,
     <span class="type">uint64_t</span> maxAllocateBytes, <span class="type">uint64_t</span> minAllocateBytes)</span> </span>{
   <span class="keyword">if</span> (!globalArbitrationWaiters_.<span class="built_in">empty</span>()) [[unlikely]] {
-    <span class="comment">// 1. 有更老的查询在排队，且自己申请量超出最低保障缺口 -&gt; 直接让路返回 0</span>
+    <span class="comment">// 1. 有更老查询在等且自己申请量超出最低保障缺口 -&gt; 让路返 0</span>
     <span class="keyword">if</span> ((participantId &gt; globalArbitrationWaiters_.<span class="built_in">begin</span>()-&gt;first) &amp;&amp;
         (requestBytes &gt; minAllocateBytes)) { <span class="keyword">return</span> <span class="number">0</span>; }
-    maxAllocateBytes = std::<span class="built_in">max</span>(requestBytes, minAllocateBytes); <span class="comment">// 紧张时禁超额预取</span>
+    maxAllocateBytes = std::<span class="built_in">max</span>(requestBytes, minAllocateBytes); <span class="comment">// 紧张期禁超额预取</span>
   }
   <span class="type">const</span> <span class="type">uint64_t</span> nonReservedBytes = std::<span class="built_in">min</span>&lt;<span class="type">uint64_t</span>&gt;(freeNonReservedCapacity_, maxAllocateBytes);
   <span class="keyword">if</span> (nonReservedBytes &gt;= maxAllocateBytes) {
@@ -536,7 +539,7 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
     <span class="keyword">return</span> nonReservedBytes;
   }
   <span class="type">uint64_t</span> reservedBytes{<span class="number">0</span>};
-  <span class="comment">// 2. 只有普通池连该查询的 minAllocateBytes 缺口都填不满时，才允许动用 freeReservedCapacity_！</span>
+  <span class="comment">// 2. 仅当普通池连该查询的 minAllocateBytes 缺口都填不满时，才动用 freeReservedCapacity_</span>
   <span class="keyword">if</span> (nonReservedBytes &lt; minAllocateBytes) {
     reservedBytes = std::<span class="built_in">min</span>(minAllocateBytes - nonReservedBytes, freeReservedCapacity_);
   }
@@ -546,104 +549,46 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
   <span class="keyword">return</span> nonReservedBytes + reservedBytes;
 }</code></pre>
 
-<p>归还路径 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1462"><code>freeCapacityLocked()</code></a> 恰好对称反向：<strong>先补满 <code>freeReservedCapacity_</code>，剩余部分再退回 <code>freeNonReservedCapacity_</code></strong>，随后立即扫描唤醒全局等待者。新 root 注册 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L437"><code>addPool()</code></a> 传 <code>requestBytes = 0</code>，空闲紧时有多少给多少（可为 0，绝不报错）。运行期扩容目标由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L192"><code>getGrowTargets()</code></a> 算出：<strong><code>2 * currentCapacity &lt;= fastExponentialGrowthCapacityLimit (512 MiB)</code> 时翻倍增长</strong>（例如 256→512 MiB；但 384 MiB 已满足 <code>2×384 &gt; 512</code> 进入慢速档），否则按 <code>slowCapacityGrowRatio (25%)</code> 增长。因此我们的 <code>Q1</code>（24 GiB）本次 <code>64 MiB</code> 请求算出的增长区间是 <strong><code>minGrow = 0</code>、<code>maxGrow = 24 GiB × 25% = 6 GiB</code></strong>。</p>
+<p>归还路径 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1462"><code>freeCapacityLocked()</code></a> 恰好反向：<strong>先补满 <code>freeReservedCapacity_</code>，余量再放回 <code>freeNonReservedCapacity_</code></strong>，随即按年龄扫描唤醒全局等待者。新 root 注册 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L437"><code>addPool()</code></a> 传 <code>requestBytes = 0</code>（有多少给多少，可为 0 不报错）。运行期扩容目标由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L192"><code>getGrowTargets()</code></a> 决定：<strong><code>2 * cap &lt;= fastExponentialGrowthCapacityLimit (512 MiB)</code> 翻倍增长</strong>（如 256→512 MiB；384 MiB 因 <code>2×384 &gt; 512</code> 已入慢速档），否则按 <code>25%</code> 比例增长——故 <code>Q1 (24 GiB)</code> 本次 <code>64 MiB</code> 请求算出 <strong><code>minGrow = 0</code>、<code>maxGrow = 6 GiB</code></strong>。</p>
 
-<h3 id="local-five-steps">3.2 追踪 <code>Q1</code> 穿过 Local 5 步（含 Query 内自救与跨查询空闲收缩）</h3>
-
-<p>进入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L836"><code>SharedArbitrator::growCapacity(ArbitrationOperation&amp; op)</code></a> 后，Requestor 线程先过同 participant 串行队列 <code>op.start()</code>，再按严格顺序推进 5 步，任意一步满足即返回：</p>
-
-<figure class="mm-figure">
-<div aria-label="图 6，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
-<img alt="SharedArbitrator 的实际分支顺序。Local 也会收回其他 root 的空闲 capacity；跨查询回收已使用资源才需要全局路径。" loading="lazy" src="/images/velox-memory-pool-arbitration/local-arbitration.svg">
-</div>
-<figcaption>图 6：<code>SharedArbitrator::growCapacity()</code> 本地 5 步真实分支。Step 1 只查本 Root 余量；Step 2 撞 <code>maxCapacity</code> 时在本 Query 内暂停自回收；Step 4 跨查询收缩其他 Root 的空闲额度。 <a href="/images/velox-memory-pool-arbitration/local-arbitration.svg">打开原图</a></figcaption>
-</figure>
-
-<div class="tbl-wrap"><table>
-<thead>
-<tr>
-<th>步骤与源码位置</th>
-<th>真实行为</th>
-<th>在 64 GiB 样例中 <code>Q1 (+64 MiB)</code> 发生什么？</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>Step 1</strong><br><code>maybeGrowFromSelf</code><br>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1124"><code>L1124</code></a>）</td>
-<td>尝试 <code>participant-&gt;grow(0, 64 MiB)</code>：只看本 Root 余量，不增 <code>capacity</code>、不碰全局池</td>
-<td><code>Q1</code> 仅剩 <code>48 MiB &lt; 64 MiB</code>（若排队期间同查询其他 Driver 刚好释放了 32 MiB，此处即可微秒级免仲裁返回）→ <strong>失败</strong></td>
-</tr>
-<tr>
-<td><strong>Step 2</strong><br><code>ensureCapacity</code><br>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1157"><code>L1157</code></a>）</td>
-<td>检查 <code>cap + req &lt;= min(maxCap, arbCap)</code>；越界则 <code>shrink(true)</code> → <strong>本 Query <code>reclaim(local=true)</code></strong> → <code>shrink(true)</code>，仍越界抛 <code>MEM_POOL_CAP_EXCEEDED</code></td>
-<td><code>24 GiB + 64 MiB &lt;= 40 GiB</code> → <strong>通过</strong>。<br><em>对照分支</em>：若 <code>Q1.maxCapacity</code> 仅为 24 GiB，此处绝不允许用全局空余突破上限，立刻触发 <strong>Query 内自救</strong>：把 <code>Task 1B</code>（算子 A）Spill 掉腾出预留，再由紧随其后的 <code>maybeGrowFromSelf</code> 划给 <code>HashBuild</code>（算子 B）！</td>
-</tr>
-<tr>
-<td><strong>Step 3</strong><br><code>growWithFreeCapacity</code><br>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1128"><code>L1128</code></a>）</td>
-<td>算 <code>[minGrow=0, maxGrow=6 GiB]</code> → 调 <code>allocateCapacityLocked</code> → <code>checkedGrowOrFree</code> 原子提交</td>
-<td><code>freeNonReserved = 0</code>，且 <code>minGrow = 0</code> 禁止动用 4 GiB 保留池 → 返回 0，<strong>失败</strong></td>
-</tr>
-<tr>
-<td><strong>Step 4</strong><br><code>reclaimUnusedCapacity</code><br>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1217"><code>L1217</code></a>）</td>
-<td>遍历所有参与者调 <code>shrink(false)</code>，收回其他 Query 未使用的空闲 <code>capacity</code>，放回全局池后重试 Step 3</td>
-<td>扫描到 <code>Q2</code>：其 <code>minFreeBytes = min(36 GiB × 25%, 128 MiB) = 128 MiB</code>。若 <code>Q2</code> 闲着 1 GiB，此步零 I/O 直接抽走 <code>896 MiB</code> 救活 <code>Q1</code>；但本例 <code>Q2</code> 仅余 <code>128 MiB &lt;= 128 MiB</code> → 抽回 <strong>0 B</strong>，<strong>失败</strong></td>
-</tr>
-<tr>
-<td><strong>Step 5</strong><br>本地兜底 vs 转全局<br>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L886"><code>L886-925</code></a>）</td>
-<td>关闭 global → 若自身可回收量 &gt;= <code>minReclaimBytes</code> 则在请求线程自救 Spill，否则抛 <code>MEM_ARBITRATION_FAILED</code>；开启 global → 进 <code>startAndWaitGlobalArbitration</code></td>
-<td>本例开启 <code>global-arbitration-enabled = true</code> → <strong>正式转入全局仲裁</strong></td>
-</tr>
-</tbody>
-</table></div>
-
-<p>可见，“Local”只意味着代码跑在请求线程上，<strong>绝不代表“只碰自己”或“永不暂停/不写盘”</strong>。另一个重要细节来自 <code>963b0f74f</code> 最新提交 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/commit/12bc3d9c71dbe30c8a6c97af201a08d11eff618b"><code>#20936</code></a>：当关闭 global arbitration 时，宿主进程若从外部主动调用 <code>SharedArbitrator::shrinkCapacity(targetBytes, allowSpill=true)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L768"><code>SharedArbitrator.cpp:768</code></a>），旧版本因 <code>globalArbitrationSpillCapacityLimits_</code> 为空会直接空转返回 0；新版在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L555"><code>sortAndGroupSpillCandidates()</code></a> 中补充了单桶兜底 <code>kOneGroup{1}</code>，确保外部触发的跨查询 Spill 照常生效。</p>
-
-<h3 id="global-arbitration">3.3 全局仲裁全阶段：四方线程协作、内联首任务与 Spill → Abort 策略</h3>
+<h3 id="local-five-steps">3.2 一镜到底追踪 <code>Q1 (+64 MiB)</code>：穿透 Local 5 步与 Global 跨查询抢占</h3>
+<span class="legacy-anchor" id="global-arbitration" aria-hidden="true"></span>
 <span class="legacy-anchor" id="four-party-protocol" aria-hidden="true"></span>
 <span class="legacy-anchor" id="waiter-victim-policy" aria-hidden="true"></span>
 
-<p>进入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L928"><code>startAndWaitGlobalArbitration()</code></a> 后，<code>Q1</code> Requestor 先在 <code>stateMutex_</code> 内做最后一次 <code>allocateCapacityLocked()</code> 赌运气；依然为 0，就构造 <code>ArbitrationWait</code> 挂入有序 <code>std::map</code> <code>globalArbitrationWaiters_[id=1]</code>、记下 <code>pendingArbitrationGrowCapacity = 64 MiB</code>、<code>notify_one()</code> 唤醒常驻后台控制线程 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1013"><code>globalArbitrationMain()</code></a>，随即在当前 C++ 栈内同步阻塞等待 <code>arbitrationWaitFuture.wait(op.timeoutNs())</code>。</p>
+<p><strong>前半程（请求线程 Local 5 步，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L836"><code>SharedArbitrator.cpp:836</code></a>）</strong>：Driver A 完成 <code>enterSuspended()</code>、过 <code>arbitrationStateCheckCb_</code> 与同 Query 串行队列 <code>op.start()</code> 后，按序推进：</p>
 
 <figure class="mm-figure">
 <div aria-label="图 7，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
-<img alt="请求线程在同步 allocate 调用栈内等待；控制线程可亲自回收并等待并行任务。额度归还方分配给等待者后，出锁兑现 promise。" loading="lazy" src="/images/velox-memory-pool-arbitration/global-arbitration.svg">
+<img alt="SharedArbitrator 的实际分支顺序。Local 也会收回其他 root 的空闲 capacity；跨查询回收已使用资源才需要全局路径。" loading="lazy" src="/images/velox-memory-pool-arbitration/local-arbitration.svg">
 </div>
-<figcaption>图 7：全局仲裁四方线程协作时序。Requestor 保栈同步等待；GlobalController 将第 2..K 个 Victim 派给 <code>memoryReclaimExecutor_</code> 并<strong>亲自内联执行第 1 个 Victim</strong>；任意归还方在 <code>freeCapacity()</code> 锁内划拨、锁外兑现 <code>resumePromise</code>，无需等整轮收尾。 <a href="/images/velox-memory-pool-arbitration/global-arbitration.svg">打开原图</a></figcaption>
+<figcaption>图 7：<code>SharedArbitrator::growCapacity()</code> 本地 5 步执行分支。Step 2 撞单查询上限时在 Query 内暂停自回收，Step 4 跨查询收缩他池空闲额度。 <a href="/images/velox-memory-pool-arbitration/local-arbitration.svg">打开原图</a></figcaption>
 </figure>
 
-<p>全局仲裁由四类线程角色协作完成，务必打破一个常见误区——<strong>GlobalController 绝不是“只做微秒级派发、不碰 I/O”的纯调度线程</strong>：</p>
+<ol>
+<li><strong>Step 1 <code>maybeGrowFromSelf</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1124"><code>L1124</code></a>）：调 <code>participant-&gt;grow(0, 64 MiB)</code> 只看本 Root 余量（不碰全局池）。<code>Q1</code> 仅剩 <code>48 MiB &lt; 64 MiB</code> → 失败（若排队期间同查询其他 Driver 刚好释放了 32 MiB，此处即可微秒级返回）。</li>
+<li><strong>Step 2 <code>ensureCapacity</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1157"><code>L1157</code></a>）：<code>24 GiB + 64 MiB &lt;= 40 GiB</code> 通过。（<em>对照分支</em>：若 <code>Q1.maxCapacity</code> 仅为 <code>24 GiB</code>，此处立刻 <code>shrink(true) → 本 Query 自救 reclaim(local=true) → shrink(true)</code>，把 <code>Task 1B</code> 算子 A 落盘腾出的额度转给 <code>HashBuild</code> 算子 B，仍越界才抛 <code>CAP_EXCEEDED</code>。）</li>
+<li><strong>Step 3 <code>growWithFreeCapacity</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1128"><code>L1128</code></a>）：<code>freeNonReserved = 0</code> 且 <code>minGrow = 0</code> 禁止动用 4 GiB 保留池 → 返回 0。</li>
+<li><strong>Step 4 <code>reclaimUnusedCapacity</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1217"><code>L1217</code></a>）：遍历全部参与者调 <code>shrink(false)</code> 纯账本回收他池空闲。扫到 <code>Q2</code>：其空闲保护地板为 <code>min(36 GiB × 25%, 128 MiB) = 128 MiB</code>；若 <code>Q2</code> 闲着 1 GiB，此步零 I/O 抽走 <code>896 MiB</code> 立即救活 <code>Q1</code>；但本例 <code>Q2</code> 仅余 <code>128 MiB &lt;= 128 MiB</code> → 抽回 <strong>0 B</strong>。</li>
+<li><strong>Step 5 分流</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L886"><code>L886-925</code></a>）：若关闭 global，则在请求线程对自身尝试一次 Spill 自救（顺注：<code>963b0f74f</code> 的 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/commit/12bc3d9c71dbe30c8a6c97af201a08d11eff618b"><code>#20936</code></a> 已修复关闭 global 时外部 <code>shrinkCapacity(allowSpill=true)</code> 因分层桶为空返 0 的缺陷，在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L555"><code>L555</code></a> 补上单桶兜底 <code>kOneGroup{1}</code>）。本例开启 global → 转入后半程！</li>
+</ol>
 
-<div class="tbl-wrap"><table>
-<thead>
-<tr>
-<th>线程角色</th>
-<th>数量与来源</th>
-<th>真实职责与调用栈状态</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>Requestor 线程</strong></td>
-<td>发起 <code>allocate()</code> 的线程（本例 <code>Task 1A</code> Driver 0）</td>
-<td>进仲裁前已 <code>enterSuspended()</code> 保栈脱离 <code>numThreads_</code>；入队 <code>globalArbitrationWaiters_</code> 后在当前栈同步 <code>future.wait(timeout)</code></td>
-</tr>
-<tr>
-<td><strong>GlobalController</strong></td>
-<td><code>SharedArbitrator</code> 常驻后台线程 × 1（<code>globalArbitrationMain</code>）</td>
-<td>装上线程局部 <code>kGlobal</code> 仲裁上下文，循环跑 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1044"><code>runGlobalArbitration()</code></a>。<strong>在 <code>reclaimUsedMemoryBySpill()</code> 中把第 2..K 个 victim 投给线程池，自己内联执行第 1 个 victim（含 pause 等待与 spill I/O），并等整批 <code>AsyncSource::move()</code> 收齐后才进下一轮</strong></td>
-</tr>
-<tr>
-<td><strong>ReclaimExecutor Workers</strong></td>
-<td><code>memoryReclaimExecutor_</code>（<code>max(1, hw_concurrency × 0.5)</code> 线程）</td>
-<td>执行 <code>createAsyncMemoryReclaimTask()</code> 包装的任务：恢复 <code>ScopedMemoryArbitrationContext</code> → 持 <code>reclaimMutex_</code> → <code>pool-&gt;reclaim()</code> → <code>shrink(false)</code> → <code>freeCapacity()</code> 直接锁内划拨、锁外唤醒 waiter</td>
-</tr>
-<tr>
-<td><strong>Victim Drivers</strong></td>
-<td>受害 Query（本例 <code>Q2</code> <code>Task 2A</code> 的 8 条活跃 Driver）</td>
-<td>被动协作：在 <code>Driver::runInternal()</code> 检查点读到 <code>pauseRequested_ == true</code> 后返回 <strong><code>StopReason::kPause</code></strong> 退栈归还 executor 线程；回收完毕由 <code>Task::resume()</code> 重新入队</td>
-</tr>
-</tbody>
-</table></div>
+<p><strong>后半程（全局仲裁四方线程协作，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L928"><code>startAndWaitGlobalArbitration()</code></a>）</strong>：Driver A 在 <code>stateMutex_</code> 内最后试一次分配仍为 0，即登记入按查询年龄升序排列的 <code>std::map</code> <code>globalArbitrationWaiters_[id=1]</code>、记下 <code>pendingGrow = 64 MiB</code>、<code>notify_one()</code> 唤醒唯一常驻控制线程 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1013"><code>globalArbitrationMain()</code></a>，随后<strong>在当前 <code>allocate()</code> 调用栈内保栈同步 <code>wait(op.timeoutNs())</code></strong>。</p>
+
+<figure class="mm-figure">
+<div aria-label="图 8，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
+<img alt="请求线程在同步 allocate 调用栈内等待；控制线程可亲自回收并等待并行任务。额度归还方分配给等待者后，出锁兑现 promise。" loading="lazy" src="/images/velox-memory-pool-arbitration/global-arbitration.svg">
+</div>
+<figcaption>图 8：全局仲裁四方线程协作时序。GlobalController 将第 2..K 个 Victim 派给 <code>memoryReclaimExecutor_</code> 并<strong>亲自内联执行第 1 个 Victim</strong>；任意归还方在 <code>freeCapacity()</code> 锁内划拨、锁外兑现 <code>resumePromise</code>，无需等整轮收尾。 <a href="/images/velox-memory-pool-arbitration/global-arbitration.svg">打开原图</a></figcaption>
+</figure>
+
+<p>控制线程装上线程局部 <code>kGlobal</code> 上下文循环执行 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1044"><code>runGlobalArbitration()</code></a>，务必打破“控制线程只做微秒派发、绝不碰 I/O”的误解：</p>
+<ul>
+<li><strong>计算本轮目标</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1095"><code>getGlobalArbitrationTarget()</code></a>）：<code>max(Σwaiters.maxGrowBytes, capacity_ × 10%)</code> = <code>max(6 GiB, 6.4 GiB) = 6.4 GiB</code>（目标归零退出循环，每轮末尾追加 <code>reclaimUnusedCapacity()</code> 扫尾）。</li>
+<li><strong>阶段 A：Spill 候选排序与“1 内联 + (K-1) 并发”</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L526"><code>sortAndGroupSpillCandidates()</code></a>）：跳过可回收量小于 <code>128 MiB</code> 或本轮已失败（<code>failedParticipants</code>）的参与者；按可回收量落入从 <code>4 GiB</code> 逐次折半的容量桶；桶内按 <strong>root reclaimer <code>priority()</code> 降序</strong>（<strong>全局维度数值越大优先级越低、越先被牺牲</strong>），同优先级按可回收量降序。本例 <code>Q2</code> 以 <code>35.875 GiB</code> 落入最高 4 GiB 桶成为 1 号 Victim——如下方源码所示，控制线程把第 2..K 个 Victim 丢给 <code>memoryReclaimExecutor_</code>（线程数 <code>max(1, hw_concurrency × 0.5)</code>），而<strong>第 1 个 Victim（<code>Q2</code>）直接由控制线程自己内联跑完 Pause + Spill + Shrink</strong>！</li>
+<li><strong>阶段 B/C：Spill → Abort 切换门禁与牺牲者选择</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1032"><code>L1032</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L591"><code>sortAndGroupAbortCandidates()</code></a>）：当禁 Spill，或耗时过半（<code>&gt; 0.5 × maxArbitrationTimeNs_</code>）且（已进 Abort 阶段或全候选无进展 <code>reclaimedBytes == 0</code>）时切换 Abort：先按 <code>priority()</code> 降序分组（无 reclaimer 排最前），组内按 <code>1 GiB</code> 逐次折半桶（计入 <code>capacity + pendingGrow</code> 防巨额申请逃逸），同桶优先杀 <strong><code>participantId</code> 最大（最年轻）</strong> 的查询（保护老查询进度）；<code>force=true</code> 时兜底杀最低优先级组最年轻查询。</li>
+<li><strong>额度交付与唤醒闭环</strong>：<code>Q2</code> 落盘并 <code>shrink(false)</code> 归还 <code>9 GiB</code> 调用 <code>freeCapacity(9 GiB)</code> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1478"><code>resumeGlobalArbitrationWaitersLocked()</code></a> 从队头（最老查询 <code>Q1</code>）依次划拨（遇缺即 <code>break</code> 防大请求饿死）：给 <code>Q1</code> 批出 <code>6 GiB</code>，锁外兑现 <code>resumePromise</code> → Driver A 醒来调 <code>checkedGrowOrFree(Q1, 6 GiB, 64 MiB)</code> 原子拉升 <code>Q1.capacity: 24 → 30 GiB</code> 并提交 <code>64 MiB</code> 预留 → 析构 <code>MemoryPoolArbitrationSection</code> 调 <code>leaveSuspended()</code>（若期间遭遇新 Pause 则锁外退避）→ 复检 <code>!aborted()</code> → 终于调 <code>allocator_-&gt;allocateBytes(64 MiB)</code> 拿到物理内存继续建表！</li>
+</ul>
 
 <p class="detail-code-label">验证锚点（963b0f74f）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1301">SharedArbitrator.cpp:1301-1332</a>（控制线程内联首任务 + 线程池并行收集）</p>
 <pre class="cpp-highlight"><code class="language-cpp">std::vector&lt;std::shared_ptr&lt;AsyncSource&lt;ReclaimResult&gt;&gt;&gt; reclaimTasks;
@@ -655,92 +600,43 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
             maxArbitrationTimeNs_, <span class="comment">/*localArbitration=*/</span><span class="literal">false</span>);
         <span class="keyword">return</span> std::<span class="built_in">make_unique</span>&lt;ReclaimResult&gt;(victim.participant-&gt;<span class="built_in">id</span>(), reclaimedBytes);
       }));
-  <span class="keyword">if</span> (reclaimTasks.<span class="built_in">size</span>() &gt; <span class="number">1</span>) { <span class="comment">// 第 1 个不投递，由控制线程 move() 时内联直跑！</span>
+  <span class="keyword">if</span> (reclaimTasks.<span class="built_in">size</span>() &gt; <span class="number">1</span>) { <span class="comment">// 第 1 个不投递，由控制线程 move() 时内联直跑</span>
     memoryReclaimExecutor_-&gt;<span class="built_in">add</span>([source = reclaimTasks.<span class="built_in">back</span>()]() { source-&gt;<span class="built_in">prepare</span>(); });
   }
 }
 <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; reclaimTask : reclaimTasks) {
-  <span class="type">const</span> <span class="keyword">auto</span> res = reclaimTask-&gt;<span class="built_in">move</span>(); <span class="comment">// 若某后台任务尚未被 worker 领走，控制线程也顺手接手</span>
+  <span class="type">const</span> <span class="keyword">auto</span> res = reclaimTask-&gt;<span class="built_in">move</span>(); <span class="comment">// 若后台任务尚未被领走，控制线程也顺手接手</span>
   <span class="keyword">if</span> (res-&gt;reclaimedBytes == <span class="number">0</span>) { failedParticipants.<span class="built_in">insert</span>(res-&gt;participantId); }
   reclaimedBytes += res-&gt;reclaimedBytes;
 }</code></pre>
 
-<p>对照 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1044"><code>runGlobalArbitration()</code></a>，完整的一轮全局仲裁严格按四条策略推进：</p>
+<h2 id="reclaim">4. Query 内自救、四层 Reclaimer 与两阶段回收（reclaim + shrink）</h2>
+<span class="legacy-anchor" id="reclaimer-hierarchy" aria-hidden="true"></span>
+
+<p>无论是 Local Step 2（<code>Q1</code> 撞 <code>maxCapacity</code> 自救，要把 <code>Task 1B</code> 算子 A 的内存腾给 <code>Task 1A</code> 的 <code>HashBuild</code> 算子 B）还是 Global 回收 <code>Q2</code>（<code>Task 2A</code> 下 8 个 Driver 并发落盘），单 Query 内部都沿第 2 章建立的四层 <code>MemoryReclaimer</code> 树向下递归推进：</p>
+
 <ol>
-<li><strong>每轮目标计算</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1095"><code>getGlobalArbitrationTarget()</code></a>）：取所有 waiter 的 <code>ΣmaxGrowBytes()</code> 与 <code>capacity_ × globalArbitrationMemoryReclaimPct_ / 100</code> 之大者。本例 <code>Q1</code> <code>maxGrow = 6 GiB</code>，总配额 10% 为 <code>6.4 GiB</code>，因此本轮目标锁定 <strong><code>6.4 GiB</code></strong>（避免每次只抠 64 MiB 导致连续抖动）。目标为 0 时退出循环；每轮末尾追加 <code>reclaimUnusedCapacity()</code> 扫尾。</li>
-<li><strong>阶段 A：跨查询 Spill 候选排序</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L526"><code>sortAndGroupSpillCandidates()</code></a>）：跳过可回收量小于 <code>minReclaimBytes (128 MiB)</code> 或已在 <code>failedParticipants</code> 里的参与者；按 <code>reclaimableUsedCapacity</code> 落入从 <code>memory-pool-spill-capacity-limit (4 GiB)</code> 逐次折半的容量桶；桶内按 <strong>root reclaimer <code>priority()</code> 降序</strong>（<strong>注意：全局维度下数值越大优先级越低、越先被牺牲</strong>），同优先级再按可回收量降序。本例 <code>Q2</code> 拥有 <code>35.875 GiB</code> 可回收状态，落入最高 4 GiB 桶并力压 <code>Q1</code> 成为 1 号 Victim，由控制线程内联回收（见第 4 章，释放 <code>9 GiB</code> 退回全局池）。</li>
-<li><strong>阶段 B：Spill → Abort 切换门禁</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1032"><code>globalArbitrationShouldReclaimByAbort()</code></a>）：绝不是“过了一半超时就无脑杀查询”，而是满足 <code>global-arbitration-without-spill == true</code>，或者<strong>已耗时间超过 <code>maxArbitrationTimeNs_ × 0.5</code> 且（已经进入过 abort 阶段，或者所有可 spill 候选都已尝试且上一轮 <code>reclaimedBytes == 0</code>）</strong>。</li>
-<li><strong>阶段 C：兜底 Abort 牺牲者选择</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L591"><code>sortAndGroupAbortCandidates()</code></a>）：策略与 Spill 明显不同——先按 root reclaimer <code>priority()</code> 降序分组（无 reclaimer 视作最低优先级排最前），组内再按从 <code>memory-pool-abort-capacity-limit (1 GiB)</code> 逐次折半的容量桶筛选（容量计入 <code>capacity + globalArbitrationGrowCapacity()</code>，防止“当前占得少但一口要 20 GiB”的请求逃避选中），同桶内优先挑 <strong><code>participantId</code> 最大（最年轻）</strong> 的查询（本例若走到 Abort，<code>Q2 (id=2)</code> 会先于老查询 <code>Q1 (id=1)</code> 被牺牲，保护已运行很久的计算进度）；若各桶都未命中且 <code>force = true</code>，则兜底牺牲最低优先级组中最年轻的查询。</li>
+<li><strong>Query Root 软退让与自死锁防护</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.cpp#L220"><code>QueryCtx::MemoryReclaimer::reclaim()</code></a> 先调 <code>queryCtx-&gt;startArbitration()</code> 置位 <code>underArbitration_</code>（让同 Query 其他 Driver 在 <code>checkUnderArbitration()</code> 主动 <code>kBlock</code> 让出 CPU 线程），再用 RAII 守卫确保退出时 <code>finishArbitration()</code>。随后进入基类 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryArbitrator.cpp#L234"><code>memory::MemoryReclaimer::reclaim()</code></a> 持父池 <code>poolMutex_</code> 读锁收集子池：<strong>关键防护</strong>——代码把不可回收子池也放进 <code>nonReclaimableCandidates</code> 暂存 <code>shared_ptr</code> 直到出读锁才销毁，防止子池在读锁内引用归零触发 <code>~MemoryPoolImpl() → dropChild()</code> 再争同一把 <code>poolMutex_</code> 写锁导致同线程自锁！</li>
+<li><strong>纵向升序早停 + 横向 1+N 并行</strong>：基类对同一层子池按 <strong><code>priority()</code> 升序（值越小越先收，与全局选 Victim 的降序恰好相反！）</strong>、同优先级按 <strong><code>reclaimableBytes</code> 降序</strong> 串行遍历，<strong>累计达 <code>targetBytes</code> 立刻早停</strong>（免得把无关 Task 也一起 pause）。进入 Node 层后，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/MemoryReclaimer.cpp#L85"><code>ParallelMemoryReclaimer</code></a> 利用 <code>spillExecutor_</code> 以 <code>AsyncSource</code>（1 内联 + N-1 后台 + <code>syncGuard</code> 兜底）并发落盘同一节点的多 Driver 算子；HashJoin 由 <code>HashJoinMemoryReclaimer</code> 统一协调共享表。</li>
+<li><strong>A 算子额度转给 B 算子 + 交棒 Spiller 三原语</strong>：到达 <code>Operator::MemoryReclaimer::reclaim()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L690"><code>Operator.cpp:690</code></a>），验过四道门禁后调 <code>op_-&gt;reclaim()</code> 写盘清空容器并调 <code>pool()-&gt;release()</code>，把算子 A 占住的 <code>reservation</code> 沿父链退回 Query Root，紧接着 <code>maybeGrowFromSelf()</code> 即可将腾出的额度划给算子 B。内存子系统与 <a href="/2025/11/30/velox-spiller/">Velox Spiller</a> 之间仅靠三个简洁原语对接：<code>ReclaimableSectionGuard / NonReclaimableSectionGuard</code>（操作 <code>tsan_atomic&lt;bool&gt; nonReclaimableSection_</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.h#L524"><code>Operator.h:524</code></a>）、<code>maybeReserve()</code> 预留、以及写盘后 <code>release()</code>。</li>
 </ol>
-
-<p>当 <code>Q2</code> 的回收归还 <code>9 GiB</code> 调用 <code>freeCapacity(9 GiB)</code> 时，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1478"><code>resumeGlobalArbitrationWaitersLocked()</code></a> 从 <code>globalArbitrationWaiters_</code> 队头（最老查询 <code>Q1</code>）依次满足，遇到第一个满足不了的 waiter 立刻 <code>break</code>（防止大请求被小请求无限插队饿死）：<code>Q1</code> 获批 <code>6 GiB</code>，<code>resumePromise</code> 被搬出 <code>stateMutex_</code> 后锁外兑现。<code>Q1</code> 醒来调 <code>checkedGrowOrFree(Q1, 6 GiB, 64 MiB)</code> 原子把 <code>Q1.capacity</code> 从 24 GiB 拉到 30 GiB 并提交这 64 MiB 预留（余下 3 GiB 留在 <code>freeNonReservedCapacity_</code>），随后走出仲裁上下文调用 <code>allocator_-&gt;allocateBytes(64 MiB)</code> 拿到物理内存！</p>
-
-<h2 id="reclaim">4. Query 内自救与 MemoryReclaimer：四层树、两阶段回收与 Abort 协议</h2>
-
-<p><strong>问题场景</strong>：上面讲清了“谁挑哪个 Query 回收”以及“Quota 怎么在 Query 之间流转”。现在下潜进单个 Query 内部——无论是在 Local Step 2（<code>Q1</code> 撞 <code>maxCapacity</code> 自救，要把 <code>Task 1B</code> 算子 A 的内存腾给 <code>Task 1A</code> 的 <code>HashBuild</code> 算子 B）还是在 Global 回收 <code>Q2</code>（<code>Task 2A</code> 下 8 个 Driver 并发落盘），<strong><code>MemoryPool</code> 根本不懂执行算子，<code>Operator</code> 又看不到整棵池树，如何协调同一 Query 下的多 Task、多 Driver、多 Operator 选出回收对象并把 A 算子的额度安全转移给 B 算子？</strong></p>
-
-<h3 id="reclaimer-hierarchy">4.1 四层 Reclaimer 镜像树与 Query 内额度转移机制</h3>
-
-<p>Velox 给每层 <code>MemoryPool</code> 挂上一个 <code>unique_ptr&lt;MemoryReclaimer&gt;</code>，反向弱引用对应执行对象，形成与 Pool 树严格同构的四层回收路由：</p>
-
-<div class="tbl-wrap"><table>
-<thead>
-<tr>
-<th>Pool 层级</th>
-<th>默认 Reclaimer 实现</th>
-<th>核心职责与协调逻辑</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>Root Pool</strong><br>（Query）</td>
-<td><code>QueryCtx::MemoryReclaimer</code><br>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.cpp#L220"><code>QueryCtx.cpp:220</code></a>）</td>
-<td>锁定 <code>weak_ptr&lt;QueryCtx&gt;</code>，调 <code>startArbitration()</code> 置位 <code>underArbitration_</code>（让同查询其他 Driver 主动 <code>kBlock</code> 让出线程），装 RAII 守卫确保退出时 <code>finishArbitration()</code>；委托基类串行遍历旗下全部 Task 子池</td>
-</tr>
-<tr>
-<td><strong>Task Pool</strong></td>
-<td><code>Task::MemoryReclaimer</code><br>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4426"><code>Task.cpp:4426</code></a>）</td>
-<td>借 <code>weak_ptr&lt;Task&gt;</code> 破循环引用；用 <code>requestPause() → 基类递归回收 → Task::resume()</code> 建立静止态窗口（第 5 章详解）</td>
-</tr>
-<tr>
-<td><strong>Node Pool</strong></td>
-<td><code>ParallelMemoryReclaimer</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/MemoryReclaimer.cpp#L85"><code>exec/MemoryReclaimer.cpp:85</code></a>）或 <code>HashJoinMemoryReclaimer</code></td>
-<td>有 <code>spillExecutor_</code> 时以 <code>AsyncSource</code> 做 <strong>1 内联 + (N-1) 后台</strong> Fork-Join 并行回收同一 Node 下的多个算子实例（如 <code>Task 2A</code> 的 8 个 <code>HashAggregation</code>），<code>syncGuard</code> 兜底防悬空；<code>HashJoin</code> 专用 Reclaimer 协调跨 Driver 共享表</td>
-</tr>
-<tr>
-<td><strong>Operator Pool</strong><br>（Leaf）</td>
-<td><code>Operator::MemoryReclaimer</code><br>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L690"><code>Operator.cpp:690</code></a>）</td>
-<td>四项硬核验（<code>canReclaim()</code>、Driver off-thread/suspended/terminated、<code>pauseRequested()</code>、<code>!nonReclaimableSection_</code>）→ 调 <code>op_-&gt;reclaim(targetBytes, stats)</code> 写盘清空容器并 <code>pool()-&gt;release()</code></td>
-</tr>
-</tbody>
-</table></div>
-
-<p><strong>算子 A 的额度是如何转给算子 B 的？</strong> 回到我们第 3 章的对照分支（假设 <code>Q1.maxCapacity = 24 GiB</code>，<code>Task 1A</code> 的 <code>HashBuild</code> 算子 B 要 <code>64 MiB</code> 撞上限）：</p>
-<ol>
-<li><code>ensureCapacity()</code> 对 <code>Q1</code> 发起本地 <code>reclaim(localArbitration=true)</code>，进入基类 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryArbitrator.cpp#L234"><code>memory::MemoryReclaimer::reclaim()</code></a>。</li>
-<li>基类持 <code>Q1</code> Root 的 <code>poolMutex_</code> 读锁遍历子 <code>Task</code>，读出每个子池的 <code>reclaimableBytes()</code>。<strong>注意一处防自死锁绝技</strong>：代码刻意把不可回收的子池也放进 <code>nonReclaimableCandidates</code> 向量暂存 <code>shared_ptr</code>，直到退出读锁作用域才析构——否则若某子池恰好在读锁内引用归零触发 <code>~MemoryPoolImpl() → parent-&gt;dropChild()</code> 再争同一把 <code>poolMutex_</code> 写锁，同线程当场自锁！</li>
-<li>基类按 <strong><code>priority()</code> 升序（值越小越先收——与全局选 Victim 的降序恰好相反！）</strong>、同优先级按 <strong><code>reclaimableBytes</code> 降序</strong> 排序，依次回收并<strong>累计达 <code>targetBytes</code> 立刻早停</strong>（免得把无关 Task 也一起 pause）。于是拥有大量可落盘分组状态的 <code>Task 1B</code>（<code>HashAggregation</code>，算子 A）优先被选中。</li>
-<li><code>Task 1B</code> 停稳后，算子 A 写盘清空 <code>RowContainer</code> 并调用 <code>pool()-&gt;release()</code>，将其占住的 <code>reservation</code> 沿 <code>Op A → Node → Task 1B → Q1 Root</code> 逐层扣除。随后 <code>ArbitrationParticipant::reclaim()</code> 调 <code>shrink(false)</code>（并在 <code>ensureCapacity</code> 必要时 <code>shrink(true)</code>）调整 <code>Q1</code> 额度；此时 <code>Q1.reserved</code> 已大幅低于 <code>24 GiB</code>，回到 <code>growCapacity()</code> 的 <code>maybeGrowFromSelf(op)</code> 或 <code>growWithFreeCapacity(op)</code>，立刻就能把腾出的额度划拨给 <code>Task 1A</code> 的 <code>HashBuild</code>（算子 B）！</li>
-</ol>
-
-<figure class="mm-figure">
-<div aria-label="图 8，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
-<img alt="Node 与 Driver 维度的并行回收组织方式：横向同 node 多算子可在满足共享协议时并行回收，纵向多 node 按默认遍历顺序与早停规则处理。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-04.svg">
-</div>
-<figcaption>图 8：Node 与 Driver 双维回收矩阵。纵向按 <code>priority()</code> 升序 + 可回收量降序并达标早停；横向由 <code>ParallelMemoryReclaimer</code>（1 内联 + N-1 后台）或 <code>HashJoinMemoryReclaimer</code> 按算子共享协议并行落盘。 <a href="/images/velox-memory-pool-arbitration/detail-original-04.svg">打开原图</a></figcaption>
-</figure>
-
-<p><strong>交棒 Spiller 的三原语硬边界</strong>：内存仲裁子系统在 <code>op_-&gt;reclaim(targetBytes, stats)</code> 处优雅交棒给执行算子与落盘引擎（详见 <a href="/2025/11/30/velox-spiller/">Velox Spiller</a>），二者仅通过三个接口契约对接：① <code>Operator::ReclaimableSectionGuard / NonReclaimableSectionGuard</code>（操作 <code>tsan_atomic&lt;bool&gt; nonReclaimableSection_</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.h#L524"><code>Operator.h:524</code></a>，处于不可回收区时记录 <code>numNonReclaimableAttempts</code> 并返回 0）；② <code>pool()-&gt;maybeReserve()</code> 写入前预留；③ 写盘清空容器后 <code>pool()-&gt;release()</code> 归还预留。</p>
-
-<h3 id="two-phase-reclaim-shrink">4.2 两阶段回收（reclaim + shrink）算账公式与 Abort 清理协议</h3>
-
-<p>很多初读源码者会困惑：<strong>为什么 <code>Q2</code> 已经 Spill 释放了 9 GiB 内存，全局空闲池却一字节也没增加？</strong> 因为 <code>pool_-&gt;reclaim()</code> 只降低了 <code>Q2</code> 的 <code>used</code> 与 <code>reserved</code>，并没有修改 <code>Q2</code> Root 的 <code>capacity</code>！<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L272"><code>ArbitrationParticipant::reclaim()</code></a> 因此严格串联<strong>阶段 1（执行释放）</strong>与<strong>阶段 2（账本收缩）</strong>：</p>
 
 <figure class="mm-figure">
 <div aria-label="图 9，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
+<img alt="Node 与 Driver 维度的并行回收组织方式：横向同 node 多算子可在满足共享协议时并行回收，纵向多 node 按默认遍历顺序与早停规则处理。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-04.svg">
+</div>
+<figcaption>图 9：Node 与 Driver 双维回收矩阵。纵向按 <code>priority()</code> 升序 + 可回收量降序达标早停；横向由 <code>ParallelMemoryReclaimer</code>（1+N）或 <code>HashJoinMemoryReclaimer</code> 按共享协议并发落盘。 <a href="/images/velox-memory-pool-arbitration/detail-original-04.svg">打开原图</a></figcaption>
+</figure>
+
+<h3 id="two-phase-reclaim-shrink">4.1 两阶段回收（reclaim + shrink）算账公式与 Abort 清理协议</h3>
+
+<p>算子落盘调完 <code>release()</code> 只降低了该 Query 的 <code>used / reserved</code>，<strong>Root <code>capacity</code> 纹丝未动、全局空闲仍 +0</strong>！<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L272"><code>ArbitrationParticipant::reclaim()</code></a> 因此串联起严格分离的两阶段：</p>
+
+<figure class="mm-figure">
+<div aria-label="图 10，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
 <img alt="阶段 1：QueryCtx / Task 建立安全回收区，Node / Operator 释放资源，used / reservation 下降而 root capacity 不变；阶段 2：shrink 降低 root capacity，再由 freeCapacity 将额度交回 arbitrator。" loading="lazy" src="/images/velox-memory-pool-arbitration/reclaim.svg">
 </div>
-<figcaption>图 9：两阶段回收账本演进。阶段 1 降低 <code>used / reserved</code>，阶段 2 经 <code>shrink(false)</code> 降低 Root <code>capacity</code> 并由 <code>freeCapacity()</code> 归还全局池唤醒 waiter。 <a href="/images/velox-memory-pool-arbitration/reclaim.svg">打开原图</a></figcaption>
+<figcaption>图 10：两阶段回收账本演进。阶段 1 降 <code>used / reserved</code>，阶段 2 经 <code>shrink(false)</code> 降 Root <code>capacity</code> 并由 <code>freeCapacity()</code> 归还全局池唤醒 waiter。 <a href="/images/velox-memory-pool-arbitration/reclaim.svg">打开原图</a></figcaption>
 </figure>
 
 <p class="detail-code-label">验证锚点（963b0f74f）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L272">ArbitrationParticipant.cpp:272-302</a>（两阶段串联与异常转 Abort）</p>
@@ -757,57 +653,63 @@ body:has(.memory-article) #toc-footer .toc-level-2::before { display: none; }
     pool_-&gt;<span class="built_in">reclaim</span>(targetBytes, maxWaitTimeNs / <span class="number">1'000'000</span>, stats); <span class="comment">// Phase 1: 降 used/reserved</span>
     reclaimedCapacity = <span class="built_in">shrink</span>(<span class="comment">/*reclaimAll=*/</span><span class="literal">false</span>);              <span class="comment">// Phase 2: 降 capacity</span>
   } <span class="built_in">catch</span> (<span class="type">const</span> std::exception&amp; e) {
-    reclaimedCapacity = <span class="built_in">abortLocked</span>(std::<span class="built_in">current_exception</span>());     <span class="comment">// 回收失败自动升级 Abort</span>
+    reclaimedCapacity = <span class="built_in">abortLocked</span>(std::<span class="built_in">current_exception</span>());     <span class="comment">// 回收异常自动升级 Abort</span>
   }
   <span class="keyword">return</span> reclaimedCapacity;
 }</code></pre>
 
-<p>两阶段各自使用一套保护公式，<strong><code>max</code> 与 <code>min</code> 绝对不能记反</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L139"><code>ArbitrationParticipant.cpp:139-186</code></a>）：</p>
+<p>两阶段各自有一套保护公式，<strong><code>max</code> 与 <code>min</code> 绝不可写反</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L139"><code>ArbitrationParticipant.cpp:139-186</code></a>）：</p>
 <ul>
-<li><strong>阶段 1 最低回收目标取 <code>max</code></strong>：<code>target = max(req, max(128 MiB, cap × 25%))</code>。在我们的 64 GiB 样例中，<code>Q2</code> <code>cap = 36 GiB</code>，<code>36 × 25% = 9 GiB &gt; 6.4 GiB</code>，于是 <code>Q2</code> 一次性落盘 <code>9 GiB</code>，避免刚恢复又立刻被抓去第二次 pause 与写小文件。</li>
-<li><strong>阶段 2 普通 <code>shrink(false)</code> 保留空闲取 <code>min</code></strong>：
-<pre class="detail-trace"><code>minFreeBytes       = min(capacity * 25%, 128 MiB)          // 活跃查询留一点缓冲防抖动；已结束缓存查询 inactivePool() 跳过保护
-maxShrinkCapacity  = max(0, freeBytes - minFreeBytes)
-reclaimableFreeCap = min(maxShrinkCapacity, max(0, capacity - minCapacity))</code></pre>
-用两个尺度核验算术：① <strong>64 GiB 样例中的 <code>Q2</code></strong>：Spill <code>9 GiB</code> 后 <code>freeBytes = 128 MiB + 9 GiB = 9,344 MiB</code>，保留 <code>min(9 GiB, 128 MiB) = 128 MiB</code>，且 <code>36 GiB - 512 MiB &gt; 9 GiB</code>，精准吐出 <strong><code>9 GiB</code></strong> 归还全局池；② <strong>小查询对照（对应图 9）</strong>：<code>cap = 1,024 MiB</code>、<code>res = 768 MiB</code>，Spill <code>256 MiB</code> 后 <code>freeBytes = 512 MiB</code>，保留 <code>min(256, 128) = 128 MiB</code>，最多吐出 <code>384 MiB</code>（剩余 <code>cap = 640 MiB</code>）。而 <code>shrink(reclaimAll = true)</code>（用于 <code>ensureCapacity</code> 与 <code>abortLocked</code>）会直接绕过保护收回全部 <code>capacity_ - reservationBytes_</code>。注意<strong>算子报告释放的 <code>reclaimedBytes</code>、<code>shrink</code> 退回的 <code>reclaimedCapacity</code>、落盘文件大小是三个不同的数</strong>。</li>
+<li><strong>阶段 1 最低回收目标取 <code>max</code></strong>：<code>target = max(req, max(128 MiB, cap × 25%))</code>。样例中 <code>Q2 (36 GiB)</code> 一次落盘 <strong><code>9 GiB</code></strong>，防恢复后立刻二次抖动。</li>
+<li><strong>阶段 2 普通 <code>shrink(false)</code> 保留空闲取 <code>min</code></strong>：活跃查询保留 <code>minFreeBytes = min(cap × 25%, 128 MiB)</code>（已结束缓存查询 <code>inactivePool()</code> 跳过保护全退），最多收缩 <code>min(max(0, freeBytes - minFreeBytes), max(0, cap - minCapacity))</code>。样例 <code>Q2</code> 落盘 <code>9 GiB</code> 后 <code>freeBytes = 9,344 MiB</code>，留 <code>128 MiB</code> 精准吐出 <strong><code>9 GiB</code></strong>；对照图 10 小查询（<code>cap=1024M, res=768M</code> 落盘 <code>256M</code> 后 <code>free=512M</code>），留 <code>min(256, 128) = 128M</code> 吐出 <code>384M</code>。<code>shrink(true)</code>（<code>ensureCapacity</code> / <code>abortLocked</code>）则跳过保护全额退回。</li>
+<li><strong>Abort 清理协议</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L344"><code>abortLocked()</code></a> 持 <code>reclaimMutex_</code> 单调置位 <code>aborted_</code> → 锁外调 <code>pool_-&gt;abort(error)</code> → <code>shrinkLocked(true)</code>。Task 层 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4490"><code>Task::MemoryReclaimer::abort()</code></a> 先 <code>setError()</code> 再等 <code>taskCompletionFuture()</code> 最多 <strong><code>maxTaskAbortWaitUs = 6'000'000</code> 微秒（实际 6 秒，尽管源码注释写 <code>// 60s</code>）</strong>，超时不强杀 OS 线程而交常规路径收尾；返回 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1373"><code>SharedArbitrator::reclaim()</code></a> 后必先 <code>removeGlobalArbitrationWaiter()</code> 摘除等待项再 <code>freeCapacity()</code>。</li>
 </ul>
 
-<p><strong>Abort 清理协议</strong>：当 <code>reclaim()</code> 抛异常或全局仲裁切换至 Abort 阶段，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L344"><code>abortLocked()</code></a> 在 <code>reclaimMutex_</code> 下先把单调标志 <code>aborted_</code> 置为 <code>true</code>（已置位直接返 0），锁外调用 <code>pool_-&gt;abort(error)</code> 沿 Reclaimer 树传错，最后 <code>shrinkLocked(true)</code> 全额回收。在 Task 层，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4490"><code>Task::MemoryReclaimer::abort()</code></a> 先 <code>task-&gt;setError(error)</code>，再在 <code>taskCompletionFuture()</code> 上限时等待 <strong><code>maxTaskAbortWaitUs = 6'000'000</code> 微秒（实际 6 秒，尽管行尾注释写着 <code>// 60s</code>）</strong>：超时不会粗暴强杀 OS 线程，而是打警告交由常规退出路径收尾。回到 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1373"><code>SharedArbitrator::reclaim()</code></a> 后，若发现 <code>participant-&gt;aborted()</code>，必<strong>先调用 <code>removeGlobalArbitrationWaiter()</code> 摘掉其等待项，再调用 <code>freeCapacity()</code></strong>，杜绝刚退出的额度又划回死掉的查询。</p>
+<h2 id="sync-deadlock">5. 如何让 Driver 停止执行与「停止粒度」全景拆解</h2>
 
-<h2 id="sync-deadlock">5. 核心同步与防死锁协议：enterSuspended、requestPause 与并发仲裁协调</h2>
+<p>这是整套内存仲裁最硬核的部分：<strong>正在高速运算的 Driver 究竟怎么停下来？为什么不能强行打断？以及暂停、停点、回收、牺牲这四层粒度各自落在哪一层？</strong></p>
 
-<p>这是整个内存仲裁子系统最硬核、也最容易写出致命死锁的一章。我们用反证法一步步把 Velox 协议逼出来。</p>
+<h3 id="why-cooperative-stop">5.1 为什么绝不能用 OS 信号或强行挂起线程（三个精确反例）</h3>
 
-<p><strong>问题场景</strong>：<code>Q1</code> <code>Task 1A</code> 的 Driver 0 正陷在 <code>HashBuild::addInput() → HashTable::allocateTables() → LeafPool::allocate(64 MiB)</code> 的深层 C++ 调用栈里。与此同时，仲裁器要回收 <code>Task 1A</code> 自己（Local 自救或同 Task 并发回收）或者回收 <code>Q2</code> 的 <code>Task 2A</code>。为什么不能直接由当前线程原地去 <code>pause</code> 对方、或让回收线程直接去 <code>reclaim</code> 正在跑的算子？</p>
+<p>如果试图用 <code>pthread_kill</code> / 信号处理或外部直接强行暂停目标线程，立刻撞穿三条底线：① <strong>数据结构破坏（Data Race）</strong>：Driver 正修改 <code>HashTable</code> 桶 Tag 或 <code>RowContainer</code> 变长指针，若在半更新态被强停并交给回收线程排序落盘，立刻段错误或写坏数据；② <strong>持锁挂起死锁</strong>：若目标线程刚拿住 <code>jemalloc</code> / <code>Task::mutex_</code> / <code>HashJoinBridge::mutex_</code> 就被强行挂起，回收线程或同节点其他线程只要碰同一把锁就全进程死锁；③ <strong>自等与 AB-BA 死锁</strong>：触发仲裁的 Driver A 深陷 <code>allocate()</code> 调用栈，若还占着 <code>numThreads_</code> 名额就去等 <code>Task::requestPause()</code>（要求 <code>numThreads_ == 0</code>），同 Task 自回收立刻形成“A 等仲裁 → 仲裁等 A 退出”的自死锁，跨 Query 互等对方 Pause 则形成 AB-BA 死锁。</p>
 
-<p><strong>三种朴素解崩在哪里（精确反例）</strong>：</p>
-<ol>
-<li><strong>反例 A（直接跨线程 <code>op-&gt;reclaim()</code> → Data Race 内存破坏）</strong>：<code>Task 2A</code> 的 8 条 Driver 正在向各自 <code>RowContainer / HashTable</code> 写入指针、修改桶 Tag；后台 <code>ReclaimExecutor</code> 线程如果不等它们停下来就直接调用 <code>op-&gt;reclaim()</code> 排序写盘并 <code>clear()</code>，瞬间造成 Use-After-Free 与段错误崩溃。</li>
-<li><strong>反例 B（在 <code>allocate()</code> 深处直接 <code>Task::requestPause()</code> 自己 → 线程自等待死锁）</strong>：<code>Task::requestPause()</code> 要求该 Task 的活跃执行线程计数 <code>numThreads_</code> 降为 <code>0</code> 才算停稳。如果 <code>Task 1A</code> 的 Driver 0 自己还占着 <code>numThreads_</code> 中的 1 个名额，又在 <code>allocate()</code> 栈里同步等待仲裁完成——仲裁等 <code>Task 1A</code> 的 <code>numThreads_ == 0</code>，<code>numThreads_</code> 等 Driver 0 退出，Driver 0 等仲裁返回，<strong>完美闭环自死锁</strong>！</li>
-<li><strong>反例 C（<code>Q1</code> 与 <code>Q2</code> 互等对方 Pause → 跨查询 AB-BA 死锁）</strong>：如果两个查询各自站在 <code>allocate()</code> 栈里保持 <code>numThreads_ &gt; 0</code>，同时去 <code>requestPause()</code> 对方的 Task（或者在 <code>allocate()</code> 栈里持锁等对方停稳），线程 A 等 Task B 的 <code>numThreads_ == 0</code>，线程 B 等 Task A 的 <code>numThreads_ == 0</code>，<strong>双双永久锁死</strong>！</li>
-</ol>
-
-<p><strong>Velox 的解耦解法</strong>：用两条严密咬合的协议同时斩断这三条死路——<strong>Requestor 进仲裁前必须“保栈脱离活跃计数”（<code>enterSuspended</code>）</strong>，而<strong>受害 Task 的普通运行中 Driver 必须“协作退栈归还线程”（<code>requestPause → kPause</code>）</strong>，再用 <strong><code>nonReclaimableSection_</code></strong> 补齐细粒度不可重入区保护。</p>
-
-<h3 id="four-layer-bridge">5.1 破除自等与 AB-BA 死锁：enterArbitration → Task::enterSuspended 四层桥接</h3>
-
-<p>Pool 层（<code>velox/common/memory</code>）不能依赖执行层（<code>velox/exec</code>）的 <code>Task</code> 或 <code>Driver</code>。Velox 用一条四层委托链把“进入仲裁”无耦合地桥接到 <code>Task::enterSuspended()</code>：</p>
+<p>因此，Velox 采用<strong>纯协作式停稳协议（Cooperative Quiescence）</strong>：外部回收线程只发停止意愿（<code>pauseRequested_ = true</code>）并等待活跃线程计数 <code>numThreads_</code> 归零；而 Task 内所有 Driver 按当下状态分成三类，各自走独立且无环的路径汇合到 <code>numThreads_ == 0</code>：</p>
 
 <figure class="mm-figure">
-<div aria-label="图 10，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
-<img alt="enterArbitration 与 leaveArbitration 经过 RAII guard、PoolImpl、Reclaimer 多态与 Task::enter/leaveSuspended 的四层委托。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-02.svg">
+<div aria-label="图 11，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
+<img alt="五泳道时序图展示三类 Driver（触发仲裁的 Driver A、CPU 运行中的 Driver B、已阻塞或已入队的 Driver C）分别经 enterSuspended、shouldStop+Task::leave、BlockingState::setResume 拦截使 Task numThreads_ 归零进入静止态回收窗，以及底部四维停止粒度矩阵。" loading="lazy" src="/images/velox-memory-pool-arbitration/arbitration-driver-stop.svg">
 </div>
-<figcaption>图 10：<code>enterArbitration / leaveArbitration</code> 四层解耦桥接与三种线程停让机制对照。RAII 守卫确保无论正常返回还是抛出超时/abort 异常，挂起计数都能严格配对恢复。 <a href="/images/velox-memory-pool-arbitration/detail-original-02.svg">打开原图</a></figcaption>
+<figcaption>图 11：仲裁期间三类 Driver 协作停稳完整时序（上）与四维停止粒度矩阵（下）。<code>Driver A</code> 保栈挂起、<code>Driver B</code> 在检查点退栈归还线程、<code>Driver C</code> 唤醒被拦截，三路汇合至 <code>numThreads_ == 0</code> 后锁外兑现 <code>threadFinishPromises_</code> 开启静止安全回收窗。 <a href="/images/velox-memory-pool-arbitration/arbitration-driver-stop.svg">打开原图</a></figcaption>
 </figure>
 
+<h3 id="three-driver-stop-paths">5.2 三类 Driver 各自的停止路径与 <code>Suspended</code> 真相核实</h3>
+<span class="legacy-anchor" id="four-layer-bridge" aria-hidden="true"></span>
+<span class="legacy-anchor" id="victim-pause-protocol" aria-hidden="true"></span>
+
 <ol>
-<li><strong>Layer 1 — <code>MemoryPoolArbitrationSection</code>（RAII 守卫）</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryArbitrator.cpp#L498"><code>MemoryArbitrator.cpp:498</code></a>）：在 <code>MemoryPoolImpl::growCapacity()</code> 入口构造时调 <code>requestor-&gt;enterArbitration()</code>，析构时 <code>noexcept</code> 调 <code>leaveArbitration()</code>。</li>
-<li><strong>Layer 2 — <code>MemoryPoolImpl::enter/leaveArbitration</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1233"><code>MemoryPool.cpp:1233</code></a>）：校验 <code>reclaimer() != nullptr</code> 后虚函数转发。</li>
-<li><strong>Layer 3 — <code>exec::MemoryReclaimer</code> / <code>Operator::MemoryReclaimer</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/MemoryReclaimer.cpp#L32"><code>exec/MemoryReclaimer.cpp:32</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L626"><code>Operator.cpp:626</code></a>）：读线程局部 <code>driverThreadContext()</code> 拿到当前运行中的 Driver（若是非 Driver 线程如异步预取/shuffle 线程，为 <code>nullptr</code> 直接跳过；Operator 版还会断言运行 Driver 与请求算子同属一个 Task，除非打开 <code>FLAGS_velox_memory_pool_capacity_transfer_across_tasks</code>），然后调 <code>task()-&gt;enterSuspended(runningDriver-&gt;state())</code>。</li>
-<li><strong>Layer 4 — <code>Task::enterSuspended()</code> / <code>Task::leaveSuspended()</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4099"><code>Task.cpp:4099-4178</code></a>）：在 <code>Task::mutex_</code> 保护下，用嵌套计数 <code>state.numSuspensions</code> 原子摘除/恢复 <code>numThreads_</code>：</li>
+<li><strong>类型一：正在 CPU 上运行算子的 On-Thread Driver（图 11 Driver B）</strong>
+  <ul>
+    <li>回收线程在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4426"><code>Task::MemoryReclaimer::reclaimTask()</code></a> 先挂 <code>resumeGuard</code>，再调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4237"><code>Task::requestPause()</code></a>：在 <code>Task::mutex_</code> 内置位 <code>std::atomic_bool pauseRequested_ = true</code>，并经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L3348"><code>makeFinishFutureLocked()</code></a> 判断——若 <code>numThreads_ == 0</code> 立刻返回已就绪 Future，否则把新 Promise 压入 <strong><code>threadFinishPromises_</code></strong> 等待（超时抛错触发上层 Abort）。</li>
+    <li>Driver B 跑完当前算子批次回到 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.cpp#L618"><code>Driver::runInternal()</code></a> 外层循环顶部，调无锁快路径 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4180"><code>task()-&gt;shouldStop()</code></a> 立即看到 <code>pauseRequested_ == true</code> 并返回 <strong><code>StopReason::kPause</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.cpp#L906"><code>Driver.cpp:906</code></a>）。</li>
+    <li>退出 <code>runInternal()</code> 时，<code>CancelGuard</code> 析构调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4057"><code>Task::leave()</code></a>：在 <code>Task::mutex_</code> 内 <code>--numThreads_</code>、<code>state.clearThread()</code>，彻底<strong>退栈把 OS 线程归还 executor</strong>；若这是最后一条活跃 Driver（<code>numThreads_ == 0</code>），把 <code>threadFinishPromises_</code> 搬出锁并在<strong>锁外 <code>setValue()</code></strong> 唤醒回收线程！</li>
+  </ul>
+</li>
+<li><strong>类型二：已阻塞（Off-Thread）或已入队（Enqueued）的 Driver（图 11 Driver C）</strong>
+  <ul>
+    <li>处于 <code>Blocked</code>（<code>hasBlockingFuture == true</code>，如等 Exchange/Split/异步 I/O 或因同 Query 仲裁在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.cpp#L636"><code>checkUnderArbitration()</code></a> 主动 <code>kBlock</code>）的 Driver 本就不占 <code>numThreads_</code>。万一外部事件恰好在暂停窗内就绪，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.cpp#L270"><code>BlockingState::setResume()</code></a> 回调清除 <code>hasBlockingFuture = false</code> 后立刻检查 <strong><code>if (task-&gt;pauseRequested()) return;</code></strong>，拦截重入队，留给 <code>Task::resume()</code> 统一恢复。</li>
+    <li>处于 <code>Enqueued</code>（已在 executor 队列但尚未上线程）的 Driver 若在暂停期间被 worker 线程领走，入口 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4016"><code>Task::enter()</code></a> 持锁查 <code>shouldStopLocked()</code> 直接返 <code>StopReason::kPause</code>，绝不递增 <code>numThreads_</code>、也不进入 <code>runInternal()</code>。</li>
+  </ul>
+</li>
+<li><strong>类型三：自己正触发仲裁的 Suspended Driver（图 11 Driver A，四层桥接）</strong>
+  <ul>
+    <li>Driver A 卡在 <code>LeafPool::allocate()</code> 深层栈里根本回不到 <code>runInternal()</code> 顶层检查点。它通过四层解耦桥接——<code>MemoryPoolArbitrationSection</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryArbitrator.cpp#L498"><code>MemoryArbitrator.cpp:498</code></a>）→ <code>MemoryPoolImpl::enterArbitration()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1233"><code>L1233</code></a>）→ <code>exec/Operator::MemoryReclaimer::enterArbitration()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/MemoryReclaimer.cpp#L32"><code>exec/MemoryReclaimer.cpp:32</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L626"><code>Operator.cpp:626</code></a>，读 TLS <code>driverThreadContext()</code> 定位当前运行 Driver，非 Driver 异步线程为空则安全跳过）→ <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4099"><code>Task::enterSuspended()</code></a>——在<strong>保留 C++ 调用栈</strong>的同时 <code>++numSuspensions</code>、<code>--numThreads_</code>（归零即放行停稳 Promise），彻底摘除自等与 AB-BA 死锁环。</li>
+    <li><strong>核实 <code>963b0f74f</code> 源码中的 <code>SuspendedSection</code> 实际覆盖范围</strong>：尽管 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.h#L88"><code>Driver.h:88-92</code></a> 注释在状态机设计上将 <code>Suspended</code> 定义为“等待内存或进程外同步 I/O 等需保留调用栈的阻塞”，但检索 <code>963b0f74f</code> 全仓非测试代码可知，<strong>生产路径调用 <code>Task::enterSuspended()</code> 的唯一场景就是上述两处 <code>enterArbitration()</code></strong>（<code>TestSuspendedSection</code> 仅存在于测试工具 <code>ArbitratorTestUtil.h</code>；真实网络 Exchange、Split 与异步存储读取均走 Future Off-Thread <code>kBlock</code>，Spill 写盘在回收线程或 <code>spillExecutor_</code> 上跑，无需在 Driver 栈里挂起）。</li>
+    <li><strong>退出重检与静止窗收尾</strong>：当 Driver A 结束仲裁进入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4138"><code>Task::leaveSuspended()</code></a> 时，只要发现最外层退出且 <code>pauseRequested_ == true</code>（说明该 Task 此刻正处于静止回收窗），就立即解锁并在锁外 <code>sleep_for(10ms)</code> 重试，绝不贸然加回 <code>numThreads_</code> 破坏正在落盘的算子。回收完毕后（若抛异常则 catch 块<strong>先 <code>task-&gt;setError()</code></strong>），<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L1583"><code>Task::resume()</code></a> 持锁置 <code>pauseRequested_ = false</code>，异常态直接关闭 off-thread Drivers，正常态则跳过 <code>suspended()</code>（自己醒来）、<code>isEnqueued</code>（防重入队）与 <code>hasBlockingFuture</code>（由外部回调唤醒），把 Driver B 与 C 重新 <code>Driver::enqueue()</code>！</li>
+  </ul>
+</li>
 </ol>
 
-<p class="detail-code-label">验证锚点（963b0f74f）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4099">Task.cpp:4099-4176</a>（保栈挂起与防重入恢复）</p>
+<p class="detail-code-label">验证锚点（963b0f74f）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4099">Task.cpp:4099-4176</a>（保栈挂起 <code>enterSuspended</code> 与防重入 <code>leaveSuspended</code>）</p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="function">StopReason <span class="title">Task::enterSuspended</span><span class="params">(ThreadState&amp; state)</span> </span>{
   std::vector&lt;ContinuePromise&gt; threadFinishPromises;
   <span class="keyword">auto</span> guard = folly::<span class="built_in">makeGuard</span>([&amp;]() { <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; p : threadFinishPromises) p.<span class="built_in">setValue</span>(); }); <span class="comment">// 锁外兑现</span>
@@ -832,176 +734,158 @@ reclaimableFreeCap = min(maxShrinkCapacity, max(0, capacity - minCapacity))</cod
   }
 }</code></pre>
 
-<p>看清这两段 15 行代码，反例 B 和反例 C 瞬间瓦解：Requestor 进入仲裁的一刹那，它的 <code>numThreads_</code> 名额就归零交出去了，即便仲裁器立刻回来 <code>requestPause()</code> 它自己所在的 Task，也不会卡死；而当它拿到配额试图退出仲裁时，只要该 Task 的 <code>pauseRequested_</code> 还没被回收方清掉，<code>leaveSuspended()</code> 就会在锁外每 10ms 退避等待，绝不闯进正在被写盘的算子数据结构里！</p>
-
-<h3 id="victim-pause-protocol">5.2 受害 Task 安全停稳窗口：requestPause → numThreads_ == 0 → reclaim → resume</h3>
-
-<p>当后台回收线程选中 <code>Q2</code> 的 <code>Task 2A</code> 时，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4426"><code>Task::MemoryReclaimer::reclaimTask()</code></a> 建立了一道异常安全的“三明治停稳窗”：</p>
-
 <figure class="mm-figure">
-<div aria-label="图 11，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
-<img alt="TaskReclaimer 锁定 Task，requestPause 等待活跃 Driver 停稳，向下遍历 Node 与 Operator 回收，退出时由 guard 调用 Task::resume。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-03.svg">
+<div aria-label="图 12，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
+<img alt="enterArbitration 与 leaveArbitration 经过 RAII guard、PoolImpl、Reclaimer 多态与 Task::enter/leaveSuspended 的四层委托。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-02.svg">
 </div>
-<figcaption>图 11：<code>Task::MemoryReclaimer::reclaimTask()</code> 停稳窗口。先挂 <code>resumeGuard</code> 再 <code>requestPause()</code>；窗口内只完成阶段 1 算子释放，异常时须先 <code>setError()</code> 再由 guard 收尾。 <a href="/images/velox-memory-pool-arbitration/detail-original-03.svg">打开原图</a></figcaption>
+<figcaption>图 12：<code>enterArbitration / leaveArbitration</code> 四层解耦桥接与三种线程停让状态对比。Pool 层完全不知道 Task 存在，Task 层不知道仲裁策略，二者借 Reclaimer 虚函数与 RAII 守卫解耦。 <a href="/images/velox-memory-pool-arbitration/detail-original-02.svg">打开原图</a></figcaption>
 </figure>
 
-<ol>
-<li><strong>开启停稳窗</strong>：先安装 <code>folly::makeGuard([&amp;](){ Task::resume(task); })</code>，再调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4237"><code>task-&gt;requestPause()</code></a>：在 <code>Task::mutex_</code> 内置位 <code>std::atomic_bool pauseRequested_ = true</code>，若当前 <code>numThreads_ == 0</code> 返回已就绪 Future，否则登记 <code>threadFinishPromise</code> 返回等待 Future，随后限时 <code>wait(maxWaitMs)</code>（超时抛错触发上层 Abort）。</li>
-<li><strong>Victim Drivers 协作退栈</strong>：<code>Task 2A</code> 上正在跑的 8 条普通 Driver 在 <code>Driver::runInternal()</code> 循环安全点检查到 <code>pauseRequested_</code>，立即返回 <strong><code>StopReason::kPause</code></strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.cpp#L906"><code>Driver.cpp:906</code></a>），经 <code>CancelGuard → Task::leave()</code> 递减 <code>numThreads_</code> 并<strong>彻底退栈归还 executor 线程</strong>。最后一条活跃 Driver 离开使 <code>numThreads_</code> 归零时，锁外兑现 <code>threadFinishPromise</code>！</li>
-<li><strong>静止态安全执行 <code>Operator::reclaim()</code></strong>：此刻 <code>Task 2A</code> 所有 Driver 要么已完全 off-thread、要么处于保栈 <code>suspended()</code>（且无法提前 <code>leaveSuspended</code>）、要么已终止。<code>Operator::MemoryReclaimer::reclaim()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L703"><code>Operator.cpp:703-720</code></a>）用 <code>VELOX_CHECK</code> 强断言上述不变量与 <code>pauseRequested()</code>，再验 <code>!op_-&gt;nonReclaimableSection_</code>（跳过此刻正处在不可中断关键区内的 suspended 算子！），随后安全落盘清空容器。</li>
-<li><strong>异常保护与精准恢复</strong>：若子树回收抛异常，catch 块<strong>抢在 <code>resumeGuard</code> 执行前调用 <code>task-&gt;setError()</code></strong>；随后 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L1583"><code>Task::resume()</code></a> 在 <code>mutex_</code> 内清零 <code>pauseRequested_</code>，若发现 <code>!isRunningLocked()</code> 直接关闭 off-thread Drivers 防半破坏状态续跑；正常分支则跳过三类 Driver——<code>suspended()</code>（自己从保留栈恢复）、<code>isEnqueued</code>（防重复入队）、<code>hasBlockingFuture</code>（由外部回调唤醒）——仅把普通 paused Driver 重新 <code>Driver::enqueue()</code>。</li>
-</ol>
+<figure class="mm-figure">
+<div aria-label="图 13，可横向滚动" class="mm-diagram-scroll" role="region" tabindex="0">
+<img alt="TaskReclaimer 锁定 Task，requestPause 等待活跃 Driver 停稳，向下遍历 Node 与 Operator 回收，退出时由 guard 调用 Task::resume。" loading="lazy" src="/images/velox-memory-pool-arbitration/detail-original-03.svg">
+</div>
+<figcaption>图 13：<code>Task::MemoryReclaimer::reclaimTask()</code> 停稳窗口细节。窗内仅执行阶段 1 释放，异常时抢在 <code>resumeGuard</code> 前调用 <code>task-&gt;setError()</code> 防止半破坏算子继续运行。 <a href="/images/velox-memory-pool-arbitration/detail-original-03.svg">打开原图</a></figcaption>
+</figure>
 
-<p>把仲裁期间同时存在的三套线程停让机制并排对比，就能彻底杜绝概念混淆：</p>
+<h3 id="stop-granularity">5.3 停止粒度是什么：四维粒度矩阵一锤定音</h3>
+
+<p>很多架构讨论把“暂停”“停点”“回收”“牺牲”混成同一个“停止粒度”，导致越聊越糊涂。核对 <code>963b0f74f</code> 源码，Velox 在四个正交维度上刻意选择了<strong>四种完全不同的粒度</strong>：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
-<th>停让机制</th>
-<th>适用角色</th>
-<th>触发路径</th>
-<th>C++ 栈与 OS 线程归属</th>
-<th>恢复方式</th>
+<th>维度</th>
+<th>精确粒度（<code>963b0f74f</code> 实锤）</th>
+<th>为何必须选这一层？（反例与边界特例）</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>保栈 <code>SUSPENDED</code></strong><br>（叠加同步 Future wait）</td>
-<td>Requestor Driver（本例 <code>Task 1A</code> Driver 0）</td>
-<td><code>enterArbitration() → enterSuspended()</code> 减 <code>numThreads_</code>；全局路径在栈内 <code>future.wait()</code></td>
-<td><strong>保留当前 C++ 栈并占用 OS 线程</strong>；仅从 Task 活跃计数扣除</td>
-<td><code>freeCapacity()</code> 兑现 <code>resumePromise</code> → <code>leaveSuspended()</code> 验 <code>!pauseRequested_</code> 后 <code>++numThreads_</code> 返回 <code>allocate()</code></td>
+<td><strong>① 执行暂停（Pause）粒度</strong></td>
+<td><strong><code>Task</code> 级</strong><br>（<code>Task::requestPause()</code> 暂停单个受害 Task 下全部 Driver）</td>
+<td><strong>为何不能细到单个 Driver？</strong> 同一 Task 内多个 Driver 共享 <code>HashJoinBridge</code>、<code>LocalExchange</code>、<code>JoinNode</code> 共享哈希表与 <code>Task</code> 状态；只停一个 Driver，同 Task 其他 Driver 仍在读写共享容器必出 Data Race。<br><strong>为何不粗到整个 Query？</strong> 单 Query 在同节点可能有多个 Task（如 <code>Task 1A</code> + <code>Task 1B</code>），Root Reclaimer 按优先级逐 Task 停稳回收，达标即早停，不必硬停其余无关 Task（注：<code>QueryCtx::underArbitration_</code> 会让同 Query 其他 Task 的 Driver 软性 <code>kBlock</code> 让出 CPU 线程，但那不是 <code>requestPause</code> 硬停稳）。</td>
 </tr>
 <tr>
-<td><strong>协作退栈 <code>kPause</code></strong></td>
-<td>Victim Task 普通活跃 Drivers（本例 <code>Task 2A</code> 8 Drivers）</td>
-<td><code>requestPause()</code> 置位 <code>pauseRequested_</code>；Driver 在检查点返回 <code>StopReason::kPause</code></td>
-<td><strong>完全退出调用栈并归还 executor 线程</strong></td>
-<td><code>Task::resume()</code> 清 <code>pauseRequested_</code> 后重新 <code>Driver::enqueue()</code></td>
+<td><strong>② 单 Driver 内部停止边界粒度</strong></td>
+<td><strong>算子调用边界 + <code>enterSuspended</code> 安全点</strong><br>（<code>Driver::runInternal()</code> 顶层 <code>shouldStop()</code>）</td>
+<td>每处理完一个算子调用（<code>getOutput / addInput / isBlocked</code>）检查一次 <code>shouldStop()</code>；<strong>无法在单个向量批次计算中途强行打断</strong>（除非该调用内部触发 <code>allocate()</code> 进入 <code>enterSuspended()</code> 安全点）。因此超宽/慢算子或未设防的长阻塞会直接拉长 <code>requestPause()</code> 等待时间直至触发超时。</td>
 </tr>
 <tr>
-<td><strong>异步阻塞 <code>kBlock</code></strong></td>
-<td>同 Query 其他 Drivers（如 <code>Task 1B</code> Drivers 撞见 <code>Q1</code> 正在仲裁）</td>
-<td><code>Driver::runInternal()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.cpp#L636"><code>Driver.cpp:636</code></a>）调 <code>checkUnderArbitration()</code> → <code>blockDriver()</code></td>
-<td><strong>完全退出调用栈并归还 executor 线程</strong>（把 CPU 让给有空闲内存的其他查询）</td>
-<td><code>QueryCtx::finishArbitration()</code> 兑现 future → <code>BlockingState::setResume()</code> 自动重入队</td>
+<td><strong>③ 内存回收（Reclaim / Spill）粒度</strong></td>
+<td><strong><code>Operator / PlanNode</code> 叶子池级</strong><br>（<code>Operator::MemoryReclaimer::reclaim()</code>）</td>
+<td>Task 进入静止态后，并不需要把该 Task 下全部算子统统刷盘：基类 Reclaimer 按 <code>priority()</code> 升序 + <code>reclaimableBytes()</code> 降序挑出最肥的可 Spill 子池精准落盘（跳过 <code>canReclaim()==false</code> 与 <code>nonReclaimableSection_==true</code> 的算子），累计满足 <code>targetBytes</code> 立刻早停；若挂有非 Task 自定义子池（如 <code>CustomMemoryResource</code>），则直接沿其 <code>MemoryReclaimer</code> 树递归。</td>
+</tr>
+<tr>
+<td><strong>④ 额度划拨与 OOM 牺牲（Allocation &amp; Abort）粒度</strong></td>
+<td><strong><code>Query</code> 级</strong><br>（<code>ArbitrationParticipant</code> / Root Pool）</td>
+<td>逻辑 <code>capacity</code> 账本、初始/最低保留额度、增长目标、Spill/Abort 候选桶与公平等待队列全部对齐于 Query Root；一旦进入兜底 Abort，<code>pool_-&gt;abort(error)</code> 会递归终止整条 Query 及其名下全部 Task。</td>
 </tr>
 </tbody>
 </table></div>
 
-<h3 id="concurrency-liveness">5.3 并发仲裁协调：串行控制、超时预算、OOM/Abort 与防活锁/饿死</h3>
+<h3 id="concurrency-liveness">5.4 并发仲裁协调：串行控制、超时预算与防活锁/饿死</h3>
 
-<p>有了无环的单次停稳协议，多查询高并发下的活性（Liveness）与异常收口靠四道机制兜底：</p>
 <ul>
-<li><strong>同 Query 严格串行，跨 Query 并发执行</strong>：同一个 <code>ArbitrationParticipant</code> 内多条 Driver 同时触发扩容时，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L216"><code>startArbitration()</code></a> 用 <code>runningOp_ + waitOps_</code> 队列将其严格串行化（先到者跑完顺便把额度拉大，排在后面的往往在 Step 1 <code>maybeGrowFromSelf</code> 直接白嫖余量秒过！）；不同 Query 则可并发走 Local 路径，并在 Global 阶段共享唯一控制线程与并行 <code>memoryReclaimExecutor_</code>。</li>
-<li><strong>防饿死 + 防活锁双防线</strong>：① <code>globalArbitrationWaiters_</code> 按 <code>participantId</code> 升序（老查询优先），且 <code>resumeGlobalArbitrationWaitersLocked()</code> 遇到队头满足不了立即 <code>break</code>，同时 <code>allocateCapacityLocked()</code> 迫使更年轻查询在有老查询等待时让路——彻底消灭大请求无限饿死；② 若某个 Victim 在本轮回收返回 <code>0 B</code>（例如全部算子都卡在 <code>nonReclaimableSection_</code>），控制线程立刻把它记入 <code>failedParticipants</code> 集合防同轮死循环重复选中，若全部候选都无进展且超时过半（<code>0.5 × maxArbitrationTimeNs_</code>），果断切换 Abort 打破僵局。</li>
-<li><strong>超时预算语义（非抢占式硬中断）</strong>：<code>ArbitrationOperation</code> 构造即启动计时器（含 <code>waitOps_</code> 排队时间），在 <code>growCapacity()</code> 关键节点调 <code>checkIfTimeout()</code>、在 <code>reclaimMutex_</code> 上用 <code>ArbitrationTimedLock</code>（非 TSAN 下 <code>try_lock_for</code>，超时抛 <code>VELOX_MEM_ARBITRATION_TIMEOUT</code>；TSAN 下退化为 <code>lock()</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L422"><code>ArbitrationParticipant.cpp:422</code></a>）、在全局等待传 <code>future.wait(op.timeoutNs())</code>（超时后主动调 <code>removeGlobalArbitrationWaiter()</code> 清理悬空等待项并抛超时错误）。注意 <code>max-memory-arbitration-time</code>（默认 <code>5m</code>）在构造处强校验<strong>必须大于 0</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L223"><code>SharedArbitrator.cpp:223</code></a>），它是检查点预算而非 OS 信号中断。</li>
-<li><strong>跨线程上下文与保活同行</strong>：全局回收把任务交到 <code>memoryReclaimExecutor_</code> 与 <code>spillExecutor_</code> 时，必须同时带走两样凭证——<code>ScopedArbitrationParticipant</code>（<code>weak_ptr → shared_ptr</code> 防 Root 在回收中途析构）与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryArbitrator.h#L529"><code>createAsyncMemoryReclaimTask()</code></a> 捕获并在 worker 恢复的 <code>ScopedMemoryArbitrationContext</code>（确保后台写盘申请缓冲时 <code>underMemoryArbitration() == true</code>，绝不触发嵌套仲裁死锁）。</li>
+<li><strong>同 Query 严格串行，跨 Query 并发推进</strong>：同 participant 并发扩容经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L216"><code>startArbitration()</code></a> 的 <code>runningOp_ + waitOps_</code> 串行化（后者常在 Step 1 复用前者预扩的余量秒过）；跨 Query 并发跑 Local、共享全局控制线程与并行 <code>memoryReclaimExecutor_</code>。</li>
+<li><strong>防饿死 + 防活锁</strong>：① <code>globalArbitrationWaiters_</code> 按 <code>participantId</code> 升序（老查询优先），<code>resumeGlobalArbitrationWaitersLocked()</code> 遇队头不足即 <code>break</code> 且年轻查询让路，杜绝大请求饿死；② 本轮 0 字节回收的 Victim 记入 <code>failedParticipants</code> 防重选死循环，超时过半且无进展切 Abort 破僵局。</li>
+<li><strong>超时检查点与跨线程双凭证</strong>：<code>max-memory-arbitration-time</code>（默认 <code>5m</code>，构造强校验 <code>&gt; 0</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L223"><code>SharedArbitrator.cpp:223</code></a>）从 <code>ArbitrationOperation</code> 构造起计时，作用于 <code>checkIfTimeout()</code>、<code>ArbitrationTimedLock</code>（非 TSAN 下 <code>try_lock_for</code>，TSAN 下退化为 <code>lock()</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L422"><code>ArbitrationParticipant.cpp:422</code></a>）与全局 <code>future.wait()</code>（超时调 <code>removeGlobalArbitrationWaiter()</code> 清理）。回收任务切到 <code>memoryReclaimExecutor_ / spillExecutor_</code> 时必同步携带 <code>ScopedArbitrationParticipant</code>（保活 Root）与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryArbitrator.h#L529"><code>createAsyncMemoryReclaimTask()</code></a> 恢复的 <code>ScopedMemoryArbitrationContext</code>（防后台写盘嵌套仲裁死锁）。</li>
 </ul>
 
 <h2 id="diagnostics">6. 锁序全景、八类 Race 防线与线上排查手册</h2>
-
-<p>现在收拢沙漏下口：把跨四个线程池的所有同步原语、并发竞争点、配置约束与线上故障现象收束为可直接查表的工程手册。</p>
 
 <h3 id="lock-hierarchy">6.1 六组核心锁的真实保护域与四条嵌套铁律</h3>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
-<th>锁与所在类（<code>963b0f74f</code>）</th>
+<th>锁与源码位置（<code>963b0f74f</code>）</th>
 <th>真实 C++ 类型</th>
-<th>真实保护对象</th>
-<th>持锁时长特征</th>
+<th>保护对象与持锁特征</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>SharedArbitrator::stateMutex_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.h#L654"><code>SharedArbitrator.h:654</code></a>）</td>
 <td><code>std::mutex</code></td>
-<td><code>state_</code>、<code>freeReservedCapacity_</code>、<code>freeNonReservedCapacity_</code>、<code>globalArbitrationWaiters_</code>、搭配 <code>globalArbitrationThreadCv_</code></td>
-<td>极短临界区（纯内存账本），严禁跨回收/I/O 持有</td>
+<td><code>state_</code>、双空闲池、<code>globalArbitrationWaiters_</code> 与条件变量；极短临界区，严禁跨回收/I/O</td>
 </tr>
 <tr>
-<td><code>SharedArbitrator::participantLock_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.h#L649"><code>SharedArbitrator.h:649</code></a>）</td>
+<td><code>SharedArbitrator::participantLock_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.h#L649"><code>L649</code></a>）</td>
 <td><code>folly::SharedMutex</code></td>
-<td><code>participants_</code> 注册表（<code>addPool/removePool</code> 写锁；候选扫描读锁）</td>
-<td>短临界区，读锁内只做 <code>weak_ptr::lock()</code> 快照</td>
+<td><code>participants_</code> 注册表（增删写锁，候选快照读锁）</td>
 </tr>
 <tr>
 <td><code>ArbitrationParticipant::reclaimMutex_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.h#L368"><code>ArbitrationParticipant.h:368</code></a>）</td>
 <td><code>std::timed_mutex</code></td>
-<td>单 participant 上 <code>reclaim()</code> 与 <code>abort()</code> 的互斥串行</td>
-<td>长临界区（覆盖整个 pause + spill + shrink 周期）</td>
+<td>单 participant 上 <code>reclaim()</code> 与 <code>abort()</code> 互斥；长临界区（覆盖 pause + spill + shrink）</td>
 </tr>
 <tr>
-<td><code>ArbitrationParticipant::stateLock_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.h#L342"><code>ArbitrationParticipant.h:342</code></a>）</td>
+<td><code>ArbitrationParticipant::stateLock_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.h#L342"><code>L342</code></a>）</td>
 <td><code>std::mutex</code></td>
-<td>单 participant 的 <code>aborted_</code>、<code>runningOp_</code>、<code>waitOps_</code> 及 <code>grow/shrink</code> 串行</td>
-<td>极短临界区（出锁兑现 <code>waitOps_</code> 中的 promise）</td>
+<td>单 participant 的 <code>aborted_</code>、<code>runningOp_ / waitOps_</code> 及 <code>grow/shrink</code> 串行；极短临界区</td>
 </tr>
 <tr>
-<td><code>MemoryPoolImpl::mutex_</code> / <code>MemoryPool::poolMutex_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.h#L1121"><code>MemoryPool.h:1121</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.h#L634"><code>L634</code></a>）</td>
+<td><code>MemoryPoolImpl::mutex_</code> / <code>poolMutex_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.h#L1121"><code>MemoryPool.h:1121</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.h#L634"><code>L634</code></a>）</td>
 <td><code>std::mutex</code> / <code>folly::SharedMutex</code></td>
 <td><code>mutex_</code> 护本池计数与 <code>capacity_</code>；<code>poolMutex_</code> 护父子拓扑 <code>children_</code></td>
-<td>短临界区</td>
 </tr>
 <tr>
 <td><code>Task::mutex_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.h#L1487"><code>Task.h:1487</code></a>）</td>
 <td><code>std::timed_mutex</code></td>
-<td><code>numThreads_</code>（普通 <code>int32_t</code>，<strong>并非 atomic</strong>）、<code>drivers_</code>、<code>resumePromises_</code>、<code>numSuspensions</code>（配合 <code>atomic_bool pauseRequested_</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.h#L1754"><code>L1754</code></a>）</td>
-<td>短临界区，所有 promise 锁内 swap、锁外 <code>setValue()</code></td>
+<td><code>numThreads_</code>（普通 <code>int32_t</code>，<strong>非 atomic</strong>）、<code>drivers_</code>、<code>threadFinishPromises_</code>、<code>resumePromises_</code>、<code>numSuspensions</code>（配 <code>atomic_bool pauseRequested_</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.h#L1754"><code>L1754</code></a>）</td>
 </tr>
 </tbody>
 </table></div>
 
-<p><strong>必须死守的四条锁嵌套序</strong>：① <code>participant.stateLock_ → root.mutex_</code>（单向，绝不可反向）；② <code>participant.reclaimMutex_ → Task::mutex_ / stateLock_ / pool.mutex_</code>，回收全程严禁向上回拿 <code>SharedArbitrator::stateMutex_</code> 或 <code>participantLock_</code>，直到完全释放 <code>reclaimMutex_</code> 后才调 <code>freeCapacity()</code>；③ <code>MemoryPool</code> 跨层传播必先在 leaf 锁外冲到 root，遍历 <code>children_</code> 持父池 <code>poolMutex_</code> 读锁期间严禁让任何子 <code>shared_ptr</code> 析构；④ <strong>锁内收 Promise、锁外兑现</strong>，杜绝同步 continuation 回调重入同一把锁。</p>
+<p><strong>四条必须死守的锁嵌套序</strong>：① <code>participant.stateLock_ → root.mutex_</code>（严禁反向）；② <code>participant.reclaimMutex_ → Task::mutex_ / stateLock_ / pool.mutex_</code>，回收期间绝不回拿 <code>stateMutex_</code> 或 <code>participantLock_</code>，释放 <code>reclaimMutex_</code> 后才调 <code>freeCapacity()</code>；③ Pool 跨层传播必先在 leaf 锁外冒泡到 root，持父池 <code>poolMutex_</code> 读锁期间严禁析构任何 child <code>shared_ptr</code>；④ <strong>一切 <code>ContinuePromise</code> 锁内取出、锁外 <code>setValue()</code></strong>。</p>
 
-<h3 id="eight-races-and-invariants">6.2 八类典型并发 Race 定向防线与状态机不变量</h3>
+<h3 id="eight-races-and-invariants">6.2 八类典型并发 Race 防线与单向状态机不变量</h3>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
 <th>Race 场景</th>
-<th>定向防线与源码落点</th>
+<th>定向防线与落点</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Race 1</strong>：Driver 改写算子容器 vs 外部并发 Spill</td>
-<td>双闸门：<code>Task::requestPause()</code> 等 <code>numThreads_ == 0</code> + 算子 <code>tsan_atomic&lt;bool&gt; nonReclaimableSection_</code></td>
+<td><strong>Race 1</strong>：Driver 改容器 vs 外部并发 Spill</td>
+<td>双闸门：<code>Task::requestPause()</code>（<code>numThreads_ == 0</code>）+ 算子 <code>tsan_atomic&lt;bool&gt; nonReclaimableSection_</code></td>
 </tr>
 <tr>
-<td><strong>Race 2</strong>：Requestor 与 Victim 同 Task 引发自暂停死锁</td>
-<td>进仲裁前 <code>MemoryPoolArbitrationSection → enterSuspended()</code> 脱离 <code>numThreads_</code>；退出遇暂停则锁外 10ms 退避</td>
+<td><strong>Race 2</strong>：Requestor 与 Victim 同 Task 自死锁</td>
+<td><code>enterSuspended()</code> 脱离 <code>numThreads_</code>；退出遇 <code>pauseRequested_</code> 锁外 10ms 退避</td>
 </tr>
 <tr>
-<td><strong>Race 3</strong>：同查询多 Driver 并发触发仲裁导致过扩或重复回收</td>
-<td><code>ArbitrationParticipant::startArbitration()</code> 用 <code>runningOp_ + waitOps_</code> 队列严格串行化</td>
+<td><strong>Race 3</strong>：同查询多 Driver 并发扩容过扩/重收</td>
+<td><code>ArbitrationParticipant::startArbitration()</code> 借 <code>runningOp_ + waitOps_</code> 严格串行化</td>
 </tr>
 <tr>
-<td><strong>Race 4</strong>：Pool 树并发 <code>reserve()</code> / <code>release()</code> 与扩容 TOCTOU</td>
-<td>Leaf 锁外传播、回锁重检（记 <code>numCollisions_</code>）；Root 经 <code>grow(growBytes, resBytes)</code> 单锁原子双提交</td>
+<td><strong>Race 4</strong>：Pool 树并发 <code>reserve/release</code> 与扩容 TOCTOU</td>
+<td>Leaf 锁外传播回锁重检（<code>numCollisions_</code>）；Root 经 <code>grow(growBytes, resBytes)</code> 单锁原子双提交</td>
 </tr>
 <tr>
-<td><strong>Race 5</strong>：Reclaim 执行到一半同 participant 被并发 Abort</td>
-<td>共用 <code>reclaimMutex_</code> 互斥；<code>aborted_</code> 在 <code>stateLock_</code> 内单调置位永不回退，重复调返 0</td>
+<td><strong>Race 5</strong>：Reclaim 中途同 participant 被并发 Abort</td>
+<td>共用 <code>reclaimMutex_</code> 互斥；<code>aborted_</code> 在 <code>stateLock_</code> 内单调置位不可逆</td>
 </tr>
 <tr>
-<td><strong>Race 6</strong>：后台回收期间查询已结束析构 Root</td>
-<td><code>ScopedArbitrationParticipant</code> 升级 <code>shared_ptr</code> 保活全程；宿主追加单调 <code>poolId</code> 防重名</td>
+<td><strong>Race 6</strong>：后台回收期间查询结束析构 Root</td>
+<td><code>ScopedArbitrationParticipant</code> 保活全程；宿主追加单调 <code>poolId</code> 防重名</td>
 </tr>
 <tr>
-<td><strong>Race 7</strong>：切换 <code>memoryReclaimExecutor_ / spillExecutor_</code> 后丢失仲裁上下文触发嵌套仲裁死锁</td>
-<td><code>createAsyncMemoryReclaimTask()</code> 捕获并经 <code>ScopedMemoryArbitrationContext</code> 在 worker 恢复 <code>underMemoryArbitration() == true</code></td>
+<td><strong>Race 7</strong>：切线程池丢仲裁上下文引发嵌套死锁</td>
+<td><code>createAsyncMemoryReclaimTask()</code> 跨线程恢复 <code>ScopedMemoryArbitrationContext</code></td>
 </tr>
 <tr>
-<td><strong>Race 8</strong>：多线程并发划拨/归还全局双空闲池导致账本破坏</td>
-<td>复合读写全收口在 <code>SharedArbitrator::stateMutex_</code> 内，并由 <code>freeNonReserved + freeReserved &lt;= capacity_</code> 断言守护</td>
+<td><strong>Race 8</strong>：并发划拨/归还双空闲池账本错乱</td>
+<td>复合读写全收口在 <code>stateMutex_</code> 内，由 <code>freeNonReserved + freeReserved &lt;= capacity_</code> 守护</td>
 </tr>
 </tbody>
 </table></div>
 
-<p>配套三组单向状态机不变量进一步收窄并发空间：① <code>numThreads_</code> 与 <code>numSuspensions</code> 在 <code>Task::mutex_</code> 内联合定义停稳条件 <code>numThreads_ == 0</code>；② <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationOperation.cpp#L59"><code>ArbitrationOperation::setState()</code></a> 强制单向推进 <code>kInit → [kWaiting] → kRunning → kFinished</code>；③ <code>aborted_</code> 一旦置位永不撤销，消灭“Abort 一半又复活”的中间态。</p>
+<p>配套三组单向状态机不变量：<code>numThreads_</code> 与 <code>numSuspensions</code> 在 <code>Task::mutex_</code> 内联合定义停稳条件；<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationOperation.cpp#L59"><code>ArbitrationOperation::setState()</code></a> 强制单向推进 <code>kInit → [kWaiting] → kRunning → kFinished</code>；<code>aborted_</code> 一旦置位永不回退。</p>
 
 <h3 id="config-and-troubleshooting">6.3 最新配置约束表与分层故障排查手册</h3>
 
@@ -1010,7 +894,7 @@ reclaimableFreeCap = min(maxShrinkCapacity, max(0, capacity - minCapacity))</cod
 <tr>
 <th><code>SharedArbitrator::ExtraConfig</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.h#L54"><code>SharedArbitrator.h:54</code></a>）</th>
 <th>代码默认值</th>
-<th>作用与构造强校验约束</th>
+<th>作用与构造校验约束</th>
 </tr>
 </thead>
 <tbody>
@@ -1022,37 +906,37 @@ reclaimableFreeCap = min(maxShrinkCapacity, max(0, capacity - minCapacity))</cod
 <tr>
 <td><code>memory-pool-initial-capacity</code></td>
 <td><code>256MB</code></td>
-<td>新 root 注册时的初始额度目标（全局紧张时可给 0，绝不报错）</td>
+<td>新 root 注册初始额度目标（全局紧张时可为 0，不报错）</td>
 </tr>
 <tr>
 <td><code>fast-exponential-growth-capacity-limit</code> / <code>slow-capacity-grow-pct</code></td>
 <td><code>512MB</code> / <code>0.25</code></td>
-<td><code>2*cap &lt;= limit</code> 翻倍，否则按比例增；<strong>两项必须同时为 0 或同时非零</strong></td>
+<td><code>2*cap &lt;= limit</code> 翻倍否则按比例；<strong>必须同时为 0 或同时非零</strong></td>
 </tr>
 <tr>
 <td><code>memory-pool-min-free-capacity</code> / <code>memory-pool-min-free-capacity-pct</code></td>
 <td><code>128MB</code> / <code>0.25</code></td>
-<td>普通 <code>shrink(false)</code> 空闲保护，取两者 <strong><code>min</code></strong>；<strong>必须同时为 0 或同时非零</strong></td>
+<td>普通 <code>shrink(false)</code> 保留空闲，取 <strong><code>min</code></strong>；<strong>必须同时为 0 或同时非零</strong></td>
 </tr>
 <tr>
 <td><code>memory-pool-min-reclaim-bytes</code> / <code>memory-pool-min-reclaim-pct</code></td>
 <td><code>128MB</code> / <code>0.25</code></td>
-<td>单次 <code>reclaim</code> 最低目标，取两者 <strong><code>max</code></strong>；全局 spill 跳过可回收量小于此值的候选</td>
+<td>单次 <code>reclaim</code> 最低目标，取 <strong><code>max</code></strong>；全局 spill 跳过低于此值的候选</td>
 </tr>
 <tr>
 <td><code>global-arbitration-enabled</code> / <code>global-arbitration-memory-reclaim-pct</code></td>
 <td><code>true</code> / <code>10</code></td>
-<td>是否启用后台全局控制线程 / 单轮回收下限百分数（校验 <code>&lt;= 100</code>）</td>
+<td>是否启用全局控制线程 / 单轮回收下限百分数（<code>&lt;= 100</code>）</td>
 </tr>
 <tr>
 <td><code>memory-pool-spill-capacity-limit</code> / <code>memory-pool-abort-capacity-limit</code></td>
 <td><code>4GB</code> / <code>1GB</code></td>
-<td>全局 spill / abort 搜索起始容量桶；必须为 <code>0</code> 或 2 的幂</td>
+<td>全局 spill / abort 搜索起始容量桶（<code>0</code> 或 2 的幂）</td>
 </tr>
 <tr>
 <td><code>memory-reclaim-threads-hw-multiplier</code></td>
 <td><code>0.5</code></td>
-<td><code>memoryReclaimExecutor_</code> 线程数系数（必须 <code>&gt; 0</code>，至少 1 线程）</td>
+<td><code>memoryReclaimExecutor_</code> 线程数系数（<code>&gt; 0</code>，至少 1 线程）</td>
 </tr>
 <tr>
 <td><code>max-memory-arbitration-time</code> / <code>global-arbitration-abort-time-ratio</code></td>
@@ -1062,7 +946,7 @@ reclaimableFreeCap = min(maxShrinkCapacity, max(0, capacity - minCapacity))</cod
 <tr>
 <td><code>global-arbitration-without-spill</code> / <code>check-usage-leak</code></td>
 <td><code>false</code> / <code>true</code></td>
-<td>全局路径跳过 spill 直走 abort / 析构时检查配额泄漏</td>
+<td>全局跳过 spill 直走 abort / 析构时检查配额泄漏</td>
 </tr>
 </tbody>
 </table></div>
@@ -1077,38 +961,38 @@ reclaimableFreeCap = min(maxShrinkCapacity, max(0, capacity - minCapacity))</cod
 <tbody>
 <tr>
 <td><code>VELOX_MEM_POOL_CAP_EXCEEDED</code></td>
-<td><strong>单查询撞上限</strong>：核对 Root <code>maxCapacity</code>、量化后 <code>requestBytes</code>、本查询算子是否不可 spill 或触发 <code>maxSpillLevel</code></td>
+<td><strong>单查询撞上限</strong>：查 Root <code>maxCapacity</code>、量化后 <code>requestBytes</code>、本查询自救算子是否不可 spill 或超 <code>maxSpillLevel</code></td>
 </tr>
 <tr>
 <td><code>VELOX_MEM_ARBITRATION_FAILED</code> / 超时</td>
-<td><strong>全局配额枯竭</strong>：核对双空闲池余量、<code>global-arbitration-enabled</code>、其他查询是否均不可 spill 或卡在 <code>nonReclaimableSection_</code></td>
+<td><strong>全局配额枯竭</strong>：查双空闲池余量、<code>global-arbitration-enabled</code>、其他查询是否均不可 spill 或卡在 <code>nonReclaimableSection_</code></td>
 </tr>
 <tr>
 <td><code>VELOX_MEM_ALLOC_ERROR</code></td>
-<td><strong>Allocator 层失败</strong>：核对 <code>allocatorCapacity</code>、<code>AsyncDataCache</code> pinned 不可驱逐页、<code>__sys_root__</code> 用量与进程 RSS，切勿混同 Root 配额</td>
+<td><strong>Allocator 层失败</strong>：查 <code>allocatorCapacity</code>、<code>AsyncDataCache</code> pinned 不可驱逐页、<code>__sys_root__</code> 与进程 RSS，勿混同 Root 配额</td>
 </tr>
 <tr>
 <td>仲裁长尾延迟飙升</td>
-<td>拆解 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.h#L294">Runtime Stats</a>：对比 <code>localArbitrationWaitWallNanos</code>（同查询排队）、<code>localArbitrationExecutionWallNanos</code>（本地自救/收缩）、<code>globalArbitrationWaitWallNanos</code>（全局排队）与 <code>memoryReclaimWallNanos</code>（pause + spill I/O）</td>
+<td>拆解 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.h#L294">Runtime Stats</a>：对比 <code>localArbitrationWaitWallNanos</code>、<code>localArbitrationExecutionWallNanos</code>、<code>globalArbitrationWaitWallNanos</code> 与 <code>memoryReclaimWallNanos</code></td>
 </tr>
 <tr>
 <td><code>reclaim()</code> 返回 0</td>
-<td>检查 <code>canReclaim()</code>、<code>numNonReclaimableAttempts</code>（卡不可回收区）、估算过期、或 Task 已取消</td>
+<td>查 <code>canReclaim()</code>、<code>numNonReclaimableAttempts</code>、估算过期、或 Task 已取消</td>
 </tr>
 <tr>
-<td><code>used</code> 下降但 <code>capacity</code> 不降</td>
-<td>核对 leaf 是否被 <code>maybeReserve()</code> 锁住 <code>minReservationBytes_</code> 未调 <code>release()</code>、是否调过 <code>shrink()</code>，以及是否触底 <code>minFreeCapacity</code> / <code>minCapacity</code></td>
+<td><code>used</code> 降但 <code>capacity</code> 不降</td>
+<td>查 leaf 是否被 <code>maybeReserve()</code> 锁住 <code>minReservationBytes_</code> 未调 <code>release()</code>、是否调过 <code>shrink()</code>，以及是否触底保护地板</td>
 </tr>
 <tr>
-<td>Task 结束但 Root 迟迟不析构</td>
-<td>查外部是否仍强持 <code>Task / QueryCtx</code>、残留子池 <code>parent_</code> 强引用、或后台尚未收尾的 <code>ScopedArbitrationParticipant</code></td>
+<td>Task 结束但 Root 不析构</td>
+<td>查外部强持 <code>Task / QueryCtx</code>、残留子池 <code>parent_</code> 强引用、或后台尚未收尾的 <code>ScopedArbitrationParticipant</code></td>
 </tr>
 </tbody>
 </table></div>
 
 <h2 id="design-tradeoffs">7. 设计取舍、五条不可违背的不变量与源码精读路线</h2>
 
-<p>回到开篇那个<strong>「预算隔离 × 弹性复用 × 安全跨线程抢占回收」</strong>三角矛盾，Velox 的每一条抽象边界都是带代价的工程权衡：</p>
+<p>回扣开篇的<strong>「预算隔离 × 弹性复用 × 安全跨线程抢占回收」</strong>三角矛盾，每一条抽象边界都伴随着清晰取舍：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -1120,43 +1004,43 @@ reclaimableFreeCap = min(maxShrinkCapacity, max(0, capacity - minCapacity))</cod
 </thead>
 <tbody>
 <tr>
-<td><strong>逻辑额度与物理存储正交</strong>（Pool/Arbitrator 与 Allocator 分离）</td>
+<td><strong>逻辑额度与物理存储正交</strong></td>
 <td>配额转移、<code>shrink</code> 与跨查询调度全在纯账本层微秒完成，不耦合 <code>malloc/mmap</code></td>
-<td>必须同步监控 <code>used / reserved / capacity / allocator / RSS</code> 五个量，且 reservation 成功后仍要处理 allocator 失败回滚</td>
+<td>须同步监控五量账本与 RSS，且 reservation 成功后仍要处理 allocator 失败回滚</td>
 </tr>
 <tr>
-<td><strong>末端分级量化 + 顶端单点裁决</strong>（1/4/8 MiB 批货 + Root 检查点）</td>
-<td>高频小分配跨层锁竞争压降千倍，查询级公平上限与全局仲裁天然对齐于同一个 Root</td>
-<td>海量并发小 leaf 会暂存未消费的量化余量，放大 <code>reserved - used</code> 差值</td>
+<td><strong>末端分级量化 + 顶端单点裁决</strong></td>
+<td>高频小分配跨层锁竞争压降千倍，查询级上限与全局仲裁天然对齐于同一个 Root</td>
+<td>海量并发小 leaf 暂存未消费量化余量，放大 <code>reserved - used</code> 差值</td>
 </tr>
 <tr>
-<td><strong>两阶段回收 + 协作式停稳</strong>（<code>reclaim + shrink</code>；<code>requestPause</code> + <code>nonReclaimableSection_</code>）</td>
-<td>不强杀或抢占改写中的算子线程，绝对保证 Spill 数据一致，并用 <code>minFree</code> 防刚恢复即抖动</td>
-<td>回收延迟受最慢 Driver 到达检查点时间制约；长阻塞或大不可回收区会触发 pause 超时升级为 Abort</td>
+<td><strong>四层异构粒度 + 协作式停稳</strong></td>
+<td>Task 级停稳保共享容器零 Data Race、Op 级精准落盘最小化 I/O、Query 级公平账本与 Abort 语义清晰</td>
+<td>停稳延迟受最慢 Driver 到达算子边界的时间制约；长批处理或大不可回收区会触发 pause 超时升级 Abort</td>
 </tr>
 <tr>
-<td><strong>控制线程内联首任务 + 线程池并行收集</strong>（<code>AsyncSource</code>）</td>
-<td>单 Victim 零线程切换，多 Victim 重叠 pause 与磁盘 I/O，同时保持全局决策串行无冲突</td>
-<td>控制线程仍须等本轮整批收齐才启下一轮，慢盘 I/O 会拉长下一轮决策间隔（但先完的 Victim 会立即唤醒 Waiter）</td>
+<td><strong>控制线程内联首任务 + 线程池并行收集</strong></td>
+<td>单 Victim 零线程切换，多 Victim 重叠 pause 与磁盘 I/O，全局决策串行无冲突</td>
+<td>控制线程仍须等整批收齐再启下一轮（但先完的 Victim 会借 <code>freeCapacity</code> 立即唤醒 Waiter）</td>
 </tr>
 </tbody>
 </table></div>
 
-<p>如果把全文浓缩为<strong>五条不可违背的内核不变量</strong>，它们就是修改或排查 Velox 内存代码时的最终准绳：</p>
+<p>全文浓缩为<strong>五条不可违背的内核不变量</strong>：</p>
 <ol>
 <li><strong>账本守恒</strong>：<code>freeReservedCapacity_ + freeNonReservedCapacity_ + Σ(root.capacity_) == arbitrator.capacity_</code>；常态有限 root 满足 <code>used &lt;= reserved &lt;= capacity &lt;= maxCapacity</code>，仅 <code>underMemoryArbitration() == true</code> 豁免临时超支。</li>
-<li><strong>两步分离</strong>：<code>free()</code> 只降 <code>used / reserved</code> 不降 <code>capacity</code>；<code>reclaim()</code> 只释放执行状态，必须经 <code>shrink()</code> 与 <code>freeCapacity()</code> 才把配额交回全局池。</li>
-<li><strong>依赖无环</strong>：Requestor 进仲裁前经 <code>enterSuspended()</code> 保栈脱离 <code>numThreads_</code>，普通 Victim Driver 经 <code>kPause</code> 退栈脱离 <code>numThreads_</code>，共同保证 <code>requestPause()</code> 永不自死锁或 AB-BA 死锁。</li>
-<li><strong>保活与上下文同行</strong>：跨线程移交回收任务必须同时携带 <code>ScopedArbitrationParticipant</code>（防 Root 悬空）与 <code>ScopedMemoryArbitrationContext</code>（防嵌套仲裁死锁）。</li>
-<li><strong>终态单调、锁外通知</strong>：<code>aborted_</code> 与 <code>ArbitrationOperation::State</code> 单向不可逆；一切跨组件 <code>ContinuePromise</code> 一律锁内取出、锁外 <code>setValue()</code>。</li>
+<li><strong>两步分离</strong>：<code>free()</code> 只降 <code>used / reserved</code> 不降 <code>capacity</code>；<code>reclaim()</code> 只释放算子状态，必经 <code>shrink()</code> 与 <code>freeCapacity()</code> 才把配额交回全局池。</li>
+<li><strong>协作无环</strong>：Requestor 进仲裁前经 <code>enterSuspended()</code> 保栈脱离 <code>numThreads_</code>，运行中 Driver 经 <code>shouldStop → kPause → leave()</code> 退栈、阻塞 Driver 经 <code>setResume</code> 拦截，共同保证 <code>requestPause()</code> 停稳永不自死锁或 AB-BA 死锁。</li>
+<li><strong>保活与上下文同行</strong>：跨线程回收必同步携带 <code>ScopedArbitrationParticipant</code>（防 Root 悬空）与 <code>ScopedMemoryArbitrationContext</code>（防嵌套仲裁死锁）。</li>
+<li><strong>终态单调、锁外通知</strong>：<code>aborted_</code> 与 <code>ArbitrationOperation::State</code> 单向不可逆；一切跨组件 <code>ContinuePromise</code> 锁内取出、锁外 <code>setValue()</code>。</li>
 </ol>
 
 <div class="detail-source-note" id="source-map">
 <p style="margin-top:0;"><strong><code>origin/main @ 963b0f74f</code> 源码精读路线</strong>（可对照单测 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/tests/MemoryPoolTest.cpp#L1007"><code>MemoryPoolTest.memoryManagerGlobalCap</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/tests/ArbitrationParticipantTest.cpp#L790"><code>reclaimableFreeCapacityAndShrink</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/tests/ArbitrationParticipantTest.cpp#L1797"><code>arbitrationOperationWait</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/tests/MockSharedArbitratorTest.cpp#L2120"><code>localOnlyExternalShrinkSpills</code></a>，本文未重跑完整 C++ 测试集）：</p>
 <ol style="margin-bottom:0;">
-<li><strong>建池与正交边界</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/Memory.h#L66"><code>MemoryManager::Options</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.h#L566"><code>QueryCtx::initPool</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L836"><code>Task::initTaskPool</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L530"><code>MemoryPoolImpl::allocate</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1009"><code>growCapacity</code></a>。</li>
+<li><strong>四级池树与触发链</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/core/QueryCtx.h#L566"><code>QueryCtx::initPool</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L836"><code>Task::initTaskPool</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L1017"><code>addOperatorPool</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L138"><code>Operator::maybeSetReclaimer</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L530"><code>allocate</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/MemoryPool.cpp#L1009"><code>growCapacity</code></a>。</li>
 <li><strong>Local vs Global 仲裁</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L836"><code>SharedArbitrator::growCapacity</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L720"><code>allocateCapacityLocked</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L928"><code>startAndWaitGlobalArbitration</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1044"><code>runGlobalArbitration</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/SharedArbitrator.cpp#L1245"><code>reclaimUsedMemoryBySpill</code></a>。</li>
-<li><strong>Reclaimer 与同步停稳</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4099"><code>Task::enterSuspended</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4237"><code>Task::requestPause</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4426"><code>Task::MemoryReclaimer::reclaimTask</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L690"><code>Operator::MemoryReclaimer::reclaim</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L272"><code>ArbitrationParticipant::reclaim</code></a>。</li>
+<li><strong>Driver 协作停止与两阶段回收</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4099"><code>Task::enterSuspended</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4237"><code>Task::requestPause</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.cpp#L618"><code>Driver::runInternal</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Driver.cpp#L270"><code>BlockingState::setResume</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L4426"><code>Task::MemoryReclaimer::reclaimTask</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L690"><code>Operator::MemoryReclaimer::reclaim</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/memory/ArbitrationParticipant.cpp#L272"><code>ArbitrationParticipant::reclaim</code></a>。</li>
 </ol>
 </div>
 
@@ -1188,7 +1072,7 @@ reclaimableFreeCap = min(maxShrinkCapacity, max(0, capacity - minCapacity))</cod
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-overview"><span class="toc-number">1.</span> <span class="toc-text">1. E2E 心智骨架、五量账本与贯穿全文的 64 GiB 样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#component-boundaries"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 五大组件的职责边界与默认装配陷阱</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#five-ledger-metrics"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 五量账本：别把配额、预留和物理 RSS 混为一谈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#pool-tree"><span class="toc-number">2.</span> <span class="toc-text">2. Pool 树层次、量化预留与 Allocator 正交边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#pool-hierarchy-creation"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 四层执行树的建池顺序、特化节点与系统&#x2F;自定义池边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lifetime"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 反向所有权、Task 析构序与宿主 QueryContextCache</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#accounting"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 分级量化、单一 Root 检查点与 Allocator 正交回滚</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#local-arbitration"><span class="toc-number">3.</span> <span class="toc-text">3. Local Arbitration vs Global Arbitration：真实边界与 SharedArbitrator 全阶段</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#three-tier-quota"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 三层 Quota 守恒、双空闲池让行与非线性增长公式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-five-steps"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 追踪 Q1 穿过 Local 5 步（含 Query 内自救与跨查询空闲收缩）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#global-arbitration"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 全局仲裁全阶段：四方线程协作、内联首任务与 Spill → Abort 策略</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reclaim"><span class="toc-number">4.</span> <span class="toc-text">4. Query 内自救与 MemoryReclaimer：四层树、两阶段回收与 Abort 协议</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#reclaimer-hierarchy"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 四层 Reclaimer 镜像树与 Query 内额度转移机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#two-phase-reclaim-shrink"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 两阶段回收（reclaim + shrink）算账公式与 Abort 清理协议</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sync-deadlock"><span class="toc-number">5.</span> <span class="toc-text">5. 核心同步与防死锁协议：enterSuspended、requestPause 与并发仲裁协调</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#four-layer-bridge"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 破除自等与 AB-BA 死锁：enterArbitration → Task::enterSuspended 四层桥接</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#victim-pause-protocol"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 受害 Task 安全停稳窗口：requestPause → numThreads_ &#x3D;&#x3D; 0 → reclaim → resume</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#concurrency-liveness"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 并发仲裁协调：串行控制、超时预算、OOM&#x2F;Abort 与防活锁&#x2F;饿死</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#diagnostics"><span class="toc-number">6.</span> <span class="toc-text">6. 锁序全景、八类 Race 防线与线上排查手册</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#lock-hierarchy"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 六组核心锁的真实保护域与四条嵌套铁律</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#eight-races-and-invariants"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 八类典型并发 Race 定向防线与状态机不变量</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#config-and-troubleshooting"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 最新配置约束表与分层故障排查手册</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 设计取舍、五条不可违背的不变量与源码精读路线</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-overview"><span class="toc-number">1.</span> <span class="toc-text">1. E2E 心智骨架、五量账本与贯穿全文的 64 GiB 样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#component-boundaries"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 五大组件职责边界与默认装配陷阱</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#five-ledger-metrics"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 五量账本：别把逻辑配额和物理 RSS 混为一谈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#pool-tree"><span class="toc-number">2.</span> <span class="toc-text">2. Query Node 树 ↔ MemoryPool 四级树、触发条件与 Allocator 边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#pool-hierarchy-creation"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 Query PlanNode 执行树 ↔ MemoryPool 四级树（谁建池、谁绑 Reclaimer）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#accounting"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 如何触发 Arbitration：量化冒泡、三条分支与 arbitrationStateCheckCb_</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lifetime"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 反向所有权、Task 析构序与宿主 QueryContextCache</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#local-arbitration"><span class="toc-number">3.</span> <span class="toc-text">3. Local Arbitration vs Global Arbitration：真实边界与完整执行过程</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#three-tier-quota"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 三层配额守恒、双空闲池让行与非线性增长公式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-five-steps"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 一镜到底追踪 Q1 (+64 MiB)：穿透 Local 5 步与 Global 跨查询抢占</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reclaim"><span class="toc-number">4.</span> <span class="toc-text">4. Query 内自救、四层 Reclaimer 与两阶段回收（reclaim + shrink）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#two-phase-reclaim-shrink"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 两阶段回收（reclaim + shrink）算账公式与 Abort 清理协议</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sync-deadlock"><span class="toc-number">5.</span> <span class="toc-text">5. 如何让 Driver 停止执行与「停止粒度」全景拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#why-cooperative-stop"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 为什么绝不能用 OS 信号或强行挂起线程（三个精确反例）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#three-driver-stop-paths"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 三类 Driver 各自的停止路径与 Suspended 真相核实</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stop-granularity"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 停止粒度是什么：四维粒度矩阵一锤定音</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#concurrency-liveness"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 并发仲裁协调：串行控制、超时预算与防活锁&#x2F;饿死</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#diagnostics"><span class="toc-number">6.</span> <span class="toc-text">6. 锁序全景、八类 Race 防线与线上排查手册</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#lock-hierarchy"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 六组核心锁的真实保护域与四条嵌套铁律</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#eight-races-and-invariants"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 八类典型并发 Race 防线与单向状态机不变量</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#config-and-troubleshooting"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 最新配置约束表与分层故障排查手册</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 设计取舍、五条不可违背的不变量与源码精读路线</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">
