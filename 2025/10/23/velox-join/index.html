@@ -18,7 +18,7 @@
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-join/rounds.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-join/reclaim.svg">
 <meta property="article:published_time" content="2025-10-23T03:20:34.000Z">
-<meta property="article:modified_time" content="2026-12-11T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-25T16:00:00.000Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="QueryExecution">
 <meta property="article:tag" content="Velox">
@@ -99,7 +99,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. 问题边界、核心对象与双 Pipeline 架构</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 端到端执行走查与双侧状态机</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#walkthrough"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 从两侧输入到输出、再到多轮 Spill 恢复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#states"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 Build 与 Probe 的状态机</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#hash-build"><span class="toc-number">3.</span> <span class="toc-text">3. HashBuild：输入收集、Last-Peer 汇合与并发建表</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#build-init-cache"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 初始化、表列重排、去重与 HashTable Cache 分支</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-add-input"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 addInput()：Null Key 语义裁剪与早退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-finish"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 finishHashBuild()：Last-Peer 汇合、所有权转移与两层并行建表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-restore-loop"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 postHashBuildProcess()：Spill 恢复循环与 kYield</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#hash-probe"><span class="toc-number">4.</span> <span class="toc-text">4. HashProbe 核心机制与全类型 Join 语义</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#dynamic-filter"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Dynamic Join Filter 构造、下推与整算子替换</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#outer-probed-flag"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 Left &#x2F; Right &#x2F; Full Outer Join 与 probedFlag 并发回扫</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#semi-anti"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 Left &#x2F; Right Semi（Filter &amp; Project）与 Anti Join 变体</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#null-aware-filter"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 Null-Aware Anti Join 与 Mixed Join Filter 的三值逻辑</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#bridge-contract"><span class="toc-number">5.</span> <span class="toc-text">5. HashJoinBridge 与跨 Pipeline 阻塞&#x2F;唤醒契约</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#bridge-state"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 HashJoinBridge 的共享状态与方法契约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#bridge-idiom"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 锁内搬移、锁外唤醒与 Mixed Grouped 显式分支</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#spill-reclaim"><span class="toc-number">6.</span> <span class="toc-text">6. 整表 Spill、多轮恢复与三阶段内存 Reclaim</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#whole-table-spill"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 整表回收不变量：为何不能“只把一个分区写盘，其余留在内存表”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#three-stage-reclaim"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 三个时机的 Reclaim 与 tsan_atomic 同步真相</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 从 Join 语义推导的设计取舍与并发不变量</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reference"><span class="toc-number">8.</span> <span class="toc-text">8. 源码索引与排查路线</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. E2E 心智骨架、核心对象与贯穿全文的追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 端到端协同走查与双侧状态机</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#walkthrough"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 一次完整连接如何跨过屏障与多轮恢复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#states"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 双侧状态机与防倒退不变量</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#hash-build"><span class="toc-number">3.</span> <span class="toc-text">3. HashBuild：零锁收批、Last-Peer 汇合与两层并行建表</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#build-init-cache"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 问题推导：为什么不让 4 个 Build Driver 直接并发写同一张哈希表？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-add-input"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 addInput()：追踪 B4（NULL Key）的语义分流与早退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-finish"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 finishHashBuild()：Last-Peer 动态汇合与 O(1) 所有权转移</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-restore-loop"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 postHashBuildProcess()：Spill 恢复循环与 kYield</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#hash-probe"><span class="toc-number">4.</span> <span class="toc-text">4. HashProbe：内存墙剪枝、全类型语义状态机与混合 Filter</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#dynamic-filter"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 对抗带宽与拷贝墙：Dynamic Filter 下推、Bloom 预过滤与 BuildVectors 字典化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#outer-probed-flag"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 全 Join 类型语义状态机与 probedFlag 并行回扫</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#mixed-filter"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 非等值 Mixed Join Filter（filter_）的跨批次追踪机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#null-aware-filter"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 Null-Aware Anti &#x2F; Semi Project 与混合 Filter 的三值逻辑</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#bridge-contract"><span class="toc-number">5.</span> <span class="toc-text">5. HashJoinBridge：跨 Pipeline 阻塞&#x2F;唤醒与状态交接契约</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#bridge-state"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 共享状态与方法契约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#bridge-idiom"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 锁内搬移、锁外唤醒与 Mixed Grouped 显式复用分支</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#spill-reclaim"><span class="toc-number">6.</span> <span class="toc-text">6. 突破内存墙：整表 Spill、多轮分区恢复与三阶段 Reclaim</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#whole-table-spill"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 整表回收不变量：为什么放弃 Hybrid Hash Join？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#three-stage-reclaim"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 三阶段所有权 Reclaim 与 tsan_atomic 同步真相</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 回归全局：设计取舍与并发不变量</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reference"><span class="toc-number">8.</span> <span class="toc-text">8. 线上排查路线与源码速查</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -201,11 +201,14 @@ body:has(.velox-review) #toc-footer .toc-level-2::before { display: none; }
 .velox-review .article-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
 .velox-review .article-toc ol { margin: 0; padding-left: 1.25rem; columns: 2; column-gap: 2.2rem; }
 .velox-review .article-toc li { break-inside: avoid; list-style: none; margin: .3rem 0; }
-.velox-review .detail-reading-note { padding: 1rem 1.15rem; background: #f7f2ea; border-left: 2px solid #b7a386; line-height: 1.85; margin: 1.5rem 0; }
+.velox-review .detail-reading-note { padding: 1rem 1.15rem; background: #f7f2ea; border-left: 3px solid #b7a386; line-height: 1.85; margin: 1.5rem 0; }
+.velox-review .detail-example-box { padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758a; line-height: 1.85; margin: 1.35rem 0 1.65rem; }
+.velox-review .detail-source-note { color: #55514b; background: #faf7f1; padding: .95rem 1.15rem; border: 1px solid #e6e0d6; line-height: 1.8; margin-top: 2rem; }
 .velox-review .detail-code-label { color: #777169; font-size: .8rem; margin: 1.2rem 0 .4rem; }
 .velox-review .review-figure { margin: 2rem 0; }
 .velox-review .diagram-scroll { max-width: 100%; overflow-x: auto; }
 .velox-review .diagram-scroll img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
+.velox-review .diagram-scroll:focus-visible { outline: 1px solid #58758a; outline-offset: 4px; }
 .velox-review figcaption { margin-top: .65rem; color: #706b63; font-size: 13px; line-height: 1.75; }
 .velox-review .tbl-wrap { max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
 article.post .velox-review .tbl-wrap > table { display: table; width: 100%; min-width: 720px; max-width: none; border-collapse: collapse; table-layout: auto; }
@@ -220,106 +223,126 @@ article.post .velox-review .tbl-wrap > table { display: table; width: 100%; min-
 </style>
 
 <div class="post-body velox-review velox-detailed">
-<p>Velox 的 HashJoin 本质上是两条执行 pipeline 之间的协同协议：<strong><code>HashBuild</code></strong> 收集 build 侧批次并构建可查询的哈希表，<strong><code>HashProbe</code></strong> 消费 probe 侧批次、完成等值查找与混合过滤并产出符合 SQL Join 语义的结果，<strong><code>HashJoinBridge</code></strong> 居中承担建表结果发布、跨 pipeline 阻塞唤醒以及 spill 多轮恢复的协调责任。</p>
-<p>本文聚焦 <strong>HashJoin 专有的双 pipeline 协议、Build/Probe 状态机、全类型 Join 语义（Dynamic Filter、Outer/Semi/Anti、Null-Aware 与混合 Filter）以及整表 Spill 与三阶段 Reclaim</strong>。与其协作的通用基础设施分别由站内专文展开：底层 <code>HashTable</code> 的内存布局、SIMD 探测与并行建表内核见 <a href="/2026/05/30/velox-hash-table/">Velox HashTable</a>；通用 Spiller 读写基础设施见 <a href="/2025/11/30/velox-spiller/">Velox Spiller</a>；单机 Task/Driver 调度、异步让出与 Promise 终止漏斗见 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>；内存池配额与全局仲裁见 <a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>。</p>
-<p class="detail-reading-note">源码基准：本文所有源码路径、行号与 GitHub 链接均核对自本地 Velox <code>main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae"><code>05d349e1e5ed</code></a>（2026-12-10）。代码片段均标明源码摘录或流程示意；文中教学算例用于追踪状态流转与语义边界，未作为性能基准运行。</p>
+<p>在现代多核分析引擎里，一次 Hash Join 往往要同时吃进百万到千万级 Build 行与亿级 Probe 行。如果把 Hash Join 写成一个最朴素的多线程算子——让多个 Build 线程加锁往同一张哈希表里插行、Probe 线程在条件变量上死等建表完成、内存超限时临时切分几个分区落盘——它会在四堵物理与语义墙上同时崩塌：<strong>① 核间写争用墙</strong>（多核抢写同一块索引内存，缓存一致性失效与锁排队把并行加速打成负扩展）；<strong>② 线程挂起墙</strong>（等待建表的 Probe 线程霸占 OS 工作线程，多 Join 级联时直接把线程池拖进活锁）；<strong>③ 带宽与内存墙</strong>（上游扫描白读大量永不命中的 Probe 行、重复宽行被反复拷贝反序列化、Build 超出内存配额即触发 OOM）；<strong>④ SQL 语义正确性墙</strong>（一对多重复链跨批次展开、非等值 Filter、Outer/Semi/Anti 与 Null-Aware 三值逻辑叠加在一起，极易误标匹配位、重复吐出未匹配行或漏掉 <code>UNKNOWN</code> 阻断）。</p>
+
+<p>Velox 的 HashJoin 围绕<strong>“多核零锁建表 + Build-Probe 异步屏障同步 + 内存墙闭环（动态过滤 / 字典化 / 整表递归 Spill）+ 全类型语义状态机”</strong>这一条主轴，把一个 <code>core::HashJoinNode</code> 拆成两条独立 pipeline 与一个状态中枢：<strong><code>HashBuild</code></strong> 负责无锁收批与两层并发建表，<strong><code>HashProbe</code></strong> 负责动态剪枝、等值探测、混合 Filter 求值与全类型语义输出，<strong><code>HashJoinBridge</code></strong> 居中承担跨 pipeline 的无死锁交接与多轮 Spill 恢复编排。</p>
+
+<p>本文与站内其余 Velox 内核文章分工明确：底层 <code>HashTable</code> 的 128B Bucket、SIMD Tag 过滤、Tombstone、三模式编码、64 状态预取流水与 8 路交错追链已在 <a href="/2026/05/30/velox-hash-table/">Velox HashTable</a> 讲透，本文不再重复字节级索引细节，而是专注 <strong>HashJoin 算子编排、多线程协同、全 Join 语义状态机、非等值 Filter、Dynamic Filter 与整表 Spill / 三阶段 Reclaim</strong>。与其协作的通用 Spiller 读写见 <a href="/2025/11/30/velox-spiller/">Velox Spiller</a>，Task/Driver 调度与 Promise 终止漏斗见 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>，内存池仲裁见 <a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>。</p>
+
+<p class="detail-reading-note"><strong>源码基准与阅读说明</strong>：全文类名、函数名、状态转换、常量与 GitHub 源码链接统一核对并固定至 Velox <code>origin/main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/963b0f74f559ba732fb14277908c67f3854c4bbf"><code>963b0f74f</code></a>（含 PR #21161 新增的 <code>BuildVectors</code> 宽行字典输出路径）。本文采用<strong>沙漏结构</strong>：第 1–2 章先立住端到端（E2E）骨架、锁定一条贯穿全文的双表追踪样例并走完完整状态机；第 3–6 章按“问题 → 朴素解崩在哪 → 算账 → Velox 解法”逐层拆解并发建表、Dynamic Filter 与语义状态机、Bridge 唤醒契约以及整表 Spill / 三阶段 Reclaim；第 7–8 章收拢设计取舍与线上排查路线。热路径 C++ 代码精简为 10–25 行验证锚点，教学算例仅用于追踪语义与状态，未作为性能基准运行。</p>
 
 <nav class="article-toc" aria-label="文章目录">
   <p>目录</p>
   <ol>
-    <li><a href="#architecture">1. 问题边界、核心对象与双 Pipeline 架构</a></li>
-    <li><a href="#end-to-end">2. 端到端执行走查与双侧状态机</a></li>
-    <li><a href="#hash-build">3. HashBuild：输入收集、Last-Peer 汇合与并发建表</a></li>
-    <li><a href="#hash-probe">4. HashProbe 核心机制与全类型 Join 语义</a></li>
-    <li><a href="#bridge-contract">5. HashJoinBridge 与跨 Pipeline 阻塞/唤醒契约</a></li>
-    <li><a href="#spill-reclaim">6. 整表 Spill、多轮恢复与三阶段内存 Reclaim</a></li>
-    <li><a href="#design-tradeoffs">7. 从 Join 语义推导的设计取舍与并发不变量</a></li>
-    <li><a href="#reference">8. 源码索引与排查路线</a></li>
+    <li><a href="#architecture">1. E2E 心智骨架、核心对象与贯穿全文的追踪样例</a></li>
+    <li><a href="#end-to-end">2. 端到端协同走查与双侧状态机</a></li>
+    <li><a href="#hash-build">3. HashBuild：零锁收批、Last-Peer 汇合与两层并行建表</a></li>
+    <li><a href="#hash-probe">4. HashProbe：内存墙剪枝、全类型语义状态机与混合 Filter</a></li>
+    <li><a href="#bridge-contract">5. HashJoinBridge：跨 Pipeline 阻塞/唤醒与状态交接契约</a></li>
+    <li><a href="#spill-reclaim">6. 突破内存墙：整表 Spill、多轮分区恢复与三阶段 Reclaim</a></li>
+    <li><a href="#design-tradeoffs">7. 回归全局：设计取舍与并发不变量</a></li>
+    <li><a href="#reference">8. 线上排查路线与源码速查</a></li>
   </ol>
 </nav>
 
 <span class="legacy-anchor" id="scope-overview"></span>
 <span class="legacy-anchor" id="总体架构"></span>
-<h2 id="architecture">1. 问题边界、核心对象与双 Pipeline 架构</h2>
-<p>一个 <code>core::HashJoinNode</code> 在 <code>LocalPlanner</code> 切分后不会落入单条 pipeline，而是拆成两条并行度可各自独立配置的 pipeline：build pipeline（N 个 Driver，末尾 sink 为 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.h#L41"><code>HashBuild</code></a>，<code>getOutput()</code> 恒返回空）与 probe pipeline（M 个 Driver，中间算子为 <code>HashProbe</code>）。两条 pipeline 的全部 Driver 共享同一个挂载在 <code>Task</code> 上的 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.h#L42"><code>HashJoinBridge</code></a>。</p>
+<h2 id="architecture">1. E2E 心智骨架、核心对象与贯穿全文的追踪样例</h2>
 
-<pre class="detail-trace"><code>Build Pipeline (N drivers)                 Probe Pipeline (M drivers)
-   HashBuild × N  ─────── HashJoinBridge ───────  HashProbe × M
-</code></pre>
+<p>在 <code>LocalPlanner</code> 将查询计划物化为执行管线时，一个 <code>core::HashJoinNode</code> 不会落进单条 pipeline，而是劈成两条并行度可独立配置的 pipeline：<strong>Build Pipeline</strong>（N 个 Driver，末尾 sink 为 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.h#L41"><code>HashBuild</code></a>，<code>getOutput()</code> 恒返回 <code>nullptr</code>）与 <strong>Probe Pipeline</strong>（M 个 Driver，中间算子为 <code>HashProbe</code>）。两条 pipeline 的全部 <code>N + M</code> 个 Driver 共享同一个挂载在 <code>Task</code> 上的 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.h#L44"><code>HashJoinBridge</code></a>。</p>
+
+<pre class="detail-trace"><code>Build Pipeline (4 Drivers)                    Probe Pipeline (4 Drivers)
+  HashBuild × 4  ──────── HashJoinBridge ────────  HashProbe × 4
+  (Sink, 无输出)         (共享表/异步唤醒/轮次)       (查表/过滤/输出/补行)</code></pre>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
-<th>对象</th>
-<th>核心职责</th>
-<th>主要持有状态</th>
+<th>核心对象</th>
+<th>系统职责</th>
+<th>关键持有状态</th>
 </tr>
 </thead>
 <tbody>
-<tr><td><code>HashBuild</code></td><td>消费 build 批次、按 join 类型处理 null/去重、汇合 peer 建表并响应 spill/restore</td><td>局部 <code>BaseHashTable</code>、<code>HashBuildSpiller</code>、<code>state_</code>、等待 <code>future_</code></td></tr>
-<tr><td><code>HashJoinBridge</code></td><td>发布共享 <code>std::shared_ptr&lt;BaseHashTable&gt;</code>、管理等待 promises、驱动 spill 分区轮次与 build 侧行容器认领</td><td><code>buildResult_</code>、<code>spillPartitionSet_</code>、<code>restoringSpillShards_</code>、<code>promises_</code>、<code>nextRowContainerId_</code></td></tr>
-<tr><td><code>HashProbe</code></td><td>等表就绪、下推 Dynamic Filter、查表匹配、执行混合 filter、置位 <code>probedFlag</code> 及输出 build 侧补行</td><td>共享表引用、<code>HashLookup</code>、<code>JoinResultIterator</code>、<code>NoMatchDetector</code>、input/output spiller</td></tr>
-<tr><td><code>Task</code></td><td>维护 build/probe 各自的 peer barrier（<code>allPeersArrived</code>）、Driver 调度、取消与内存回收暂停协议</td><td>Driver 集合、plan node 级 barrier、<code>HashJoinBridge</code> 所有权</td></tr>
+<tr><td><code>HashBuild</code></td><td>并发消费 Build 批次、按 Join 类型处理 NULL 与去重、Last-Peer 汇合并行建表、响应 Spill 与恢复</td><td>局部 <code>BaseHashTable</code>、<code>HashBuildSpiller</code>、<code>state_</code>、<code>stateCleared_</code>、等待 <code>future_</code></td></tr>
+<tr><td><code>HashJoinBridge</code></td><td>发布 <code>std::shared_ptr&lt;BaseHashTable&gt;</code>、协调 <code>BuildVectors</code> 单次提取、托管等待 <code>promises_</code>、驱动 Spill 分区轮次与 Build 侧容器认领</td><td><code>buildResult_</code>、<code>buildVectors_</code>、<code>spillPartitionSet_</code>、<code>restoringSpillShards_</code>、<code>promises_</code>、<code>nextRowContainerId_</code></td></tr>
+<tr><td><code>HashProbe</code></td><td>异步等表、下推 Dynamic Filter / 预过滤 Bloom、等值查表、求值混合 <code>filter_</code>、置位 <code>probedFlag</code>、并行回扫 Build 侧未匹配行</td><td>共享 <code>table_</code>、<code>buildVectors_</code>、<code>HashLookup</code>、<code>JoinResultIterator</code>、<code>NoMatchDetector</code>、input/output spiller</td></tr>
+<tr><td><code>Task</code></td><td>提供同 pipeline 的 peer barrier（<code>allPeersArrived</code>）、Driver 线程池调度、取消传播与内存回收停稳协议</td><td>Driver 集合、plan node 级 barrier、<code>HashJoinBridge</code> 所有权</td></tr>
 </tbody></table></div>
 
-<p>注意两个易误解的边界：第一，<code>HashJoinBridge</code> 接收 <code>std::shared_ptr&lt;BaseHashTable&gt;</code> 而非唯一所有权指针，因为普通单任务执行与跨任务 HashTable Cache 共享复用了同一套交接接口；第二，Join 语义远不止哈希等值查找——一对多重复键、Outer Join 未匹配补行、Semi/Anti 存在性判定、Null-Aware 三值逻辑以及混合过滤表达式共同决定了重复链、<code>probedFlag</code>、结果迭代器和 spill 必须保存的状态。</p>
+<figure class="review-figure"><div aria-label="图 1：HashJoin 双 Pipeline 协同架构与全类型 Join 语义引擎" class="diagram-scroll" role="region" tabindex="0"><img alt="图 1：每个 Driver 拥有自己的 Operator，HashJoinBridge 协调共享表、并发补行游标和 Spill 恢复轮次。" loading="lazy" src="/images/velox-join/architecture.svg"></div><figcaption>图 1：HashJoin 双 Pipeline 协同架构。N 个 <code>HashBuild</code> 无锁写入局部 <code>RowContainer</code>，经 Last-Peer 发布共享 <code>std::shared_ptr&lt;BaseHashTable&gt;</code>（普通 Join 与跨 Task HashTable Cache 复用同一交接接口）；M 个 <code>HashProbe</code> 并发查表、下推过滤并原子认领容器回扫补行。 <a href="/images/velox-join/architecture.svg">打开原图</a></figcaption></figure>
 
-<figure class="review-figure"><div aria-label="图 1：每个 Driver 拥有自己的 Operator，bridge 协调共享表和恢复轮次。" class="diagram-scroll" role="region" tabindex="0"><img alt="图 1：每个 Driver 拥有自己的 Operator，bridge 协调共享表和恢复轮次。" loading="lazy" src="/images/velox-join/architecture.svg"></div><figcaption>图 1：每个 Driver 拥有自己的 Operator，bridge 协调共享表和恢复轮次。</figcaption></figure>
+<div class="detail-example-box">
+  <p style="margin-top:0;"><strong>贯穿全文的追踪样例（Running Example）</strong></p>
+  <p>设单个 Velox <code>Task</code> 配置 <strong>4 个 Build Driver + 4 个 Probe Driver</strong>，连接事实表 <code>orders</code>（Probe 侧，1,000 万行，约 1.2 GiB）与维度表 <code>users</code>（Build 侧，100 万行，内存约 45 MiB；第 6 章 Spill 场景把内存池上限压到 512 MiB 并将 <code>users</code> 放大至 1.2 GiB）：</p>
+  <pre style="margin:.6rem 0;"><code class="language-sql">SELECT o.order_id, o.amount, u.tier
+FROM orders o JOIN users u
+  ON o.user_id = u.user_id
+ AND o.amount &gt; u.min_spend;   -- 后文对比“无 filter”与“叠加此混合 filter”及不同 Join 类型</code></pre>
+  <ul style="margin-bottom:0;">
+    <li><strong>Build 侧代表行（<code>users</code> 分散在 4 个 Build Driver）</strong>：
+      <code>B1 = (user_id=7, tier="VIP", min_spend=100)</code>（Driver 0）、
+      <code>B2 = (user_id=7, tier="SVIP", min_spend=500)</code>（Driver 0，同键重复链 <code>B1 -&gt; B2</code>）、
+      <code>B3 = (user_id=9, tier="BASIC", min_spend=50)</code>（Driver 1，全程无匹配，检验 <code>probedFlag</code> 回扫）、
+      <code>B4 = (user_id=NULL, tier="GHOST", min_spend=150)</code>（Driver 2，NULL Key，检验 Null-Aware Anti 与混合 Filter）。</li>
+    <li><strong>Probe 侧代表行（<code>orders</code> 分散在 4 个 Probe Driver）</strong>：
+      <code>P1 = (order_id=101, user_id=7, amount=200)</code>（等值命中 <code>B1, B2</code>；filter 过 <code>B1</code> 拒 <code>B2</code>）、
+      <code>P2 = (order_id=102, user_id=7, amount=80)</code>（等值命中 <code>B1, B2</code>，但<strong>两条全被 filter 拒绝</strong>，检验 <code>NoMatchDetector</code> 与 <code>probedFlag</code> 时序）、
+      <code>P3 = (order_id=103, user_id=8, amount=300)</code>（等值未命中，检验 Dynamic Filter / Bloom / Left Outer / Null-Aware Anti）、
+      <code>P4 = (order_id=104, user_id=NULL, amount=200)</code>（Probe 侧 NULL Key，检验 Null-Aware 跨表交叉评估）。</li>
+  </ul>
+</div>
+
+<p>接下来每一章，我们都带着这 4 个 Build Driver、4 个 Probe Driver 与 <code>B1..B4</code> / <code>P1..P4</code> 这 8 条代表行，沿物理主轴逐层追踪它们在并发建表、跨管线阻塞、语义过滤、并行补行与溢出恢复中的精确状态演进。</p>
 
 <span class="legacy-anchor" id="五、完整协调时序图"></span>
-<h2 id="end-to-end">2. 端到端执行走查与双侧状态机</h2>
+<h2 id="end-to-end">2. 端到端协同走查与双侧状态机</h2>
 
-<h3 id="walkthrough">2.1 从两侧输入到输出、再到多轮 Spill 恢复</h3>
-<p>先以一个具体 inner equi-join 走通主线：设 build 输入为 <code>(k, name) = [(7, A), (7, B), (9, C)]</code>，probe 输入为 <code>(k, val) = [(7, 100), (8, 200)]</code>，无额外 join filter；2 个 build Driver 分别收到前两行与最后一行，2 个 probe Driver 分别收到两条 probe 行。</p>
+<h3 id="walkthrough">2.1 一次完整连接如何跨过屏障与多轮恢复</h3>
+<p>先不纠结单个函数的枝节，直接追踪 <code>B1..B4</code> 与 <code>P1..P4</code> 跑完一次 Inner Join（以及触发 Spill 时的多轮恢复）的五段交接：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
 <th>阶段</th>
-<th>发生的调用与交接</th>
-<th>关键不变量与结果</th>
+<th>参与者与核心调用</th>
+<th>追踪样例状态变化与关键不变量</th>
 </tr>
 </thead>
 <tbody>
-<tr><td>1. Build 输入收集</td><td>各 <code>HashBuild::addInput()</code> 解码 key 与 dependent columns，写入各自局部 <code>RowContainer</code></td><td>不向其他 Driver 暴露半成品；重复 key <code>(7, A)</code> 与 <code>(7, B)</code> 均保留。</td></tr>
-<tr><td>2. Probe 先到等待</td><td><code>HashProbe</code> 调 <code>asyncWaitForHashTable() → joinBridge_-&gt;tableOrFuture()</code></td><td>表未发布时登记 promise，返回 <code>ContinueFuture</code>，probe Driver 让出线程进入 <code>kWaitForBuild</code>。</td></tr>
-<tr><td>3. Last-Peer 建表与发布</td><td>各 build 调 <code>noMoreInput() → finishHashBuild() → operatorCtx_-&gt;allPeersArrived()</code></td><td>非最后到达者进入 <code>kWaitForBuild</code>；最后到达者收集 peer 表，调 <code>prepareJoinTable()</code> 构建完整索引，调 <code>joinBridge_-&gt;setHashTable()</code> 发布并唤醒全部 probe，作用域退出时唤醒等待的 build peers。</td></tr>
-<tr><td>4. Probe 匹配与输出</td><td><code>HashProbe::addInput()</code> 调 <code>table_-&gt;joinProbe(*lookup_)</code>；<code>getOutput()</code> 分批展开重复链</td><td><code>k=7</code> 产出 <code>(7, 100, A)</code>、<code>(7, 100, B)</code>；<code>k=8</code> 无命中不输出；大结果按 <code>outputBatchSize</code> 跨多次 <code>getOutput()</code> 渐进输出。</td></tr>
-<tr><td>5. Probe 结束与轮次推进</td><td><code>HashProbe::noMoreInputInternal()</code> 经 <code>allPeersArrived()</code> 汇合，必要时输出 build 侧补行，随后调 <code>joinBridge_-&gt;probeFinished()</code></td><td>无 spill 时直接结束；存在 spilled 分区时，bridge 弹出下一分区并拆为 N 个 shards，唤醒进入 <code>kWaitForProbe</code> 的全部 build Driver 开启下一轮恢复。</td></tr>
+<tr><td>1. Build 无锁收批</td><td>4 个 <code>HashBuild::addInput()</code> 解码 key 与 dependent 列，各自写入私有 <code>RowContainer</code></td><td>Driver 0 收下 <code>B1, B2</code>，Driver 1 收下 <code>B3</code>，Driver 2 视 Join 类型裁剪或保留 <code>B4</code>；绝不向其他 Driver 暴露半成品。</td></tr>
+<tr><td>2. Probe 先到异步让出</td><td>4 个 <code>HashProbe</code> 调 <code>asyncWaitForHashTable() → joinBridge_-&gt;tableOrFuture()</code></td><td>表尚未发布，Bridge 在 <code>promises_</code> 登记 4 个 promise 并返回 <code>ContinueFuture</code>；Probe Driver 立即让出工作线程进入 <code>kWaitForBuild</code>。</td></tr>
+<tr><td>3. Last-Peer 汇合建表</td><td>Build 调 <code>noMoreInput() → finishHashBuild() → operatorCtx_-&gt;allPeersArrived()</code></td><td>前 3 个到达者进入 <code>kWaitForBuild</code>；第 4 个到达者偷走其余 3 份局部表，调用 <code>prepareJoinTable()</code> 建出共享索引，调 <code>setHashTable()</code> 发布并唤醒全部 4 个 Probe，退出作用域时唤醒其余 3 个 Build peers。</td></tr>
+<tr><td>4. Probe 裁剪、查表与展开</td><td><code>HashProbe</code> 拿到表后下推 Dynamic Filter，<code>addInput()</code> 调 <code>joinProbe()</code>，<code>getOutput()</code> 分批展开重复链并执行 <code>evalFilter()</code></td><td>无 filter Inner Join 下 <code>P1</code> 展开 <code>(101, 200, VIP)</code>、<code>(101, 200, SVIP)</code>，<code>P3</code> 被 Dynamic Filter 或查表剪掉；叠加 <code>amount &gt; min_spend</code> 后，<code>P1</code> 仅留 <code>B1</code>，<code>P2</code> 两条候选全淘汰。</td></tr>
+<tr><td>5. Probe 收尾与轮次推进</td><td><code>HashProbe::noMoreInputInternal()</code> 经 <code>allPeersArrived()</code> 汇合；必要时并行回扫 Build 侧补行，末位调 <code>joinBridge_-&gt;probeFinished()</code></td><td>无 Spill 时直接转 <code>kFinish</code>；若有 Spill 分区，Bridge 弹出下一分区按 <code>numBuilders_ = 4</code> 拆为 4 份 shards，唤醒挂在 <code>kWaitForProbe</code> 的全部 Build Driver 开启下一轮。</td></tr>
 </tbody></table></div>
 
-<p>下面的协调时序把无 spill 路径与有 spill 恢复轮次合在一张图里：注意只有当本轮存在待恢复分区时，builder 才进入 <code>kWaitForProbe</code> 并循环恢复，绝不会先转入 <code>kFinish</code> 再倒退回 <code>kRunning</code>。</p>
-<pre class="detail-trace"><code>Build Driver 0    Build Driver 1    HashJoinBridge    Probe Driver 0    Probe Driver 1
-      │                 │                 │                 │                 │
-  addInput()        addInput()            │          tableOrFuture()   tableOrFuture()
-      │                 │                 │←──── wait ──────┤                 │
-      │                 │                 │←──── wait ────────────────────────┤
-  noMoreInput()     noMoreInput()         │                 │                 │
-  allPeersArrived=F allPeersArrived=T     │                 │                 │
-  → kWaitForBuild   collect &amp; build table │                 │                 │
-      │             setHashTable() ──────→│                 │                 │
-      │                 │             notify() ────────────→│                 │
-      │                 │                 │──────────────────→───────────────→│
-      │  [无 spill 分区：build 直接转 kFinish；有 spill 分区：进入以下恢复轮次]     │
-      │             spillInputOrFuture() → kWaitForProbe    │                 │
-      │                 │                 │             addInput()        addInput()
-      │                 │                 │             getOutput()       getOutput()
-      │                 │                 │             noMoreInput()     noMoreInput()
-      │                 │                 │          allPeersArrived=F allPeersArrived=T
-      │                 │                 │←─ probeFinished() ────────────────┤
-      │                 │         pop next partition &amp; split(numBuilders_)    │
-      │             spillInputOrFuture() → shard            │                 │
-      │             setupSpillInput() → processSpillInput() │                 │
-      │             setHashTable() ──────→│                 │                 │
-      │                 │             notify() ────────────→│                 │
-      │                 │                 │         addSpillInput() / getOutput()
-      │                 │                 │         probeFinished() ─────────→│
-      │                 │         spillPartitionSet_ empty → notify builders  │
-      │             spillInputOrFuture() → empty → kFinish              → kFinish
-</code></pre>
+<pre class="detail-trace"><code>Build Driver 0..2   Build Driver 3(Last)  HashJoinBridge     Probe Driver 0..2   Probe Driver 3(Last)
+      │                     │                   │                   │                     │
+  addInput(B1..B4)      addInput()              │            tableOrFuture()       tableOrFuture()
+      │                     │                   │◄───── wait ───────┤                     │
+      │                     │                   │◄───── wait ─────────────────────────────┤
+  noMoreInput()         noMoreInput()           │                   │                     │
+  allPeersArrived=F     allPeersArrived=T       │                   │                     │
+  → kWaitForBuild       collect &amp; parallelBuild │                   │                     │
+      │                 setHashTable() ────────►│                   │                     │
+      │                     │               notify() ──────────────►│────────────────────►│
+      │  [无 Spill：Build 直接转 kFinish；有 Spill 分区：Build 调 spillInputOrFuture() 进 kWaitForProbe]
+      │                     │                   │             pushdownDF + addInput(P1..P4) + getOutput()
+      │                     │                   │             noMoreInput()         noMoreInput()
+      │                     │                   │             allPeersArrived=F     allPeersArrived=T
+      │                     │                   │               (→ kWaitForPeers)   [可选: 并行回扫补行]
+      │                     │                   │◄──────────── probeFinished() ───────────┤
+      │                     │          pop next partition &amp; split(4)                      │
+      │◄──── notify() ──────┤◄──────────────────┤                                         │
+      │  setupSpillInput() → processSpillInput()│                                         │
+      │  setHashTable(table_P0, {}) ───────────►│──── notify() ────►│────────────────────►│
+      │                     │                   │            addSpillInput(P0) → probeFinished()
+      │                     │          spillPartitionSet_ empty → notify builders         │
+      │  spillInputOrFuture() → empty → kFinish                     └───────────► kFinish ┘</code></pre>
 
-<h3 id="states">2.2 Build 与 Probe 的状态机</h3>
-<p>Build 侧状态定义于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.h#L44"><code>HashBuild.h:44</code></a>，Probe 侧状态定义于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ProbeOperatorState.h#L34"><code>ProbeOperatorState.h:34</code></a>：</p>
+<h3 id="states">2.2 双侧状态机与防倒退不变量</h3>
+<p>Build 侧状态机定义于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.h#L44"><code>HashBuild.h:44</code></a>，Probe 侧状态机定义于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/ProbeOperatorState.h#L34"><code>ProbeOperatorState.h:34</code></a>。两侧所有阻塞态都不占用 OS 执行线程，而是通过 <code>isBlocked()</code> 把 Driver 卸载出线程池：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -330,130 +353,114 @@ article.post .velox-review .tbl-wrap > table { display: table; width: 100%; min-
 </tr>
 </thead>
 <tbody>
-<tr><td>Build <code>kRunning</code></td><td>接收上游 build 输入或从 spill 文件恢复输入</td><td><code>kWaitForBuild</code> / <code>kYield</code> / <code>kWaitForProbe</code> / <code>kFinish</code></td></tr>
-<tr><td>Build <code>kYield</code></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1133"><code>processSpillInput()</code></a> 读完一个 spill 批次且达到让出条件时直接赋值，并在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1235"><code>isBlocked()</code></a> 返回 ready future 主动让出 CPU</td><td>重新调度后回到 <code>kRunning</code> 继续读下一批</td></tr>
-<tr><td>Build <code>kWaitForBuild</code></td><td>非 last build Driver 等待 peer 建表完成；或 HashTable Cache waiter 等待 builder 任务建表</td><td>就绪后转回 <code>kRunning</code>（随后进入 <code>kWaitForProbe</code> 或 <code>kFinish</code>）</td></tr>
-<tr><td>Build <code>kWaitForProbe</code></td><td>本轮表已发布且存在待恢复 spill 分区，调用 <code>spillInputOrFuture()</code> 阻塞等待本轮 probe 完成</td><td>被 <code>probeFinished()</code> 唤醒后回 <code>kRunning</code>，领 shard 重建或转 <code>kFinish</code></td></tr>
-<tr><td>Build <code>kFinish</code></td><td>全部轮次完成或缓存复用结束</td><td>终态</td></tr>
-<tr><td>Probe <code>kWaitForBuild</code></td><td><code>tableOrFuture()</code> 未就绪，等待本轮表发布</td><td>唤醒后先回到 <code>kRunning</code></td></tr>
-<tr><td>Probe <code>kRunning</code></td><td>持有当前轮共享表，执行 probe、filter、output 或 build 侧回扫</td><td><code>kWaitForPeers</code> / <code>kWaitForBuild</code> / <code>kFinish</code></td></tr>
-<tr><td>Probe <code>kWaitForPeers</code></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1966"><code>noMoreInputInternal()</code></a> 中非最后到达者，且满足 <code>canSpill() || outputBuildRowsInParallel</code> 时阻塞等待 peers</td><td>唤醒后回到 <code>kRunning</code>，进入并行 build 侧输出、下一轮 <code>kWaitForBuild</code> 或 <code>kFinish</code></td></tr>
-<tr><td>Probe <code>kFinish</code></td><td>全部输入与所有恢复轮次均处理完毕</td><td>终态</td></tr>
+<tr><td>Build <code>kRunning</code></td><td>消费上游 Build 输入，或从 Spill 文件恢复 shard 输入</td><td><code>kWaitForBuild</code> / <code>kYield</code> / <code>kWaitForProbe</code> / <code>kFinish</code></td></tr>
+<tr><td>Build <code>kYield</code></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1133"><code>processSpillInput()</code></a> 读完一批恢复数据触发 <code>shouldYield()</code>，设 <code>state_ = State::kYield</code> 与 ready future，由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1235"><code>isBlocked()</code></a> 让出 CPU 防独占线程池</td><td>重新调度后回到 <code>kRunning</code> 继续读下一批</td></tr>
+<tr><td>Build <code>kWaitForBuild</code></td><td>非末位 Build Driver 在 <code>allPeersArrived()</code> 等 peer 建表；或 HashTable Cache waiter 等 builder Task 建表</td><td>唤醒后回 <code>kRunning</code>（随后视是否有 Spill 转 <code>kWaitForProbe</code> 或 <code>kFinish</code>）</td></tr>
+<tr><td>Build <code>kWaitForProbe</code></td><td>本轮发布后且 <code>canSpill()</code> 为真，调用 <code>spillInputOrFuture()</code> 阻塞等待本轮 Probe 结束</td><td>被 <code>probeFinished()</code> 唤醒回 <code>kRunning</code>：领 shard 重建，或领到空 shard 转 <code>kFinish</code></td></tr>
+<tr><td>Build <code>kFinish</code></td><td>全部轮次排空或缓存复用结束；<strong>绝不从终态倒退回 <code>kRunning</code></strong></td><td>终态</td></tr>
+<tr><td>Probe <code>kWaitForBuild</code></td><td><code>tableOrFuture()</code> 等本轮建表，或 <code>buildVectorsOrFuture()</code> 等首个 Probe 提取共享 <code>BuildVectors</code></td><td>唤醒后必先经 <code>isBlocked()</code> 回到 <code>kRunning</code></td></tr>
+<tr><td>Probe <code>kRunning</code></td><td>持有当前轮共享表，执行查表、Filter、输出、读 Spill 输入或 Build 侧回扫</td><td><code>kWaitForPeers</code> / <code>kWaitForBuild</code> / <code>kFinish</code></td></tr>
+<tr><td>Probe <code>kWaitForPeers</code></td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L2132"><code>noMoreInputInternal()</code></a> 中非末位到达者，且满足 <code>canSpill() || outputBuildRowsInParallel</code></td><td>唤醒后必先回 <code>kRunning</code>，再分流至并行回扫、下一轮 <code>kWaitForBuild</code> 或 <code>kFinish</code></td></tr>
+<tr><td>Probe <code>kFinish</code></td><td>全部输入、Build 侧补行与所有 Spill 恢复轮次均完成</td><td>终态</td></tr>
 </tbody></table></div>
 
-<p>阅读图 2 时有两个容易遗漏的细节：其一，Probe 任何阻塞（<code>kWaitForBuild</code> / <code>kWaitForPeers</code>）被唤醒后，都会先经 <code>isBlocked()</code> 切回 <code>kRunning</code> 再决策下一步，代码不会直接从 <code>kWaitForPeers</code> 跳到 <code>kWaitForBuild</code>；其二，Probe 进入 <code>kWaitForPeers</code> 不仅是为了 spill 轮次同步，当配置开启并行输出 build 侧行（<code>outputBuildRowsInParallel</code>）时，非最后到达的 probe Driver 也必须等全部 peers 完成常规探测，再一起并发回扫 <code>RowContainer</code>。</p>
+<p>对照图 2 有两条源码级细节极易看漏：① Probe 从 <code>kWaitForPeers</code> 唤醒后<strong>绝不直接跳入 <code>kWaitForBuild</code></strong>，而是先由 <code>isBlocked()</code> 切回 <code>kRunning</code> 再在 <code>getOutputInternal()</code> 中决定是并行回扫 Build 容器、开启下一轮 <code>asyncWaitForHashTable()</code> 还是转 <code>kFinish</code>；② <code>kWaitForPeers</code> 不止为 Spill 存在——只要开启并行输出 Build 侧行（<code>outputBuildRowsInParallel</code>），非末位 Probe Driver 也必须等全部 peers 完成常规探测、确保所有 <code>probedFlag</code> 写完后，再一起并发回扫。</p>
 
-<figure class="review-figure"><div aria-label="图 2：两侧等待的是不同事件；spill 让发布与探测形成重复轮次。" class="diagram-scroll" role="region" tabindex="0"><img alt="图 2：两侧等待的是不同事件；spill 让发布与探测形成重复轮次。" loading="lazy" src="/images/velox-join/states.svg"></div><figcaption>图 2：两侧等待的是不同事件；spill 让发布与探测形成重复轮次。</figcaption></figure>
+<figure class="review-figure"><div aria-label="图 2：HashBuild 与 HashProbe 双侧状态机及 Bridge 唤醒闭环" class="diagram-scroll" role="region" tabindex="0"><img alt="图 2：两侧等待的是不同事件；Spill 让发布与探测形成重复轮次，任何阻塞唤醒均先回到 kRunning。" loading="lazy" src="/images/velox-join/states.svg"></div><figcaption>图 2：Build 与 Probe 双侧状态机及 Bridge 异步通知边界。Build 侧 <code>kYield</code> 防止恢复大分区时饿死同池其他 Driver；Probe 侧 <code>kWaitForPeers</code> 同时服务 Spill 轮次推进与并行 Build 侧回扫。 <a href="/images/velox-join/states.svg">打开原图</a></figcaption></figure>
 
 <span class="legacy-anchor" id="二、hashbuild--build-阶段"></span>
-<h2 id="hash-build">3. HashBuild：输入收集、Last-Peer 汇合与并发建表</h2>
+<h2 id="hash-build">3. HashBuild：零锁收批、Last-Peer 汇合与两层并行建表</h2>
 
-<h3 id="build-init-cache">3.1 初始化、表列重排、去重与 HashTable Cache 分支</h3>
-<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L102"><code>HashBuild::initialize()</code></a> 按顺序执行三件事：尝试 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L188"><code>setupCachedHashTable()</code></a>、调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L286"><code>setupTable()</code></a> 建局部 <code>HashTable</code>、在允许 spill 时创建 <code>HashBuildSpiller</code>。</p>
+<h3 id="build-init-cache">3.1 问题推导：为什么不让 4 个 Build Driver 直接并发写同一张哈希表？</h3>
+<p><strong>问题场景</strong>：4 个 Build Driver 并行吃进 100 万行 <code>users</code>，如何把它们装进一张供 4 个 Probe Driver 只读共享的哈希表？</p>
+<p><strong>朴素解崩在哪里</strong>：如果 4 个 Driver 共享一张加锁哈希表（或分段细粒度锁），每插一行都要抢锁写 128B Bucket 与全局 <code>RowContainer</code>。即便拆成 64 把桶锁，每条随机写入的缓存行仍会在 4 个 CPU 核的 L1/L2 之间反复 MESI 失效（单次跨核 cache-line 弹跳耗时 60–150 cycles）；更致命的是，建表期若触发动态扩容 <code>rehash</code>，全表锁会让其余 3 核彻底停摆，而且建表尚未收齐全部 key，根本无法预知全量范围以选择 <code>kArray</code> 或 <code>kNormalizedKey</code> 紧凑模式。</p>
+<p><strong>算账对照与两层并行解法</strong>：把“收行”与“建索引”拆成两层无争用流水，成本账立竿见影——</p>
 <ul>
-  <li><strong>表内列布局与去重：</strong><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L25"><code>hashJoinTableType()</code></a> 将 build 列重排为“join keys 在前、dependent columns 在后”，因此表内列序与输入 <code>RowVector</code> 未必一致。对于不依赖重复行且无 filter 的 Semi/Anti Join（以及 Counting Join），<code>dropDuplicates_</code> 为真：输入阶段直接通过 <code>prepareForGroupProbe()</code> 边入表边去重（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L574">HashBuild.cpp:574</a>）；普通去重在去重率低时可提前放弃（<code>abandonHashBuildDedupEarly</code>），但 Counting Join 为了保证精确计数严禁放弃去重。</li>
-  <li><strong>Query 级缓存与 Spill 互斥：</strong><code>setupCachedHashTable()</code> 支持同一 Query 下多个 Task 共享一份 build 表（默认以 <code>queryId + planNodeId</code> 为键），由首个 builder Task 构表、后续 waiter Task 等待或复用，表的内存归属独立缓存池。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1327"><code>HashBuild::canSpill()</code></a> 明确禁止 cached hash table 与 counting join 执行 spill，因此“开启 <code>join_spill_enabled</code> 就一定可 spill”并不成立。</li>
+  <li><strong>第一层（输入收集零锁零争用）</strong>：4 个 <code>HashBuild</code> 各自持有私有 <code>BaseHashTable</code>（实际只把行追加进各自的局部 <code>RowContainer</code>，每个 Driver 写入 25 万行 ≈ 11 MiB，完全本地化、零跨核写失效、零扩容抖动），同时顺手调用 <code>table_-&gt;analyzeKeys(activeRows_)</code> 统计每列 key 的最小/最大范围与基数。</li>
+  <li><strong>第二层（Last-Peer 汇合 + 128B 桶区间无锁并发建索引）</strong>：当第 4 个（最后到达的）Build Driver 通过屏障收集齐 4 份 <code>RowContainer</code> 后，已经掌握<strong>精确总行数 100 万</strong>与合并后的 <code>VectorHasher</code> 范围，只需<strong>一次分配</strong>精确大小的 16 MiB 索引目录，随后在满足 <code>!otherTables.empty() &amp;&amp; spillPartitions.empty()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L970"><code>HashBuild.cpp:970</code></a>）时把 <code>queryCtx()-&gt;executor()</code> 传入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashTable.cpp#L1950"><code>table_-&gt;prepareJoinTable()</code></a>，由表内部按 128B 桶边界划分区间无锁并发写表（详见 <a href="/2026/05/30/velox-hash-table/#parallel-rehash-erase">Velox HashTable 并行 Join Build</a>）。</li>
 </ul>
 
-<h3 id="build-add-input">3.2 <code>addInput()</code>：Null Key 语义裁剪与早退</h3>
-<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L499"><code>HashBuild::addInput()</code></a> 先调 <code>ensureInputFits(input)</code> 预留内存（不足时触发内存仲裁与整表 spill），再解码全部 key 列。对于含 null key 的 build 行，不能一概丢弃，而是严格按 Join 类型分流（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L532">HashBuild.cpp:532-567</a>）：</p>
+<p>初始化阶段 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L102"><code>HashBuild::initialize()</code></a> 还完成了三项关键前置设定：</p>
 <ul>
-  <li><strong>必须保留 null key 行的情形：</strong>Right Outer、Full Outer、Right Semi Project、Right Anti（这些 Join 最终要输出未匹配的 build 行）、<code>nullAsValue_</code>（<code>IS NOT DISTINCT FROM</code> 等值语义），以及<strong>带混合 filter 的 Left Null-Aware Join</strong>（因为后续需要把这些 build-null 行取出参与 filter 评估，详见第 4.4 节）。</li>
-  <li><strong>可裁剪但须记账的情形：</strong>Inner、Left Outer、Left Semi、无 filter 的 Null-Aware Anti 等，调用 <code>deselectRowsWithNulls()</code> 剔除含 null key 的行；若 <code>nullAware_</code> 为真，同时将 <code>joinHasNullKeys_</code> 置位。</li>
-  <li><strong>无 filter Null-Aware Anti 的立即早退：</strong>只要检测到 <code>isAntiJoin(joinType_) &amp;&amp; nullAware_ &amp;&amp; joinHasNullKeys_</code> 且无 filter，当前 build Driver 直接调用 <code>noMoreInput()</code> 终止后续输入，无需继续构表。</li>
+  <li><strong>列重排与入表去重</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L25"><code>hashJoinTableType()</code></a> 将 Build 列重排为“join keys 在前、dependent 列在后”。对不输出 Build 载荷且无额外 filter 的 Left Semi/Anti 及 Counting Join，<code>dropDuplicates_</code> 为真，直接通过 <code>prepareForGroupProbe()</code> + <code>groupProbe()</code> 边收行边去重（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L574"><code>HashBuild.cpp:574-607</code></a>）；若去重率过低则触发 <code>abandonHashBuildDedupEarly()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1566"><code>L1566</code></a>）提前止损，但 <strong>Counting Join 严禁放弃去重</strong>（<code>!joinNode_-&gt;isCountingJoin()</code>），因为每条重复 key 必须精确增减行尾计数。</li>
+  <li><strong>Query 级 HashTable Cache 与 Spill 互斥</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L188"><code>setupCachedHashTable()</code></a> 允许同一 Query 内多个 Task 按 <code>queryId + planNodeId</code> 共享一份 Broadcast Build 表（由首个 builder Task 构表并归属独立缓存池，其余 waiter Task 挂在 <code>kWaitForBuild</code> 等待复用）。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1327"><code>HashBuild::canSpill()</code></a> 明确禁止 cached hash table 与 counting join 执行 Spill，且 mixed grouped 模式还需同时开启 <code>mixedGroupedModeHashJoinSpillEnabled</code> 与 <code>concurrentSplitGroups == 1</code>。</li>
 </ul>
-<p>若此前已触发整表 spill，<code>spillInput(input)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L728">HashBuild.cpp:728</a>）会把当前批次剩余有效行全部按分区号写盘并清零 <code>activeRows_</code>，直接返回；未触发 spill 时才写入局部 <code>RowContainer</code>。</p>
 
-<h3 id="build-finish">3.3 <code>finishHashBuild()</code>：Last-Peer 汇合、所有权转移与两层并行建表</h3>
-<p>每个 build Driver 收到 <code>noMoreInput()</code> 后进入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L859"><code>HashBuild::finishHashBuild()</code></a>，核心协调逻辑如下：</p>
+<h3 id="build-add-input">3.2 <code>addInput()</code>：追踪 <code>B4</code>（NULL Key）的语义分流与早退</h3>
+<p>当 Build Driver 2 收到我们的追踪行 <code>B4 = (user_id=NULL, tier="GHOST", min_spend=150)</code> 时，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L499"><code>HashBuild::addInput()</code></a> 先调 <code>ensureInputFits(input)</code> 预留内存，解码 key 后不能一刀切丢弃 <code>B4</code>，而是按 Join 语义严格分流（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L532"><code>HashBuild.cpp:532-567</code></a>）：</p>
+<ul>
+  <li><strong>必须保留 <code>B4</code> 的场景</strong>：Right Outer、Full Outer、Right Semi Project、Right Anti（末尾回扫要吐出未匹配的 Build 行）、<code>nullAsValue_</code>（<code>IS NOT DISTINCT FROM</code> 语义），以及<strong>带混合 <code>filter_</code> 的 Left Null-Aware Join</strong>（<code>isLeftNullAwareJoinWithFilter()</code>，如我们的 <code>o.amount &gt; u.min_spend</code>——必须把 <code>B4</code> 留进表里，Probe 阶段才能用 <code>listNullKeyRows()</code> 把它拎出来算 <code>amount &gt; 150</code>！）。</li>
+  <li><strong>可裁剪但须记账的场景</strong>：Inner、Left Outer、Left Semi 及<strong>无 filter</strong> 的 Null-Aware Anti，直接调用 <code>deselectRowsWithNulls()</code> 剔除 <code>B4</code>；若 <code>nullAware_</code> 为真，则顺手把 <code>joinHasNullKeys_</code> 置位。</li>
+  <li><strong>无 filter Null-Aware Anti 立即早退与 Anti Filter 预裁剪</strong>：若无 <code>filter_</code> 且 <code>isAntiJoin &amp;&amp; nullAware_ &amp;&amp; joinHasNullKeys_</code>，说明任何 Probe 行都必定被 <code>B4</code> 的 <code>UNKNOWN</code> 阻断，Driver 2 立刻调 <code>noMoreInput()</code> 终止建表（<code>L562-567</code>）；若带 null-propagating <code>filter_</code>（如 <code>min_spend</code> 为 NULL 时 <code>o.amount &gt; NULL</code> 恒不为真），则由 <code>removeInputRowsForAntiJoinFilter()</code>（<code>L559-560</code>）提前剔除 filter 列含 NULL 的 Build 行，省掉后续无效存储与求值。</li>
+</ul>
+<p>若此前已因内存压力触发整表 Spill，<code>spillInput(input)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L728"><code>HashBuild.cpp:728</code></a>）会把本批次剩余有效行全部按分区号直通写盘并清空 <code>activeRows_</code>，直接返回；未触发 Spill 时才写入局部 <code>RowContainer</code>。</p>
 
-<p class="detail-code-label">源码流程节选：velox/exec/HashBuild.cpp:859-1020（省略统计与缓存细节）</p>
-<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 1. 释放未使用的内存预留，进入 Task 级 peer barrier</span>
-<span class="built_in">pool</span>()-&gt;<span class="built_in">release</span>();
-<span class="keyword">if</span> (!operatorCtx_-&gt;<span class="built_in">allPeersArrived</span>(&amp;future_, promises, peerOperators)) {
-  <span class="built_in">setState</span>(State::kWaitForBuild);  <span class="comment">// 非最后到达者挂起等待</span>
+<h3 id="build-finish">3.3 <code>finishHashBuild()</code>：Last-Peer 动态汇合与 O(1) 所有权转移</h3>
+<p>当 4 个 Build Driver 全部收完输入进入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L859"><code>HashBuild::finishHashBuild()</code></a>，谁来做汇聚者？不是静态指定的 Driver 0（否则 Driver 0 先到就得空等，甚至产生死锁），而是由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.cpp#L289"><code>OperatorCtx::allPeersArrived()</code></a>（委托 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Task.cpp#L2828"><code>Task::allPeersArrived()</code></a>）动态选出最后到达的 Driver 3，通过 aliasing <code>shared_ptr&lt;Operator&gt;</code> 保活其余 3 个 peer Driver：</p>
+
+<p class="detail-code-label">验证锚点：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L873">velox/exec/HashBuild.cpp:873-1025</a>（删节缓存与统计，保留核心汇合协议）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="keyword">if</span> (!operatorCtx_-&gt;<span class="built_in">allPeersArrived</span>(&amp;future_, promises, peerOperators)) {
+  <span class="built_in">setState</span>(State::kWaitForBuild);             <span class="comment">// 前 3 个 Driver 挂起，释放工作线程</span>
   <span class="keyword">return</span> <span class="literal">false</span>;
 }
+SCOPE_EXIT { <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; p : promises) { p.<span class="built_in">setValue</span>(); } }; <span class="comment">// 异常/正常退出均唤醒 peers</span>
 
-<span class="comment">// 2. 唯一到达的 last driver 持有 peerOperators（aliasing shared_ptr&lt;Operator&gt;，保活 peer Driver）</span>
-<span class="comment">//    退出作用域时无论正常还是异常，自动唤醒等待中的 build peers</span>
-SCOPE_EXIT {
-  <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; promise : promises) {
-    promise.<span class="built_in">setValue</span>();
-  }
-};
-
-<span class="comment">// 3. 逐个短锁“偷走” peer 的 table_ 与 spiller_，用 stateCleared_ 防双重处理</span>
 <span class="keyword">for</span> (<span class="keyword">auto</span>* build : otherBuilds) {
   std::unique_ptr&lt;HashBuildSpiller&gt; spiller;
   {
     <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">l</span><span class="params">(build-&gt;mutex_)</span></span>;
     <span class="built_in">VELOX_CHECK</span>(!build-&gt;stateCleared_);
-    build-&gt;stateCleared_ = <span class="literal">true</span>;
-    otherTables.<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(build-&gt;table_));   <span class="comment">// O(1) 指针转移</span>
+    build-&gt;stateCleared_ = <span class="literal">true</span>;              <span class="comment">// 防 close() 或重入双重处理</span>
+    otherTables.<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(build-&gt;table_)); <span class="comment">// O(1) 指针转移，零行拷贝</span>
     spiller = std::<span class="built_in">move</span>(build-&gt;spiller_);
   }
-  <span class="keyword">if</span> (spiller != <span class="literal">nullptr</span>) {
-    spiller-&gt;<span class="built_in">finishSpill</span>(spillPartitions);             <span class="comment">// 锁外收尾 spill 文件</span>
-  }
+  <span class="keyword">if</span> (spiller != <span class="literal">nullptr</span>) { spiller-&gt;<span class="built_in">finishSpill</span>(spillPartitions); } <span class="comment">// 锁外收尾</span>
 }
 
-<span class="comment">// 4. 满足条件时向 HashTable 传入 query executor 做并行建表</span>
-<span class="type">const</span> <span class="type">bool</span> allowParallelJoinBuild =
-    !otherTables.<span class="built_in">empty</span>() &amp;&amp; spillPartitions.<span class="built_in">empty</span>();
+<span class="type">const</span> <span class="type">bool</span> allowParallelJoinBuild = !otherTables.<span class="built_in">empty</span>() &amp;&amp; spillPartitions.<span class="built_in">empty</span>();
 table_-&gt;<span class="built_in">prepareJoinTable</span>(
-    std::<span class="built_in">move</span>(otherTables), startPartitionBit,
-    vectorHasherMaxNumDistinct_, dropDuplicates_,
+    std::<span class="built_in">move</span>(otherTables), startPartitionBit, vectorHasherMaxNumDistinct_,
+    dropDuplicates_,
     allowParallelJoinBuild ? operatorCtx_-&gt;<span class="built_in">task</span>()-&gt;<span class="built_in">queryCtx</span>()-&gt;<span class="built_in">executor</span>() : <span class="literal">nullptr</span>);
-
-<span class="comment">// 5. 发布共享表与可回收回调，唤醒全部等待中的 probe Drivers</span>
 joinBridge_-&gt;<span class="built_in">setHashTable</span>(std::<span class="built_in">move</span>(table_), std::<span class="built_in">move</span>(spillPartitions),
                           joinHasNullKeys_, std::<span class="built_in">move</span>(tableSpillFunc));</code></pre>
 
-<p>这段代码集中体现了三个必须辨析清楚的工程事实：</p>
-<ul>
-  <li><strong>Last-Peer 是动态协调者，不是独占单线程瓶颈，也不代表“最闲”：</strong><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Operator.cpp#L289"><code>OperatorCtx::allPeersArrived()</code></a> 底层委托 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L2809"><code>Task::allPeersArrived()</code></a>，通过 aliasing <code>shared_ptr&lt;Operator&gt;</code> 返回各 peer 算子（引用计数同时保活对应的 peer Driver）。当 build 存在数据倾斜时，最后到达者往往恰好是处理行数最多的那个 Driver。</li>
-  <li><strong>输入收集与索引构建是两层并行，线程数由宿主 Executor 决定：</strong>第一层是 N 个 build Driver 各自无锁写局部 <code>RowContainer</code>；第二层是满足 <code>!otherTables.empty() &amp;&amp; spillPartitions.empty()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L970">HashBuild.cpp:970</a>）时，将 <code>queryCtx()-&gt;executor()</code> 传入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashTable.cpp#L1950"><code>HashTable::prepareJoinTable()</code></a>，由表内部依据规模决定是否启动 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashTable.cpp#L970"><code>parallelJoinBuild()</code></a>（分区散列 → 互不重叠桶区间并发填充 → overflow 回填，详见 <a href="/2026/05/30/velox-hash-table/#parallel-rehash-erase">Velox HashTable 并行 Join Build</a>）。参与调度的 OS 线程数由宿主 <code>QueryCtx</code> 配置的线程池决定，<strong>并不固定等于 CPU 核数</strong>，且一旦有 spill 分区存在（此时内存表为空）便不会走并行建表。</li>
-  <li><strong><code>unique_ptr</code> + <code>stateCleared_</code> 约束所有权：</strong>peer 状态仅在短锁内通过 <code>std::move</code> 转移并置位 <code>stateCleared_ = true</code>，耗时的 <code>finishSpill()</code> 与 <code>prepareJoinTable()</code> 全在 peer 局部锁外执行；被取走状态的 peer 在 <code>close()</code> 时可安全幂等退出。</li>
-</ul>
+<p>这里有三项常被误解的工程边界：① <strong>Last-Peer 不等于“最闲的核”</strong>——存在数据倾斜时，最后到达者往往恰恰是输入最重的那个 Driver，正因如此第二层才需要传入 <code>queryCtx()-&gt;executor()</code> 把索引构建并行摊开；② <strong>并发线程数由宿主 Executor 决定</strong>，不固定等于物理核数，且只要 <code>spillPartitions</code> 非空（此时内存表为空）便跳过并行建表；③ <strong>短锁转移 + 锁外建表</strong>——对每个 peer 仅持局部 <code>mutex_</code> 做 <code>std::move</code> 与置位 <code>stateCleared_</code>，耗时的 <code>finishSpill()</code> 与 <code>prepareJoinTable()</code> 全在锁外执行，被取走状态的 peer 在 <code>close()</code> 时安全幂等退出。</p>
 
 <h3 id="build-restore-loop">3.4 <code>postHashBuildProcess()</code>：Spill 恢复循环与 <code>kYield</code></h3>
-<p>表发布完成后，所有 build Driver 都会进入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1078"><code>HashBuild::postHashBuildProcess()</code></a>：若没有可恢复分区直接转 <code>kFinish</code>；否则调用 <code>joinBridge_-&gt;spillInputOrFuture(&amp;future_)</code>。只要当前轮 probe 尚未结束，bridge 返回空并挂起在 <code>kWaitForProbe</code>；当 probe 调用 <code>probeFinished()</code> 弹出下一分区并拆成 shards 后，各 build Driver 领到各自 shard，调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1094"><code>setupSpillInput()</code></a> 重建空表与新一层 spiller，再由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1124"><code>processSpillInput()</code></a> 逐批读回（每批后检查 <code>shouldYield()</code>，需要时置 <code>state_ = State::kYield</code> 让出线程），读尽后再调 <code>noMoreInput()</code> 回到 <code>finishHashBuild()</code> 发布新表。</p>
+<p>表发布后，全部 4 个 Build Driver 都会走到 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1078"><code>HashBuild::postHashBuildProcess()</code></a>：若 <code>!canSpill()</code> 直接转 <code>kFinish</code>；否则调用 <code>joinBridge_-&gt;spillInputOrFuture(&amp;future_)</code> 进入 <code>kWaitForProbe</code> 等待本轮 Probe 完毕。当 Probe 触发 <code>probeFinished()</code> 弹出下一分区并拆出 4 份 shards 后，各 Build Driver 领到 shard，调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1094"><code>setupSpillInput()</code></a> 重置通道映射（落盘文件已按 key 在前排好序，直接 <code>std::iota</code>）、重建空表与下一层级 spiller，再经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1124"><code>processSpillInput()</code></a> 逐批读回（每批检查 <code>shouldYield()</code>，超时间片即设 <code>state_ = State::kYield</code> 归还线程），读尽后再走 <code>noMoreInputInternal()</code> 回到 <code>finishHashBuild()</code> 发布新表。</p>
 
 <span class="legacy-anchor" id="三、hashprobe--probe-阶段"></span>
-<h2 id="hash-probe">4. HashProbe 核心机制与全类型 Join 语义</h2>
-<p><code>HashProbe</code> 从 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L534"><code>asyncWaitForHashTable()</code></a> 拿到共享表后，执行路径分成四条核心机制：动态过滤下推与 Bloom Filter 裁剪、Outer Join 与 <code>probedFlag</code> 并发回扫、Semi/Anti 变体状态机，以及 Null-Aware Anti 与混合 Join Filter 的三值逻辑求值。</p>
+<h2 id="hash-probe">4. HashProbe：内存墙剪枝、全类型语义状态机与混合 Filter</h2>
 
-<h3 id="dynamic-filter">4.1 Dynamic Join Filter 构造、下推与整算子替换</h3>
-<p>当 build 端表比 probe 端小得多时，把 build 键集合下推到 probe 上游的 <code>TableScan</code> 可以大幅削减磁盘 I/O 与解码开销。但动态过滤必须严守正确性边界，因此 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L584"><code>asyncWaitForHashTable()</code></a> 在调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L398"><code>pushdownDynamicFilters()</code></a> 前强制校验五项条件：</p>
+<p>4 个 <code>HashProbe</code> 从 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L584"><code>asyncWaitForHashTable()</code></a> 拿到共享表后，要依次解决四个核心矛盾：<strong>① 如何在查表甚至读盘之前就剪掉无效 Probe 行与宽行拷贝</strong>；<strong>② 如何用一套机制正确支撑全部 9 种 SQL Join 类型与并行 Build 侧回扫</strong>；<strong>③ 叠加非等值混合 Filter 时如何在跨批次重复链上避免误标 <code>probedFlag</code> 或吐出重复 miss</strong>；<strong>④ Null-Aware Anti / Semi Project 遇上 <code>NULL</code> 和混合 Filter 时的三值逻辑</strong>。</p>
+
+<h3 id="dynamic-filter">4.1 对抗带宽与拷贝墙：Dynamic Filter 下推、Bloom 预过滤与 <code>BuildVectors</code> 字典化</h3>
+
+<p><strong>问题场景与算账</strong>：在我们的样例里，<code>orders</code> 有 1,000 万行（约 1.2 GiB），而筛选后的高价值 <code>users</code> 只有 100 万行（仅覆盖 10% 的订单）。如果把全部 1,000 万行从 Parquet/DWRF 完整解压、解码、送进 <code>HashProbe</code> 再由哈希表判 miss（例如 <code>P3 = (order_id=103, user_id=8, ...)</code>），90% 的磁盘 I/O、列解码和 DRAM 随机访存全是白干的！</p>
+
+<p><strong>解法一：Dynamic Join Filter 下推 <code>TableScan</code>（建表即剪枝）</strong>。表刚一发布，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L636"><code>asyncWaitForHashTable()</code></a> 就在严格校验五项正确性前提后调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L448"><code>pushdownDynamicFilters()</code></a>，把 Build 键集合推给上游扫描器直接跳过无关行组与数据页：</p>
 <ol>
-  <li><strong>Join 类型允许裁剪未匹配 probe 行：</strong>仅限 Inner、Left Semi Filter（含 Counting）、Right Semi Filter、非 null-aware 的 Right Semi Project、Right Outer 与 Right Anti；Left Outer / Full Outer / Anti 需要保留未命中 probe 行，绝不能把它们提前滤掉。</li>
-  <li><strong><code>!nullAsValue_</code>：</strong>动态过滤器默认丢弃 null key，若语义允许 null 等于 null 则必须禁止下推。</li>
-  <li><strong><code>!isSpillInput()</code> 且 <code>!hasMoreSpillData()</code>：</strong>恢复阶段输入来自本地 spill 文件而非上游 <code>TableScan</code>；更重要的是，<strong>只要还有未恢复的磁盘分区，当前内存表就只包含部分键，用它过滤全量 probe 输入会永久丢失属于磁盘分区的正确匹配</strong>。</li>
-  <li><strong>配置开关启用：</strong><code>hashProbeDynamicFilterPushdownEnabled()</code> 为真（字符串键还须额外开启 <code>hashProbeStringDynamicFilterPushdownEnabled()</code>）。</li>
+  <li><strong>Join 类型允许提前丢弃未匹配 Probe 行</strong>：仅限 Inner、Left Semi Filter（含 Counting）、Right Semi Filter、非 null-aware 的 Right Semi Project、Right Outer 与 Right Anti；Left Outer / Full Outer / Anti 必须保留未命中行 <code>P3</code>，严禁下推。</li>
+  <li><strong><code>!nullAsValue_</code></strong>：动态过滤器默认过滤掉 null key，<code>IS NOT DISTINCT FROM</code> 语义必须禁用。</li>
+  <li><strong><code>!isSpillInput()</code> 且 <code>!hasMoreSpillData()</code></strong>：恢复阶段没有上游 <code>TableScan</code>；更重要的是，<strong>只要磁盘上还有待恢复分区，当前内存表就不含全量 Build 键，下推它会永久误杀属于磁盘分区的正确匹配</strong>。</li>
+  <li><strong>表非空且配置开关开启</strong>：<code>table_-&gt;numDistinct() &gt; 0</code> 且 <code>hashProbeDynamicFilterPushdownEnabled()</code> 为真（字符串列另需 <code>hashProbeStringDynamicFilterPushdownEnabled()</code>）。</li>
 </ol>
 
-<p>进入 <code>pushdownDynamicFilters()</code> 后，Velox 为每个 key 列构造过滤器的优先级与安全防线非常清晰：</p>
+<p>进入 <code>pushdownDynamicFilters()</code> 后，Velox 按精度分级构造过滤器并守住三条安全防线：</p>
 <ul>
-  <li><strong>精确值集 / 范围优先，<code>kHash</code> 模式回退 Bloom Filter：</strong>当 <code>HashTable</code> 处于 <code>kArray</code> 或 <code>kNormalizedKey</code> 模式（<code>VectorHasher</code> 完整追踪了去重键值）时，优先调用 <code>hasher.getFilter(false)</code> 生成精确的范围/集合过滤器；若进入通用 <code>kHash</code> 模式不再记录全部去重键，则尝试 <code>hasher.getBloomFilter()</code>（<code>BigintValuesUsingBloomFilter</code>）下推给扫描器。</li>
-  <li><strong>自定义字符串类型的保守跳过（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L422">HashProbe.cpp:422</a>）：</strong>对 <code>VARCHAR</code> / <code>VARBINARY</code> backing 的注册自定义逻辑类型（<code>customTypeExists(hasher.type()-&gt;name())</code>），跳过字符串动态过滤——因为内存 <code>StringView</code> 字节未必与 connector 磁盘物理字节一致，宁可放弃下推优化也不能误删匹配行。</li>
-  <li><strong>整算子替换（<code>canReplaceWithDynamicFilter_</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L454">HashProbe.cpp:454</a>）：</strong>当同时满足“Inner 或 Left Semi Filter”、“单 join key 且 build 无重复键（<code>!table_-&gt;hasDuplicateKeys()</code>）”、“不输出任何 build 侧列（<code>tableOutputProjections_.empty()</code>）”、“无额外 join filter”、“至少成功下推 1 个精确过滤器（不能是 Bloom Filter，因为 Bloom 存在假阳性）”五项条件时，上游扫描过滤完的每一行都必然精准命中且仅命中一次，<code>HashProbe</code> 可以直接跳过哈希查找直通输出。</li>
-  <li><strong>算子内 Bloom Filter 预过滤（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L462"><code>applyBloomFilterForJoinProbe()</code></a>）：</strong>对于无法向下游 <code>TableScan</code> 下推过滤的 Left Outer、Left Semi Project、Anti Join（非 null-aware、无 spill 时），<code>HashProbe</code> 仍可在查哈希表之前用 build 侧生成的 Bloom Filter 过滤 <code>activeRows_</code>，直接把必不命中的 probe 行判为 miss，省去随机访存查表；若采样发现通过率过高则置位 <code>bypassBloomFilter_</code> 自动关闭。</li>
+  <li><strong>精确范围/值集优先，<code>kHash</code> 模式回退 Bloom Filter</strong>：处于 <code>kArray</code> / <code>kNormalizedKey</code> 时优先调 <code>hasher.getFilter(false)</code> 生成精确过滤器；一旦退化为 <code>kHash</code>（不再追踪全量 distinct 键），自动回退到 <code>hasher.getBloomFilter()</code>（<code>BigintValuesUsingBloomFilter</code>）。</li>
+  <li><strong>自定义字符串逻辑类型保守跳过（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L472"><code>HashProbe.cpp:472</code></a>）</strong>：对 <code>VARCHAR/VARBINARY</code> backing 的注册自定义类型（<code>customTypeExists(hasher.type()-&gt;name())</code>），内存 <code>StringView</code> 字节未必与 connector 磁盘物理表示字节等价，宁可放弃下推也不冒险丢行。</li>
+  <li><strong>整算子直通替换（<code>canReplaceWithDynamicFilter_</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L504"><code>HashProbe.cpp:504-509</code></a>）</strong>：同时满足“Inner 或 Left Semi Filter”、“单 Join Key 且 Build 无重复键（<code>!table_-&gt;hasDuplicateKeys()</code>）”、“不投影任何 Build 列（<code>tableOutputProjections_.empty()</code>）”、“无额外 <code>filter_</code>”、“至少下推 1 个<strong>精确</strong>过滤器（<code>!hasher-&gt;getBloomFilter()</code>，因 Bloom 有假阳性）”五项条件时，<code>HashProbe</code> 直接跳过哈希查找原样透传输出！例如仅查 <code>SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id</code> 且 <code>users.user_id</code> 唯一时生效；一旦需要投影 <code>u.tier</code> 或像我们的 <code>B1/B2</code> 那样出现重复键，就只能裁剪 I/O 而不能跳过查表。</li>
 </ul>
 
-<p><strong>具体算例：</strong>设 <code>SELECT probe.id, probe.v FROM probe JOIN build ON probe.id = build.id</code>，其中 <code>build.id = {10, 20, 30}</code>（无重复）、不投影 build 列、无额外 filter。<code>pushdownDynamicFilters()</code> 向下游 <code>TableScan</code> 下推精确过滤器 <code>id IN (10, 20, 30)</code>，同时置位 <code>canReplaceWithDynamicFilter_ = true</code>；<code>TableScan</code> 跳过所有非 <code>{10,20,30}</code> 的行，到达 <code>HashProbe</code> 后免去查表直接输出。若改为 <code>SELECT probe.id, build.name ...</code>（需要输出 build 列）或 build 中出现两个 <code>id=10</code>，则仍可下推过滤器裁剪 I/O，但 <code>canReplaceWithDynamicFilter_</code> 为 <code>false</code>，必须照常查表展开结果。</p>
+<p><strong>解法二：算子内自适应 Bloom 预过滤（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L512"><code>applyBloomFilterForJoinProbe()</code></a>）</strong>。对无法下推扫描器的 Left Outer / Left Semi Project / Anti（非 null-aware、无 Spill），<code>HashProbe</code> 在查表前先拿 Build 侧 Bloom Filter 筛一遍 <code>activeRows_</code>，把 <code>P3 (user_id=8)</code> 这类必不命中的行直接判 miss，省掉 200+ cycles 的随机查表访存；若前 <code>bypassBloomFilterMinRows_</code> 行采样发现通过率过高，自动置位 <code>bypassBloomFilter_</code> 关闭以防白算哈希。</p>
 
-<h3 id="outer-probed-flag">4.2 Left / Right / Full Outer Join 与 <code>probedFlag</code> 并发回扫</h3>
-<p>Outer Join 要求任何一侧未匹配的行都要补 null 输出，probe 侧和 build 侧采用完全不同的追踪机制：</p>
-<ul>
-  <li><strong>Probe 侧未匹配（Left / Full Outer）：</strong>无额外 filter 时，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1368"><code>table_-&gt;listJoinResults()</code></a> 传入 <code>joinIncludesMissesFromLeft(joinType_) == true</code>，对哈希表未命中的 probe 行直接把对应的 build 行指针填成 <code>nullptr</code>，<code>fillOutput()</code> 随即给 build 输出列填 null。<strong>存在额外 join filter 时情况更微妙：</strong>某 probe 行可能在哈希表命中了 3 条 build 候选行（甚至跨两个输出批次才展开完），但 3 条全部被 <code>evalFilter()</code> 淘汰。为此 <code>HashProbe</code> 维护 <code>noMatchDetector_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1743">HashProbe.cpp:1743</a>），跨输出批次追踪每个 probe 行是否至少有一条候选通过了 filter；直到切换到下一个 probe 行或 <code>resultIter_-&gt;atEnd()</code> 时，若该 probe 行仍无一通过，才补插入一条 <code>outputTableRows = nullptr</code> 的 miss 记录。</li>
-  <li><strong>Build 侧 <code>probedFlag</code> 置位时机（Right / Full / Right Semi / Right Anti）：</strong>在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1399"><code>getOutputInternal()</code></a> 中，必须先完成 <code>numOut = evalFilter(numOut)</code>，再对通过 filter 的 build 行调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1414"><code>table_-&gt;rows()-&gt;setProbedFlag(std::span(outputTableRows, numOut))</code></a>。顺序绝不能颠倒——否则一条 key 相同但被混合 filter 拒绝的 build 行会被误标为已匹配，导致 Right/Full Outer 漏掉这条未匹配 build 行！只有无 filter 的 Right Semi 才走 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1181"><code>processRightSemiNoFilter()</code></a>，直接调 <code>table_-&gt;setProbedFlagsForMatchedKeys(*lookup_)</code> 省去物化候选。</li>
-  <li><strong>多 Driver 并行回扫 <code>RowContainer</code>：</strong>常规 probe 全部结束后，各 probe Driver 在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1936"><code>noMoreInputInternal()</code></a> 经 <code>operatorCtx_-&gt;allPeersArrived()</code> 汇合。当 <code>outputBuildRowsInParallel</code> 为真时，最后到达者置 <code>lastProber_ = true</code>、调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.h#L155"><code>joinBridge_-&gt;resetRowContainerClaims()</code></a> 清零认领计数，并立即 <code>wakeupPeerOperators()</code> 唤醒全部 peers。随后所有 probe Driver 并行进入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1008"><code>getBuildSideOutput()</code></a>，通过 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.h#L150"><code>joinBridge_-&gt;claimRowContainer()</code></a>（内部原子 <code>nextRowContainerId_.fetch_add(1)</code>）无重叠认领各个 <code>RowContainer</code>，并按 Join 类型传入不同 <code>RowContainer::ProbedFilter</code> 调用 <code>table_-&gt;listRows(...)</code> 批量提取，probe 侧列填 null 常量向量。</li>
-  <li><strong>Probe 提前关闭的正确性守卫（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1009">HashProbe.cpp:1009</a>）：</strong>若某个 probe Driver 因下游满足 <code>LIMIT</code> 提前关闭（<code>joinBridge_-&gt;probeFinishedEarly()</code>），未读完的 probe 输入仍可能匹配某些尚未置位的 build 行。因此 Right Outer / Full Outer / Right Anti 直接返回 <code>nullptr</code> 禁止输出“未匹配行”；Right Semi Project 也退化为仅用 <code>kProbed</code> 输出已确认匹配的行（<code>match = true</code>）。</li>
-</ul>
+<p><strong>解法三：宽行小表字典化 <code>BuildVectors</code>（<code>origin/main@963b0f74f</code> 新增，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L731"><code>setupBuildVectors()</code></a>）</strong>。另一类极端的内存带宽灾难出现在“小而极宽”的 Build 表上（如机器学习 k-means 把每条样本 Join 到 1.5 MiB 的质心矩阵）：如果每次匹配都把 1.5 MiB 行从 <code>RowContainer</code> 深拷贝到输出批次，10,000 次匹配就是 <strong>15 GiB 拷贝</strong>，还会把输出批预算瞬间打爆成每批 6 行！配置 <code>hash_probe_dictionary_build_max_rows</code> 与 <code>hash_probe_dictionary_build_min_row_bytes</code>（默认关闭且与 <code>canSpill()</code> 互斥）后，首个 Probe Driver 经 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L326"><code>joinBridge_-&gt;buildVectorsOrFuture()</code></a> 独占提取全部 Build 列一次并建立 <code>row* → index</code> 映射（其余 3 个 Probe Driver 挂在 <code>kWaitForBuild</code> 等待 <code>setBuildVectors()</code> 唤醒），随后所有 Probe 输出与 Filter 输入只需套一层 <strong>4 字节索引的 <code>DictionaryVector</code></strong>（10,000 行仅占 40 KiB，降耗 375,000 倍！），提取耗时计入 <code>buildVectorsExtractionWallNanos</code>。</p>
 
-<h3 id="semi-anti">4.3 Left / Right Semi（Filter &amp; Project）与 Anti Join 变体</h3>
-<p>把全系列 Semi / Anti 与 Outer 放在同一张语义矩阵中，就能一眼看清 <code>evalFilter()</code> 与 <code>getBuildSideOutput()</code> 各分支的职责分工：</p>
+<h3 id="outer-probed-flag">4.2 全 Join 类型语义状态机与 <code>probedFlag</code> 并行回扫</h3>
+
+<p>不同 SQL Join 类型对“Probe 匹配行”、“Probe 未匹配行”和“Build 未匹配行”的去留要求截然不同。把全系列 9 种 Join（外加 Counting Semi）放入同一张语义矩阵，就能看清 <code>HashProbe</code> 为何必须维护不同的追踪状态：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -461,200 +468,265 @@ joinBridge_-&gt;<span class="built_in">setHashTable</span>(std::<span class="bui
 <th>Join 类型</th>
 <th>Probe 阶段输出行为</th>
 <th>Build 侧回扫（<code>getBuildSideOutput</code>）</th>
-<th>核心追踪结构 / 源码位置</th>
+<th>核心追踪结构与源码位置（<code>963b0f74f</code>）</th>
 </tr>
 </thead>
 <tbody>
-<tr><td>Inner</td><td>每条通过 key + filter 的匹配对均输出</td><td>无</td><td><code>listJoinResults</code> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1879">HashProbe.cpp:1879</a></td></tr>
-<tr><td>Left Outer</td><td>匹配对全输出；零匹配 probe 行补 build null</td><td>无</td><td><code>noMatchDetector_</code> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1743">HashProbe.cpp:1743</a></td></tr>
-<tr><td>Right Outer / Full Outer</td><td>Right 仅输出匹配对；Full 同时输出 probe 未匹配行；通过 filter 后置位 <code>probedFlag</code></td><td><code>ProbedFilter::kNotProbed</code> 输出未匹配 build 行，probe 列补 null</td><td><code>setProbedFlag</code> + <code>claimRowContainer</code> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1037">HashProbe.cpp:1037</a></td></tr>
-<tr><td>Left Semi Filter</td><td>同一 probe 行无论命中多少 build 行，至多输出 1 次（无 build 列）</td><td>无</td><td>无 filter 走专有去重路径；有 filter 用 <code>leftSemiFilterJoinTracker_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1791">L1791</a>）</td></tr>
-<tr><td>Left Semi Project</td><td>每个 probe 行必输出 1 次，附带布尔 <code>match</code> 列（null-aware 时支持 <code>TRUE / FALSE / NULL</code>）</td><td>无</td><td><code>leftSemiProjectJoinTracker_</code> + <code>kPassed</code> 哨兵 + <code>leftSemiProjectIsNull_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1805">L1805</a>）</td></tr>
-<tr><td>Left Anti</td><td>仅输出所有候选均未匹配/未通过 filter 的 probe 行</td><td>无</td><td><code>noMatchDetector_</code> + null-aware 扩展（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1856">L1856</a>）</td></tr>
-<tr><td>Right Semi Filter</td><td>不输出任何行（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1419">L1419</a>），仅置位 <code>probedFlag</code></td><td><code>ProbedFilter::kProbed</code> 输出被匹配过的 build 行</td><td><code>processRightSemiNoFilter</code> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1038">HashProbe.cpp:1038</a></td></tr>
-<tr><td>Right Semi Project</td><td>不输出任何行，仅置位 <code>probedFlag</code> 并记录 <code>probeSideHasNullKeys_</code></td><td><code>ProbedFilter::kAll</code> 输出全部 build 行；空 probe 且 null-aware 时 <code>match</code> 恒 <code>false</code>，否则由 <code>extractProbedFlags</code> 生成</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1075">HashProbe.cpp:1075</a></td></tr>
-<tr><td>Right Anti</td><td>不输出任何行，仅置位 <code>probedFlag</code></td><td><code>ProbedFilter::kNotProbed</code> 输出未被匹配过的 build 行</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1037">HashProbe.cpp:1037</a></td></tr>
+<tr><td>Inner</td><td>每条通过 key + filter 的匹配对均输出</td><td>无</td><td><code>listJoinResults</code> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L2037"><code>HashProbe.cpp:2037</code></a></td></tr>
+<tr><td>Left Outer</td><td>匹配对全输出；零通过 Probe 行补 Build NULL</td><td>无</td><td><code>noMatchDetector_</code> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1902"><code>HashProbe.cpp:1902</code></a></td></tr>
+<tr><td>Right / Full Outer</td><td>Right 仅出匹配对；Full 另出未匹配 Probe 行；通过 filter 后置位 <code>probedFlag</code></td><td><code>ProbedFilter::kNotProbed</code> 输出未匹配 Build 行（如 <code>B3</code>），Probe 列补 NULL</td><td><code>setProbedFlag</code> + <code>claimRowContainer</code> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1195"><code>HashProbe.cpp:1195</code></a></td></tr>
+<tr><td>Left Semi Filter</td><td>同一 Probe 行无论命中多少 Build 行至多出 1 次（无 Build 列）；Counting 变体每命中扣减计数</td><td>无</td><td>无 filter 直出 / Counting <code>L1517</code>；有 filter 用 <code>leftSemiFilterJoinTracker_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1950"><code>L1950</code></a>）</td></tr>
+<tr><td>Left Semi Project</td><td>每条 Probe 行必出 1 次，附布尔 <code>match</code> 列（null-aware 支持 <code>TRUE/FALSE/NULL</code>）</td><td>无</td><td><code>leftSemiProjectJoinTracker_</code> + <code>kPassed</code> 哨兵 + <code>leftSemiProjectIsNull_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1964"><code>L1964</code></a>）</td></tr>
+<tr><td>Left Anti</td><td>仅输出所有候选均未匹配/未通过 filter 的 Probe 行</td><td>无</td><td><code>noMatchDetector_</code> + null-aware 扩展（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L2015"><code>L2015</code></a>）</td></tr>
+<tr><td>Right Semi Filter</td><td>Probe 期不输出任何行（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1578"><code>L1578</code></a>），仅置位 <code>probedFlag</code></td><td><code>ProbedFilter::kProbed</code> 输出被匹配过的 Build 行（如 <code>B1</code>）</td><td>无 filter 走 <code>processRightSemiNoFilter</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1340"><code>L1340</code></a>）</td></tr>
+<tr><td>Right Semi Project</td><td>不输出任何行，置位 <code>probedFlag</code> 并记 <code>probeSideHasNullKeys_</code></td><td><code>ProbedFilter::kAll</code> 输出全部 Build 行；空 Probe 且 null-aware 时 <code>match</code> 恒 <code>false</code>，否则由 <code>extractProbedFlags</code> 生成</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1235"><code>HashProbe.cpp:1235-1251</code></a></td></tr>
+<tr><td>Right Anti</td><td>不输出任何行，仅置位 <code>probedFlag</code></td><td><code>ProbedFilter::kNotProbed</code> 输出未匹配 Build 行（如 <code>B3</code>）</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1195"><code>HashProbe.cpp:1195</code></a></td></tr>
 </tbody></table></div>
 
-<h3 id="null-aware-filter">4.4 Null-Aware Anti Join 与 Mixed Join Filter 的三值逻辑</h3>
-<p>SQL 中 <code>SELECT * FROM probe WHERE probe.k NOT IN (SELECT build.k FROM build)</code> 对应的不是普通 Anti Join（<code>NOT EXISTS</code>），而是 <strong>Null-Aware Anti Join</strong>。按照 SQL 三值逻辑（<code>TRUE / FALSE / UNKNOWN</code>），如果 <code>probe.k = 1</code> 而 <code>build.k = {2, NULL}</code>，谓词 <code>1 &lt;&gt; 2 AND 1 &lt;&gt; NULL</code> 求值为 <code>UNKNOWN</code>，该行<strong>不能输出</strong>；但如果 build 表本身为空，即使 <code>probe.k IS NULL</code> 也应输出（空集上 <code>NOT IN</code> 恒为真）。</p>
-<p><strong>当不存在混合 join filter 时</strong>，路径很直接：只要 build 侧出现任意一条 null key（<code>HashBuild::finishHashBuild()</code> 汇总各 peer 的 <code>joinHasNullKeys_</code>），即调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L291"><code>joinBridge_-&gt;setAntiJoinHasNullKeys()</code></a>；<code>HashProbe::asyncWaitForHashTable()</code> 见到 <code>hasNullKeys &amp;&amp; isAntiJoin &amp;&amp; !filter_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L549">HashProbe.cpp:549</a>）直接调 <code>noMoreInput()</code> 整次查询返回空集。</p>
-<p><strong>一旦存在混合 join filter（例如 <code>probe.a &gt; build.b</code>），就不能再凭 <code>buildSideHasNullKeys_</code> 直接早退！</strong>看一个具体算例：设 <code>probe = [(k=1, a=10), (k=2, a=5), (k=NULL, a=20)]</code>，<code>build = [(k=1, b=100), (k=NULL, b=15)]</code>，混合 filter 为 <code>probe.a &gt; build.b</code>：</p>
+<p><strong>聚焦 <code>B1, B2, B3</code> 拆解 Build 侧回扫的三重并发与语义陷阱</strong>：</p>
+<ol>
+  <li><strong>陷阱一：何时打 <code>probedFlag</code>？</strong> 假设查询是 <code>RIGHT OUTER JOIN ... ON o.user_id = u.user_id AND o.amount &gt; u.min_spend</code>，只有 <code>P2 (user_id=7, amount=80)</code> 到了。朴素写法如果在 <code>joinProbe()</code> 等值命中时就顺手给 <code>B1</code> 和 <code>B2</code> 打上 <code>probedFlag</code>，随后 <code>evalFilter()</code> 判定 <code>80 &gt; 100 = FALSE</code> 与 <code>80 &gt; 500 = FALSE</code> 淘汰两条候选——末尾回扫看到 <code>B1, B2</code> 已被标记，就会<strong>彻底漏掉本应补 NULL 输出的 <code>B1, B2</code></strong>！因此 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1558"><code>getOutputInternal()</code></a> 铁律规定：<strong>先 <code>evalFilter(numOut)</code>，再只对存活下来的 <code>numOut</code> 条 Build 行调 <code>setProbedFlag()</code>（<code>L1573</code>）</strong>；只有无 filter 的 Right Semi Filter 才走 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1340"><code>processRightSemiNoFilter()</code></a> 直接在查表后批量置位，省去候选物化。</li>
+  <li><strong>陷阱二：谁来扫出未匹配的 <code>B3</code>？</strong> 4 个 Probe Driver 并发探测，前 3 个完成时第 4 个可能还在查表并随时给 <code>B3</code> 置位，因此必须先在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L2095"><code>noMoreInputInternal()</code></a> 经 <code>allPeersArrived()</code> 汇合。如果只让 <code>lastProber_</code> 单线程扫 100 万行 Build 容器，多核尾部立刻退化成单核瓶颈；当开启 <code>canOutputBuildRowsInParallel_</code> 时，<code>lastProber_</code> 调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.h#L183"><code>joinBridge_-&gt;resetRowContainerClaims()</code></a> 清零原子游标并唤醒全部 peers，4 个 Probe Driver 并发进入 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1166"><code>getBuildSideOutput()</code></a>，用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.h#L178"><code>claimRowContainer()</code></a>（内部 <code>nextRowContainerId_.fetch_add(1)</code>）无重叠认领 4 个 Build <code>RowContainer</code> 并行扫出 <code>B3</code>。</li>
+  <li><strong>陷阱三：<code>LIMIT</code> 提前关闭的假未匹配（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1167"><code>HashProbe.cpp:1167-1176</code></a>）</strong>。若某个 Probe Driver 因下游满足 <code>LIMIT</code> 提前退出（<code>joinBridge_-&gt;probeFinishedEarly()</code>），未读完的订单里可能藏着能匹配 <code>B3</code> 的行。此时 Right/Full Outer 与 Right Anti 必须直接返回 <code>nullptr</code> 禁止吐出“未匹配行”；Right Semi Project 也退化为仅用 <code>kProbed</code> 输出已确认 <code>match = true</code> 的行。</li>
+</ol>
+
+<p class="detail-code-label">验证锚点：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1558">HashProbe.cpp:1558-1583</a>（Filter 与 <code>probedFlag</code> 铁序）与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1166">L1166-1208</a>（并发认领与早关守卫）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// A) getOutputInternal: 先算 filter_，绝不在 filter 之前标记 probedFlag</span>
+numOut = <span class="built_in">evalFilter</span>(numOut);
+<span class="keyword">if</span> (numOut == <span class="number">0</span>) { <span class="keyword">if</span> (!toSpillOutput &amp;&amp; <span class="built_in">shouldYield</span>()) <span class="keyword">return</span> <span class="literal">nullptr</span>; <span class="keyword">continue</span>; }
+<span class="keyword">if</span> (<span class="built_in">needLastProbe</span>()) {
+  table_-&gt;<span class="built_in">rows</span>()-&gt;<span class="built_in">setProbedFlag</span>(std::<span class="built_in">span</span>(outputTableRows, numOut));
+}
+<span class="keyword">if</span> (<span class="built_in">isRightSemiOrAntiJoin</span>(joinType_)) {
+  <span class="keyword">if</span> (resultIter_-&gt;<span class="built_in">atEnd</span>()) { input_ = <span class="literal">nullptr</span>; }
+  <span class="keyword">return</span> <span class="literal">nullptr</span>; <span class="comment">// Right Semi/Anti 统一延迟到所有 Probe 结束后由回扫输出</span>
+}
+
+<span class="comment">// B) getBuildSideOutput: 早关防误报 + 原子无重叠认领 RowContainer</span>
+<span class="type">const</span> <span class="type">bool</span> probeFinishedEarly = joinBridge_-&gt;<span class="built_in">probeFinishedEarly</span>();
+<span class="keyword">if</span> (probeFinishedEarly &amp;&amp; !<span class="built_in">isRightSemiFilterJoin</span>(joinType_) &amp;&amp;
+    !<span class="built_in">isRightSemiProjectJoin</span>(joinType_)) { <span class="keyword">return</span> <span class="literal">nullptr</span>; }
+<span class="keyword">if</span> (buildSideOutputRowContainerId_ == <span class="number">-1</span>) {
+  buildSideOutputRowContainerId_ = joinBridge_-&gt;<span class="built_in">claimRowContainer</span>();
+}
+<span class="keyword">auto</span> filter = RowContainer::ProbedFilter::kNotProbed;
+<span class="keyword">if</span> (<span class="built_in">isRightSemiFilterJoin</span>(joinType_) || (probeFinishedEarly &amp;&amp; <span class="built_in">isRightSemiProjectJoin</span>(joinType_))) {
+  filter = RowContainer::ProbedFilter::kProbed;
+} <span class="keyword">else</span> <span class="keyword">if</span> (<span class="built_in">isRightSemiProjectJoin</span>(joinType_)) { filter = RowContainer::ProbedFilter::kAll; }</code></pre>
+
+<span class="legacy-anchor" id="semi-anti"></span>
+<h3 id="mixed-filter">4.3 非等值 Mixed Join Filter（<code>filter_</code>）的跨批次追踪机制</h3>
+
+<p><strong>问题场景</strong>：为什么混合过滤条件 <code>o.amount &gt; u.min_spend</code> 不能提前下推，必须留在 <code>HashProbe</code> 等值匹配并展开重复链之后求值？因为它在等值配对前根本不知道当前 <code>orders</code> 行对应的 <code>u.min_spend</code> 是 100（<code>B1</code>）还是 500（<code>B2</code>）。</p>
+<p><strong>朴素解崩在哪里（跨批次展开反例）</strong>：哈希表展开重复链时受 <code>outputBatchSize</code> 与 <code>preferredOutputBatchBytes_</code> 限制——假设 <code>P1 (user_id=7, amount=200)</code> 的两条候选恰好被批次边界劈开：<strong>批次 #1</strong> 末尾只拿到了 <code>(P1, B2)</code>，<strong>批次 #2</strong> 开头才拿到 <code>(P1, B1)</code>！若按单个输出批次就地判定 Left Outer 或 Left Anti：批次 #1 里 <code>200 &gt; 500 = FALSE</code>，朴素实现以为 <code>P1</code> 全军覆没，当场吐出一条 <code>(P1, NULL)</code>；接着批次 #2 里 <code>(P1, B1)</code> 的 <code>200 &gt; 100 = TRUE</code> 又通过了，于是 <code>P1</code> 既出了匹配行又多出一条幽灵 NULL 行！同样，若 <code>P2 (amount=80)</code> 的 <code>(P2, B1)</code> 与 <code>(P2, B2)</code> 跨了两批且全失败，朴素实现就会给 <code>P2</code> 吐出<strong>两条</strong>未匹配行！</p>
+<p><strong>Velox 的跨批次状态追踪器（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1854"><code>HashProbe::evalFilter()</code></a>）</strong>：由于 <code>listJoinResults()</code> 严格保证同一 Probe 行的全部重复链候选在输出流中连续出现（即使 8 路交错追链也靠 <code>kAheadWindow</code> 保序，见 <a href="/2026/05/30/velox-hash-table/#hash-probe-e2e">Velox HashTable</a>），<code>HashProbe</code> 只需维护跨 <code>getOutputInternal()</code> 调用存活的轻量状态机，只在<strong>切换到下一个 Probe 行</strong>或 <strong><code>resultIter_-&gt;atEnd()</code></strong> 时才结算上一行：</p>
 <ul>
-  <li>对于 <code>(k=1, a=10)</code>：等值命中 <code>(k=1, b=100)</code>，但 filter <code>10 &gt; 100</code> 为 <code>FALSE</code>，不能就此判定输出——还必须与 build 侧的 null-key 行 <code>(k=NULL, b=15)</code> 算 filter，<code>10 &gt; 15</code> 仍为 <code>FALSE</code>！因为 build-null 行也没通过 filter，它不能阻断 <code>(k=1, a=10)</code>，所以该行<strong>应当输出</strong>（若是 <code>Left Semi Project</code> 则 <code>match = FALSE</code>）。</li>
-  <li>对于 <code>(k=2, a=5)</code>：等值未命中，与 <code>(k=NULL, b=15)</code> 算 filter 得 <code>5 &gt; 15 = FALSE</code>，同样<strong>应当输出</strong>；反过来若 build-null 行为 <code>(k=NULL, b=3)</code>，则 <code>5 &gt; 3 = TRUE</code>，此时等值比较 <code>2 = NULL</code> 为 <code>UNKNOWN</code>，Anti Join 必须丢弃该行（<code>Left Semi Project</code> 置 <code>match = NULL</code>）。</li>
-  <li>对于 <code>(k=NULL, a=20)</code>：因为 probe 侧自己的 key 是 <code>NULL</code>，它和 build 表中<strong>任何一行</strong>做等值比较都可能得到 <code>UNKNOWN</code>，因此必须和 build 全表交叉算 filter：遇到 <code>(k=NULL, b=15)</code> 时 <code>20 &gt; 15 = TRUE</code>，于是该 probe 行在 Anti Join 中被丢弃（<code>Left Semi Project</code> 置 <code>match = NULL</code>）。</li>
+  <li><strong>入口防错剔除（<code>L1871-1878</code>）</strong>：对 Anti / Left Semi Project，先将 <code>outputTableRows[i] == nullptr</code>（如等值未命中的 <code>P3</code>）从 <code>filterInputRows_</code> 剔除，避免对 NULL 占位 Build 列求值 filter 触发除零异常或假阳性（例如 <code>u.min_spend IS NULL</code>）。</li>
+  <li><strong>Left / Full Outer 与 Anti（<code>noMatchDetector_</code>，<code>L1902-1949, L2015-2036</code>）</strong>：追踪当前 Probe 行跨批次是否至少有一条候选通过 <code>filterPassed(i)</code>。回到我们的反例：批次 #1 扫到 <code>(P1, B2)</code> 失败，仅把 <code>P1</code> 暂存在 <code>lastMissedRow</code> 不急着发射；批次 #2 见到 <code>(P1, B1)</code> 通过后立刻撤销暂存、仅输出 <code>(P1, B1)</code>；而 <code>P2</code> 跨完两批均失败，直到切换至 <code>P3</code> 或 <code>atEnd()</code> 时调用 <code>finish(addMiss)</code>，精准补吐<strong>唯一一条</strong> <code>(P2, nullptr)</code>（若跨批携带了 <code>hasLastMissedRow()</code>，还会切到 <code>tempOutputTableRows_</code> 写缓冲防原地覆盖未读槽位）。</li>
+  <li><strong>Left Semi Filter（<code>leftSemiFilterJoinTracker_</code>，<code>L1950-1963</code>）</strong>：同一 Probe 行跨批通过多条候选也只记住最后一次并在切行/结束时吐 1 条，绝不重复。</li>
+  <li><strong>Left Semi Project（<code>leftSemiProjectJoinTracker_</code>，<code>L1964-2014</code>）</strong>：用伪指针哨兵 <code>static const char* kPassed = "passed"</code> 编码 <code>match = TRUE</code>、<code>nullptr</code> 编码 <code>FALSE</code>、位图 <code>leftSemiProjectIsNull_</code> 编码三值逻辑 <code>NULL</code>，保证每条 Probe 行精准输出 1 次。</li>
 </ul>
 
-<p>对照 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1695"><code>HashProbe::evalFilter()</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1484"><code>prepareFilterRowsForNullAwareJoin()</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1636"><code>evalFilterForNullAwareJoin()</code></a>，Velox 正是按上述三路分流精确实现：</p>
-<ol>
-  <li><strong>规避无效求值：</strong>在 <code>evalFilter()</code> 入口先将 <code>outputTableRows[i] == nullptr</code>（无等值命中的行）从 <code>filterInputRows_</code> 剔除（L1712），避免对未匹配行求值 filter 引发除零等异常或假阳性。</li>
-  <li><strong>利用 <code>filterPropagateNulls</code> 剪枝：</strong>若 filter 表达式满足 null 传播（例如 <code>probe.a &gt; build.b</code> 在任一参数为 null 时必返回 <code>NULL</code>），<code>prepareFilterRowsForNullAwareJoin()</code> 标记 probe 侧 filter 列含 null 的行 <code>nullFilterInputRows_</code>，这些行无论与哪条 build 行交叉都绝不可能让 filter 为 <code>TRUE</code>，后续直接跳过交叉求值（L1656）。</li>
-  <li><strong>三路分流与交叉评估（<code>evalFilterForNullAwareJoin</code>，L1651-1692）：</strong>
-    <ul>
-      <li>对非 null key 的 probe 行：若正常等值匹配已通过 filter，记入 <code>filterPassedRows</code>（Anti 丢弃，Left Semi Project 标 <code>TRUE</code>）；未通过者加入 <code>nullKeyProbeRows</code>，当 <code>buildSideHasNullKeys_</code> 为真时，调用 <code>table_-&gt;listNullKeyRows()</code> 批量取出 build-null 行交叉求值 filter，命中则记入 <code>filterPassedRows</code>（Anti 丢弃，Left Semi Project 标 <code>NULL</code>）。</li>
-      <li>对本身含 null key 的 probe 行：加入 <code>crossJoinProbeRows</code>，调用 <code>table_-&gt;listRows(&amp;iter, ProbedFilter::kAll, ...)</code> 与整张 build 表交叉求值 filter，命中则记入 <code>filterPassedRows</code>（Anti 丢弃，Left Semi Project 标 <code>NULL</code>）。</li>
-    </ul>
-  </li>
-</ol>
-<p>对应边界用例集中在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/HashJoinTest.cpp#L1770"><code>HashJoinTest.cpp:1770</code></a>（<code>nullAwareAntiJoinWithFilter</code> 及后续混合 null、空 build、早退、可空列等系列测试）。</p>
+<h3 id="null-aware-filter">4.4 Null-Aware Anti / Semi Project 与混合 Filter 的三值逻辑</h3>
+
+<p>SQL 中 <code>SELECT * FROM orders o WHERE o.user_id NOT IN (SELECT u.user_id FROM users u)</code> 对应的不是普通 Anti Join（<code>NOT EXISTS</code>），而是 <strong>Null-Aware Anti Join</strong>。按 SQL 三值逻辑（<code>TRUE / FALSE / UNKNOWN</code>），如果 Build 侧存在 <code>B4 (user_id=NULL)</code>，则对任意 <code>P3 (user_id=8)</code> 计算 <code>8 &lt;&gt; 7 AND 8 &lt;&gt; 9 AND 8 &lt;&gt; NULL</code> 的结果是 <code>UNKNOWN</code>，该行<strong>不得输出</strong>；但如果 Build 表本身完全为空，哪怕 <code>P4 (user_id=NULL)</code> 也应当输出（空集上 <code>NOT IN</code> 恒真）。</p>
+
+<p><strong>无混合 Filter 时</strong>路径极简：Build 汇总任意 peer 的 <code>joinHasNullKeys_ == true</code> 后调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L291"><code>joinBridge_-&gt;setAntiJoinHasNullKeys()</code></a>；Probe 在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L601"><code>asyncWaitForHashTable()</code></a> 见到 <code>hasNullKeys &amp;&amp; isAntiJoin &amp;&amp; !filter_</code> 直接调 <code>noMoreInput()</code> 整次返回空集。</p>
+
+<p><strong>一旦叠加混合 Filter <code>o.amount &gt; u.min_spend</code>，朴素的“见 Build-NULL 就整表返回空”立刻出错！</strong>直接拿我们的追踪行 <code>P1..P4</code> 对照 <code>B1..B4</code>（其中 <code>B4 = (user_id=NULL, min_spend=150)</code>）算一遍三值账：</p>
+<ul>
+  <li><strong><code>P1 (user_id=7, amount=200)</code></strong>：常规等值命中 <code>B1 (min_spend=100)</code> 且 <code>200 &gt; 100 = TRUE</code>，已经确凿命中，Anti <strong>丢弃</strong>（Left Semi Project 标 <code>TRUE</code>），无需再看 <code>B4</code>。</li>
+  <li><strong><code>P2 (user_id=7, amount=80)</code></strong>：等值命中 <code>B1, B2</code> 但 filter 全为 <code>FALSE</code>，<strong>不能立刻输出</strong>——还必须与 Build-NULL 行 <code>B4 (min_spend=150)</code> 算 filter：<code>80 &gt; 150 = FALSE</code>！因为 <code>B4</code> 自己都没过 filter，它无权阻断 <code>P2</code>，于是 <code>P2</code> 在 Anti 中<strong>应当输出</strong>（Left Semi Project 标 <code>FALSE</code>）。</li>
+  <li><strong><code>P3 (user_id=8, amount=300)</code></strong>：等值未命中，但与 <code>B4 (min_spend=150)</code> 算 filter 得 <code>300 &gt; 150 = TRUE</code>！此时 <code>8 = NULL</code> 为 <code>UNKNOWN</code>，Anti 必须<strong>丢弃 <code>P3</code></strong>（Left Semi Project 标 <code>match = NULL</code>）。</li>
+  <li><strong><code>P4 (user_id=NULL, amount=200)</code></strong>：Probe 自己的 key 是 <code>NULL</code>，它与 Build 表<strong>任意一行</strong>等值比较都可能是 <code>UNKNOWN</code>，因此必须与 Build 全表（<code>B1..B4</code>）交叉算 filter：撞见 <code>B1 (100)</code> 即 <code>200 &gt; 100 = TRUE</code>，Anti <strong>丢弃 <code>P4</code></strong>（Left Semi Project 标 <code>match = NULL</code>）。</li>
+</ul>
+
+<p>Velox 在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1643"><code>prepareFilterRowsForNullAwareJoin()</code></a>（利用 <code>filterPropagateNulls</code> 提前跳过 filter 列含 NULL 的 Probe 行）与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1795"><code>evalFilterForNullAwareJoin()</code></a> 中用严密的三路分流落地了上述真值表（完整边界用例集见 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/tests/HashJoinTest.cpp#L1770"><code>HashJoinTest.cpp:1770</code></a>）：</p>
+
+<p class="detail-code-label">验证锚点：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1801">velox/exec/HashProbe.cpp:1801-1851</a>（三路分流 + Build-NULL / 全表交叉求值）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function">SelectivityVector <span class="title">filterPassedRows</span><span class="params">(input_-&gt;size(), <span class="literal">false</span>)</span></span>;
+<span class="function">SelectivityVector <span class="title">nullKeyProbeRows</span><span class="params">(input_-&gt;size(), <span class="literal">false</span>)</span></span>;   <span class="comment">// 非空 Probe key 未过常规 filter</span>
+<span class="function">SelectivityVector <span class="title">crossJoinProbeRows</span><span class="params">(input_-&gt;size(), <span class="literal">false</span>)</span></span>; <span class="comment">// Probe key 本身为 NULL</span>
+
+<span class="keyword">for</span> (<span class="keyword">auto</span> i = <span class="number">0</span>; i &lt; numRows; ++i) {
+  <span class="keyword">if</span> (filterPropagateNulls &amp;&amp; nullFilterInputRows_.<span class="built_in">isValid</span>(i)) { <span class="keyword">continue</span>; } <span class="comment">// NULL 传播剪枝</span>
+  <span class="type">const</span> <span class="keyword">auto</span> probeRow = rawOutputProbeRowMapping[i];
+  <span class="keyword">if</span> (nonNullInputRows_.<span class="built_in">isValid</span>(probeRow)) {
+    <span class="keyword">if</span> (<span class="built_in">filterPassed</span>(i)) { filterPassedRows.<span class="built_in">setValid</span>(probeRow, <span class="literal">true</span>); }
+    <span class="keyword">else</span>                 { nullKeyProbeRows.<span class="built_in">setValid</span>(probeRow, <span class="literal">true</span>); } <span class="comment">// 如 P2, P3</span>
+  } <span class="keyword">else</span> {
+    crossJoinProbeRows.<span class="built_in">setValid</span>(probeRow, <span class="literal">true</span>);                        <span class="comment">// 如 P4</span>
+  }
+}
+<span class="keyword">if</span> (buildSideHasNullKeys_) {
+  std::optional&lt;<span class="type">char</span>*&gt; next;
+  <span class="built_in">applyFilterOnTableRowsForNullAwareJoin</span>(nullKeyProbeRows, filterPassedRows,
+      [&amp;](<span class="type">char</span>** data, <span class="type">int32_t</span> maxRows) { <span class="keyword">return</span> table_-&gt;<span class="built_in">listNullKeyRows</span>(next, {data, maxRows}); });
+}
+BaseHashTable::RowsIterator iter;
+<span class="built_in">applyFilterOnTableRowsForNullAwareJoin</span>(crossJoinProbeRows, filterPassedRows,
+    [&amp;](<span class="type">char</span>** data, <span class="type">int32_t</span> maxRows) {
+      <span class="keyword">return</span> table_-&gt;<span class="built_in">listRows</span>(&amp;iter, RowContainer::ProbedFilter::kAll, {data, maxRows}, RowContainer::kUnlimited);
+    });</code></pre>
 
 <span class="legacy-anchor" id="一、hashjoinbridge"></span>
 <span class="legacy-anchor" id="八、promisefuture-生命周期管理：如何不泄漏、不卡死"></span>
-<h2 id="bridge-contract">5. HashJoinBridge 与跨 Pipeline 阻塞/唤醒契约</h2>
-<p>单机引擎里 Driver 如何通过 <code>isBlocked()</code> 让出线程、<code>BlockingState</code> 如何用 <code>shared_ptr&lt;Driver&gt;</code> 保活飞行中的 future，以及 <code>Task::terminate()</code>、<code>EventCompletionNotifier</code>、<code>VeloxPromise</code> 与 <code>BrokenPromise</code> 构成的通用防泄漏防御链，已系统展开在 <a href="/2026/03/13/velox-task-driver/#termination-and-future-lifecycle">Velox Task &amp; Driver（终止漏斗与 Future/Promise 生命周期）</a>。本节只聚焦 <strong>HashBuild ↔ HashJoinBridge ↔ HashProbe 之间的专有状态交接与唤醒契约</strong>。</p>
+<h2 id="bridge-contract">5. HashJoinBridge：跨 Pipeline 阻塞/唤醒与状态交接契约</h2>
 
-<h3 id="bridge-state">5.1 <code>HashJoinBridge</code> 的共享状态与方法契约</h3>
-<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.h#L174"><code>HashJoinBridge.h</code></a> 内部由一把 <code>mutex_</code> 保护跨 pipeline 的核心状态：</p>
-<p class="detail-code-label">源码节选：velox/exec/HashJoinBridge.h:174-213</p>
-<pre class="cpp-highlight"><code class="language-cpp"><span class="type">uint32_t</span> numBuilders_{<span class="number">0</span>};                                   <span class="comment">// build driver 数量，用于拆 shard</span>
-std::optional&lt;HashBuildResult&gt; buildResult_;                <span class="comment">// 本轮发布的表、spill ID 与 hasNullKeys</span>
-std::optional&lt;SpillPartitionId&gt; restoringSpillPartitionId_; <span class="comment">// 当前正在恢复的分区 ID</span>
-std::vector&lt;SpillPartition*&gt; restoringSpillShards_;         <span class="comment">// 拆给各 build driver 的 shards</span>
+<p>通用 <code>BlockingState</code> 如何让 Driver 脱离 OS 线程并保活 future，以及 <code>Task::terminate()</code> / <code>VeloxPromise</code> / <code>BrokenPromise</code> 的终止防泄漏链，详见 <a href="/2026/03/13/velox-task-driver/#termination-and-future-lifecycle">Velox Task &amp; Driver</a>。本节聚焦 <code>HashJoinBridge</code> 专有的跨 pipeline 状态字段、交接契约与唤醒纪律。</p>
+
+<h3 id="bridge-state">5.1 共享状态与方法契约</h3>
+<p><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.h#L202"><code>HashJoinBridge.h:202-251</code></a> 中一把 <code>mutex_</code> 保护全部跨 pipeline 状态（另配两枚无锁原子游标用于热路径）：</p>
+
+<p class="detail-code-label">验证锚点：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.h#L202">velox/exec/HashJoinBridge.h:202-251</a>（关键成员）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="type">uint32_t</span> numBuilders_{<span class="number">0</span>};                                   <span class="comment">// Build Driver 数，用于切分恢复 shard</span>
+std::optional&lt;HashBuildResult&gt; buildResult_;                <span class="comment">// 本轮共享表、restoredId、spillIds、hasNullKeys</span>
+std::optional&lt;SpillPartitionId&gt; restoringSpillPartitionId_; <span class="comment">// 当前恢复轮的分区 ID</span>
+std::vector&lt;SpillPartition*&gt; restoringSpillShards_;         <span class="comment">// 拆给各 Build Driver 的 shards</span>
 IterableSpillPartitionSet spillPartitionSet_;               <span class="comment">// 待恢复分区集合</span>
-std::vector&lt;ContinuePromise&gt; promises_;                     <span class="comment">// 等待本轮结果的 probe 或等下一轮的 build</span>
-<span class="type">bool</span> probeStarted_{<span class="literal">false</span>};                                  <span class="comment">// 首次 tableOrFuture 后置真，关闭 bridge reclaim</span>
-HashJoinTableSpillFunc tableSpillFunc_;                     <span class="comment">// 发布后、probe 前的整表回收回调</span>
-std::atomic_int nextRowContainerId_{<span class="number">0</span>};                     <span class="comment">// 并行 build 侧输出时的原子认领游标</span></code></pre>
+std::vector&lt;ContinuePromise&gt; promises_;                     <span class="comment">// 挂起中的 Probe 或 Build 等待队列</span>
+<span class="type">bool</span> probeStarted_{<span class="literal">false</span>};                                  <span class="comment">// 首次 tableOrFuture 置真，关闭 Bridge Reclaim</span>
+HashJoinTableSpillFunc tableSpillFunc_;                     <span class="comment">// 发布后、Probe 取表前的整表回收回调</span>
+std::atomic_int nextRowContainerId_{<span class="number">0</span>};                     <span class="comment">// 并行 Build 侧回扫的原子认领游标</span>
+std::atomic_bool probeFinishedEarly_{<span class="literal">false</span>};                <span class="comment">// 任一 Probe 提前关闭标记（LIMIT 守卫）</span>
+std::shared_ptr&lt;<span class="type">const</span> BuildVectors&gt; buildVectors_;          <span class="comment">// 宽行小表一次性提取缓存（PR #21161）</span>
+<span class="type">bool</span> makingBuildVectors_{<span class="literal">false</span>};                            <span class="comment">// 协调首个 Probe 独占提取 BuildVectors</span></code></pre>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
-<th>接口与源码位置</th>
+<th>接口与源码位置（<code>963b0f74f</code>）</th>
 <th>调用方</th>
 <th>状态变化与唤醒契约</th>
 </tr>
 </thead>
 <tbody>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L224"><code>setHashTable()</code></a></td><td>Last build Driver</td><td>校验 <code>table-&gt;numDistinct() == 0 || spillPartitionSet.empty()</code>，写入 <code>buildResult_</code> 与 <code>tableSpillFunc_</code>，锁内搬走 <code>promises_</code>，锁外 <code>notify()</code> 唤醒全部等待的 probe</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L307"><code>tableOrFuture()</code></a></td><td>Probe Driver</td><td>已就绪则置 <code>probeStarted_ = true</code>、清空 <code>tableSpillFunc_</code> 并返回 <code>buildResult_</code>；否则向 <code>promises_</code> 登记 <code>"HashJoinBridge::tableOrFuture"</code> 返回 future</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L326"><code>probeFinished(restart)</code></a></td><td>Last probe Driver</td><td>置 <code>probeStarted_ = false</code>；常规模式弹出下一分区按 <code>numBuilders_</code> 拆 shards，清空 <code>buildResult_</code> 并锁外唤醒 build；若分区空则仅清 <code>buildResult_</code> 通知 build 结束</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L374"><code>spillInputOrFuture()</code></a></td><td>Build Driver</td><td>若 <code>buildResult_</code> 仍在（probe 未完成）则登记 promise 阻塞；若 <code>restoringSpillPartitionId_</code> 为空则返回空触发 <code>kFinish</code>；否则弹出一个 shard</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L270"><code>appendSpilledHashTablePartitions()</code></a></td><td>Probe Driver（reclaim 时）</td><td>在 probe 阶段触发内存回收并写出内存表后，把新生成的分区追加进 <code>spillPartitionSet_</code></td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/JoinBridge.cpp#L31"><code>cancel()</code></a></td><td><code>Task::terminate()</code></td><td>锁内置 <code>cancelled_ = true</code> 并搬走全部 <code>promises_</code>，锁外 <code>notify()</code> 唤醒全部挂起方由其状态检查退出</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L224"><code>setHashTable()</code></a></td><td>Last Build Driver</td><td>断言 <code>numDistinct() == 0 || spillPartitionSet.empty()</code>，写入 <code>buildResult_</code> 与 <code>tableSpillFunc_</code>，锁内搬走 <code>promises_</code>，锁外 <code>notify()</code> 唤醒全部 Probe</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L307"><code>tableOrFuture()</code></a></td><td>Probe Driver</td><td>置 <code>probeStarted_ = true</code>、清空 <code>tableSpillFunc_</code>；表已就绪直接返回 <code>buildResult_</code>，否则登记 <code>"HashJoinBridge::tableOrFuture"</code> 返回 future</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L326"><code>buildVectorsOrFuture()</code> / <code>setBuildVectors()</code></a></td><td>Probe Driver</td><td>首个调用者见 <code>!makingBuildVectors_</code> 置真返回 <code>nullptr</code> 负责提取并发布；其余 Probe 登记 <code>"HashJoinBridge::buildVectorsOrFuture"</code> 挂起等待锁外唤醒</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L356"><code>probeFinished(restart)</code></a></td><td>Last Probe Driver</td><td>置 <code>probeStarted_ = false</code>；常规模式弹出下一分区按 <code>numBuilders_</code> 拆 shards、清 <code>buildResult_</code> 并锁外唤醒 Build；若分区空仅清 <code>buildResult_</code> 通知 Build 结束</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L404"><code>spillInputOrFuture()</code></a></td><td>Build Driver</td><td><code>buildResult_</code> 仍在（Probe 未完）则挂起；无待恢复分区返空触发 <code>kFinish</code>；否则弹出 1 份 shard</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L270"><code>appendSpilledHashTablePartitions()</code></a></td><td>Probe Driver（Reclaim）</td><td>Probe 期内存回收写出内存表后，把新分区追加进 <code>spillPartitionSet_</code></td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/JoinBridge.cpp#L31"><code>cancel()</code></a></td><td><code>Task::terminate()</code></td><td>锁内置 <code>cancelled_ = true</code> 并搬空 <code>promises_</code>，锁外 <code>notify()</code> 唤醒所有挂起方退出</td></tr>
 </tbody></table></div>
 
-<h3 id="bridge-idiom">5.2 锁内搬移、锁外唤醒与 Mixed Grouped 显式分支</h3>
-<p><code>HashJoinBridge</code> 与 <code>JoinBridge</code> 的全部通知路径（<code>setHashTable</code>、<code>probeFinished</code>、<code>setAntiJoinHasNullKeys</code>、<code>cancel</code>）都严格执行同一纪律：<strong>在 <code>mutex_</code> 内把 <code>promises_</code> 经 <code>std::move</code> 移入栈上局部变量，解锁后再调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/JoinBridge.cpp#L20"><code>JoinBridge::notify()</code></a></strong>。这同时避免了三类故障：① <code>setValue()</code> 触发下游 continuation 重新入队甚至重入 bridge 锁导致的死锁；② 异常中途退出时栈上局部 <code>vector</code> 析构自动通过 <code>BrokenPromise</code> 唤醒等待者，不会把未完成的 promise 遗留在 <code>promises_</code> 里；③ 再次调用 <code>cancel()</code> 时 <code>promises_</code> 已空，天然幂等。</p>
-<p>同时注意 <code>probeFinished(bool restart)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L339">HashJoinBridge.cpp:339</a>）的一条显式模式分支：在 <strong>mixed grouped execution</strong>（build 侧 ungrouped、probe 侧按 split group 执行）下，若本组结束时传 <code>restart = true</code>，bridge 会直接复用此前保留的 <code>spillPartitionSet_</code>、重置迭代游标并原地改写 <code>buildResult_</code>，<strong>绕过 build 侧且不唤醒 build Driver</strong>，迫使下一组 probe 输入按同一批分区重新写盘并复用既有 build 分区文件。阅读普通 ungrouped 执行主线时应将该分支单独区分。</p>
+<h3 id="bridge-idiom">5.2 锁内搬移、锁外唤醒与 Mixed Grouped 显式复用分支</h3>
+<p><code>HashJoinBridge</code> 与基类 <code>JoinBridge</code> 的所有通知入口（<code>setHashTable</code>、<code>setBuildVectors</code>、<code>probeFinished</code>、<code>setAntiJoinHasNullKeys</code>、<code>cancel</code>）严守同一条并发铁律：<strong>在 <code>mutex_</code> 内把 <code>promises_</code> 经 <code>std::move</code> 移入栈上局部 <code>vector</code>，解锁后再调 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/JoinBridge.cpp#L20"><code>JoinBridge::notify()</code></a></strong>。这同时堵死了三类线上高危故障：① <code>promise.setValue()</code> 同步触发 continuation 回调并重入 Bridge 锁导致自死锁；② 中途抛异常时栈上局部 <code>vector</code> 析构自动触发 <code>BrokenPromise</code> 唤醒等待者，不会把死 promise 残留在队列里；③ 重复 <code>cancel()</code> 时 <code>promises_</code> 已空，天然幂等。</p>
+<p>阅读主线时还需单列一条模式分支：在 <strong>mixed grouped execution</strong>（Build 侧 ungrouped、Probe 侧按 split group 执行）下，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L369"><code>probeFinished(/*restart=*/true)</code></a> 会直接保留既有 <code>spillPartitionSet_</code>、重置游标并原地改写 <code>buildResult_</code>，<strong>绕过 Build 侧且不唤醒 Build Driver</strong>，迫使下一组 Probe 输入复用同一批 Build 磁盘分区文件。</p>
 
 <span class="legacy-anchor" id="四、spill-机制"></span>
-<h2 id="spill-reclaim">6. 整表 Spill、多轮恢复与三阶段内存 Reclaim</h2>
-<p>通用磁盘写出、排序/无序 <code>SpillReadFile</code> 与配额统计见 <a href="/2025/11/30/velox-spiller/#hash-join-spill">Velox Spiller（HashJoin Spill）</a>。本节集中澄清 HashJoin 专有的<strong>整表回收不变量</strong>、<strong>三阶段 reclaim 交接</strong>与 <strong><code>tsan_atomic</code> 同步真相</strong>。</p>
+<h2 id="spill-reclaim">6. 突破内存墙：整表 Spill、多轮分区恢复与三阶段 Reclaim</h2>
 
-<h3 id="whole-table-spill">6.1 整表回收不变量：为何不能“只把一个分区写盘，其余留在内存表”</h3>
-<p>Velox HashJoin <strong>不是</strong>某些系统里“挑一个分区写盘、其余分区留在当前内存表继续 probe”的混合 Hash Join（Hybrid Hash Join）。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L230"><code>HashJoinBridge::setHashTable()</code></a> 在入口用一条硬断言钉死了全局不变量：</p>
-<p class="detail-code-label">源码摘录：velox/exec/HashJoinBridge.cpp:230</p>
+<p>现在把追踪样例的 <code>users</code> Build 表放大到 <strong>1.2 GiB</strong>，而 Task 内存上限压死在 <strong>512 MiB</strong>——内存池注定装不下全表，必须借助磁盘溢出完成连接（底层 <code>SpillReadFile</code> 与通用 <code>SpillerBase</code> 见 <a href="/2025/11/30/velox-spiller/#hash-join-spill">Velox Spiller</a>，仲裁暂停协议见 <a href="/2026/03/02/velox-memory-pool-arbitration/#reclaim">Velox Memory Pool and Arbitrator</a>）。本节只讲 HashJoin 专有的两大设计抉择：<strong>整表回收不变量</strong>与<strong>三阶段无缝 Reclaim</strong>。</p>
+
+<h3 id="whole-table-spill">6.1 整表回收不变量：为什么放弃 Hybrid Hash Join？</h3>
+
+<p><strong>问题场景</strong>：当 4 个 Build Driver 吃到 500 MiB 时触发内存仲裁，应该只把其中几个分区写盘、留下其余分区在内存里继续干（Hybrid Hash Join），还是干脆把整张表全量按分区刷盘清空？</p>
+<p><strong>朴素解（Hybrid Hash Join）崩在哪里</strong>：留下“半内存半磁盘”状态会立即引爆五重状态组合灾难——① Probe 阶段既要内存查表又要分流写盘，Dynamic Filter 与算子内 Bloom Filter 必须时刻防误杀磁盘分区；② 叠加 Right/Full Outer 与混合 Filter 时，同一批 Probe 行要分别处理内存即时匹配与磁盘延迟匹配；③ Null-Aware Anti 遇到 Build-NULL 分布在磁盘分区里时，早退与交叉评估逻辑彻底撕裂；④ 内存一旦继续吃紧，原本留在内存的分区又得二次淘汰，导致 Probe 端已读流与分区映射错位。</p>
+<p><strong>Velox 的整表回收不变量</strong>：Velox 果断选择<strong>非混合整表溢出</strong>，并在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L230"><code>HashJoinBridge::setHashTable()</code></a> 入口用硬断言钉死不变量：</p>
+
+<p class="detail-code-label">验证锚点：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L230">velox/exec/HashJoinBridge.cpp:230</a></p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="built_in">VELOX_CHECK</span>(table-&gt;<span class="built_in">numDistinct</span>() == <span class="number">0</span> || spillPartitionSet.<span class="built_in">empty</span>());</code></pre>
-<p>也就是说，<strong>非空内存表与非空本轮 spill 分区集合绝不能同时存在</strong>。这一不变量由以下两条路径共同保证：</p>
-<ol>
-  <li><strong>触发 Reclaim 时整表全量写盘：</strong><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1433"><code>HashBuild::reclaim()</code></a> 收集全部 peer build 的 spiller，调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L119"><code>spillHashJoinTable()</code></a> 把所有 peer 的 <code>RowContainer</code> <strong>全量</strong>按哈希位范围散列写出到全部 spill 分区（例如 <code>P0, P1, ..., P(k-1)</code>），随后对每个 peer 执行 <code>table_-&gt;clear(true)</code> 与 <code>pool()-&gt;release()</code>。注意 <code>reclaim()</code> 并不会按 <code>targetBytes</code> 挑单个分区裁剪。</li>
-  <li><strong>Spill 触发后，后续全部输入行直通写盘：</strong>一旦 <code>spiller_-&gt;spillTriggered()</code> 为真，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L728"><code>HashBuild::spillInput()</code></a> 会计算本批次<strong>每一条有效行</strong>所属的分区号，将其写入对应分区文件并清零 <code>activeRows_</code>，不再向内存表插入任何行。</li>
-</ol>
 
-<p>以 2 个 spill 分区 <code>{P0, P1}</code>、2 个 build Driver 为例，完整的多轮迭代如下（严格满足 <code>setHashTable</code> 不变量）：</p>
-<pre class="detail-trace"><code>Round 1（Build 阶段触发整表 Spill）：
-  Build:  addInput 途中触发 reclaim() → 全部 peer 已有行按 hash 分区写盘到 {P0, P1}，内存表 clear(true)
-          → 后续全部 build 输入经 spillInput() 直接写入 {P0, P1}
-          → finishHashBuild() 发布 setHashTable(emptyTable[numDistinct==0], spillPartitions={P0, P1})
-  Probe:  收到 emptyTable + spillPartitionIds={P0, P1} → 本轮不做内存匹配
-          → 全部 probe 输入按同一 HashBitRange 写盘到 probe 侧 {P0, P1}
-          → probeFinished() 通知 bridge
+<p><strong>非空内存表与非空本轮 Spill 分区绝不同时存在</strong>。它由两条动作闭环保证：① 触发 <code>HashBuild::reclaim()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1433"><code>HashBuild.cpp:1433-1445</code></a>）时，收集全部 4 个 Build peer 的 spiller，调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L119"><code>spillHashJoinTable()</code></a> 把所有 <code>RowContainer</code> <strong>全量</strong>按 <code>HashBitRange</code> 写出到磁盘分区（如 <code>{P0, P1}</code>），随即全部 <code>table_-&gt;clear(true)</code> 并 <code>pool()-&gt;release()</code>——不按 <code>targetBytes</code> 局部裁剪；② 此后 <code>spiller_-&gt;spillTriggered()</code> 置真，<code>HashBuild::spillInput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L728"><code>L728</code></a>）把后续所有 Build 输入行直接按同位段路由写盘，不再往内存表插任何一行。</p>
 
-Round 2（恢复分区 P0）：
-  Bridge: 从 spillPartitionSet_ 弹出 P0，按文件数 split(2) 拆为 2 个 shards，清空 buildResult_，唤醒 Build
-  Build:  各领 1 shard → setupSpillInput() → processSpillInput() → 本轮未再 OOM
-          → setHashTable(table_P0, spillPartitions={})
-  Probe:  收到 table_P0 + restoredPartitionId=P0 → 从 probe 侧读取 P0 写出匹配结果
-          → probeFinished()
+<pre class="detail-trace"><code>Round 1（1.2 GiB users 超过 512 MiB 上限，触发整表 Spill）：
+  Build ×4: reclaim() 将已有行全量按 HashBitRange[start..start+bits) 写盘至 {P0, P1}，内存表 clear(true)
+            → 后续 Build 行经 spillInput() 直通写盘 → setHashTable(emptyTable[numDistinct==0], {P0, P1})
+  Probe ×4: 收到 emptyTable + spillPartitionIds={P0, P1} → 本轮跳过内存查表与 Dynamic Filter
+            → 1,000 万行 orders 按同一 HashBitRange 全量写盘至 Probe 侧 {P0, P1} → probeFinished()
 
-Round 3（恢复分区 P1）：
-  Bridge: 弹出 P1 并 split(2) 唤醒 Build → Build 重建 table_P1 → Probe 读取 P1 输出匹配
-          → 若 P1 仍超内存，在下一段 HashBitRange 触发递归 spill 生成子分区（如 P1-0, P1-1），受 maxSpillLevel 限制
-          → probeFinished() 后 spillPartitionSet_ 为空 → 两侧转 kFinish</code></pre>
+Round 2（恢复分区 P0，假设 ~400 MiB 可装入内存）：
+  Bridge:   弹出 P0，按文件数 split(4) 拆成 4 份 shards，清 buildResult_，唤醒 Build ×4
+  Build ×4: 各领 1 shard → setupSpillInput() → processSpillInput()（支持 kYield）→ setHashTable(table_P0, {})
+  Probe ×4: 收到 table_P0 + restoredPartitionId=P0 → 读 Probe 侧 P0 分区探测输出 → probeFinished()
 
-<p>注意 <code>SpillPartition::split(numBuilders_)</code> 按文件数切分 shard，并不保证各 build Driver 的字节数或恢复耗时均等；递归 spill 时，<code>SpillPartitionId</code> 记录完整层级路径，确保 probe 端严格按相同的 <code>restoredPartitionId</code> 与哈希位段对齐。</p>
+Round 3（恢复分区 P1，假设因热键 user_id=7 倾斜达 800 MiB 仍超内存）：
+  Build ×4: 恢复 P1 途中再次触发 reclaim() → 右移 HashBitRange（HashBuild.cpp:395）递归分裂为子分区 {P1_0, P1_1}
+            → 受 maxSpillLevel 约束防无限递归（超限则置 exceededMaxSpillLevelLimit_ 禁用继续 Spill）
+            → Probe 对齐切分 P1 后逐个消化子分区 → spillPartitionSet_ 排空 → 两侧转 kFinish</code></pre>
 
-<figure class="review-figure"><div aria-label="图 3：每轮先恢复一个 build 分区，再消费对应 probe 分区；放不下时生成下一层分区。" class="diagram-scroll" role="region" tabindex="0"><img alt="图 3：每轮先恢复一个 build 分区，再消费对应 probe 分区；放不下时生成下一层分区。" loading="lazy" src="/images/velox-join/rounds.svg"></div><figcaption>图 3：每轮先恢复一个 build 分区，再消费对应 probe 分区；放不下时生成下一层分区。</figcaption></figure>
+<p>工程细节上要注意两点：① <code>SpillPartition::split(numBuilders_)</code> 按文件数切分 shard，不保证 4 个 Build Driver 恢复的字节数与耗时完全均衡；② 递归分区右移哈希位段时，底层 <code>HashTable::allocateTables</code> 还会校验 <code>sizeBits_ - 1 &lt; spillInputStartPartitionBit</code>（见 <a href="/2026/05/30/velox-hash-table/#hash-bit-slicing">Velox HashTable 位段防重叠</a>），避免桶偏移与分区位撞车；③ 当 <code>needRightSideJoin(joinType)</code> 为真（Right/Full/Right-Semi/Right-Anti）时，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L519"><code>hashJoinTableSpillType()</code></a> 会在落盘 schema 尾部追加布尔列 <code>__probedFlag</code>，由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1560"><code>HashBuildSpiller::extractSpill()</code></a> 一并持久化并在恢复时还原，防止 Probe 期触发 Spill 后把已经匹配过的 <code>B1</code> 当作未匹配行重复补吐！</p>
 
-<h3 id="three-stage-reclaim">6.2 三个时机的 Reclaim 与 <code>tsan_atomic</code> 同步真相</h3>
-<p>表在不同生命周期阶段归属不同对象，因此 HashJoin 在三个窗口分别挂载了 MemoryReclaimer（整体仲裁暂停协议见 <a href="/2026/03/02/velox-memory-pool-arbitration/#reclaim">Velox Memory Pool and Arbitrator</a>）：</p>
+<figure class="review-figure"><div aria-label="图 3：HashJoin 多轮 Spill 恢复时序：整表回收不变量与双侧分区对齐" class="diagram-scroll" role="region" tabindex="0"><img alt="图 3：每轮先恢复一个 Build 分区，再消费对应 Probe 分区；单分区放不下时右移哈希位段生成下一层子分区。" loading="lazy" src="/images/velox-join/rounds.svg"></div><figcaption>图 3：HashJoin 多轮 Spill 恢复时序。严守“空表 + 分区集”或“实表 + 空分区集”二选一不变量；单分区倾斜超限时右移 <code>HashBitRange</code> 递归分裂，受 <code>maxSpillLevel</code> 上限保护。 <a href="/images/velox-join/rounds.svg">打开原图</a></figcaption></figure>
+
+<h3 id="three-stage-reclaim">6.2 三阶段所有权 Reclaim 与 <code>tsan_atomic</code> 同步真相</h3>
+<p>共享哈希表在生命周期中会经历三次所有权移交，如果只在 Build 或 Probe 挂回收器，表发布后、Probe 尚未领走的空窗期就会成为内存回收黑洞。为此节点级 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L457"><code>HashJoinMemoryReclaimer::reclaim()</code></a> 按顺序协同三个无缝窗口（依次尝试 Build 叶子池、Probe 叶子池，若未释放出内存再兜底调用 <code>joinBridge-&gt;reclaim()</code>）：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
-<th>生命周期窗口</th>
-<th>回收入口与源码</th>
-<th>动作与关键边界</th>
+<th>表所有权窗口</th>
+<th>回收入口与源码（<code>963b0f74f</code>）</th>
+<th>核心动作与必须守住的并发边界</th>
 </tr>
 </thead>
 <tbody>
-<tr><td>Build 收集输入期间</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1352"><code>HashBuild::reclaim()</code></a></td><td>校验 <code>task-&gt;pauseRequested()</code> 且所有 peer 均非 <code>nonReclaimableState()</code>；全量写出所有 peer <code>RowContainer</code> 并 <code>clear(true)</code></td></tr>
-<tr><td>表已发布、Probe 尚未取走</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L73"><code>HashJoinBridge::reclaim()</code></a></td><td>仅当 <code>!probeStarted_ &amp;&amp; tableSpillFunc_ != nullptr</code> 时生效；<strong>持 bridge <code>mutex_</code> 执行 <code>tableSpillFunc_</code></strong>，将内存表转为 spilled 分区并清空表，首次 <code>tableOrFuture()</code> 会清除该回调</td></tr>
-<tr><td>Probe 已持有共享表</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L2133"><code>HashProbe::reclaim()</code></a></td><td>校验全部 probe peers 可回收；先排空当前批次待输出（必要时写出 output spill），再将剩余内存表与未处理 probe 输入路由写盘；Right/Full/Right-Semi 等还必须连同 <code>probedFlag</code> 一起持久化，防止恢复后重复输出已匹配 build 行</td></tr>
+<tr><td>1. Build 收集输入期</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1352"><code>HashBuild::reclaim()</code></a></td><td>校验 <code>task-&gt;pauseRequested()</code> 且全部 Build peers 均非 <code>nonReclaimableState()</code>；全量写出所有 peer <code>RowContainer</code> 并 <code>clear(true)</code> + <code>pool()-&gt;release()</code>。</td></tr>
+<tr><td>2. 表已发布、Probe 尚未取走</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L73"><code>HashJoinBridge::reclaim()</code></a></td><td>仅在 <code>!probeStarted_ &amp;&amp; tableSpillFunc_ != nullptr</code> 时触发；<strong>刻意在持有 Bridge <code>mutex_</code> 下执行 <code>tableSpillFunc_</code></strong>，互斥并发到来的 <code>tableOrFuture()</code> 防拿到半溢写残表；首次 <code>tableOrFuture()</code> 会置 <code>probeStarted_ = true</code> 并清空该回调。</td></tr>
+<tr><td>3. Probe 已持有共享表</td><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L2292"><code>HashProbe::reclaim()</code></a></td><td>① 排空各 peer 未吐完输出到 output spill（跳过正在 <code>loadingLazyInput_</code> 的 peer 防重入 <code>folly::basic_once_flag</code> 死锁，<code>L2434</code>）；② 仅当 <code>hasMoreProbeInput</code> 时将共享表连同 <code>__probedFlag</code> 写出并 <code>appendSpilledHashTablePartitions()</code>（<code>L2383, L2414</code>）；③ 为全部 peer 配置 <code>inputSpiller_</code> 接管剩余 Probe 输入并 <code>table_-&gt;clear(true)</code>。</td></tr>
 </tbody></table></div>
 
-<p>注意第二行打破了一条常见的过度概括——<strong><code>HashJoinBridge::reclaim()</code> 确实在持有 <code>mutex_</code> 的状态下执行 <code>tableSpillFunc_</code></strong>（<code>HashJoinBridge.cpp:74-92</code>），因为此时必须阻塞并发到来的 <code>tableOrFuture()</code>，防止 probe 在整表写出到一半时拿到残缺的 <code>buildResult_</code>。</p>
+<figure class="review-figure"><div aria-label="图 4：HashJoin 三阶段内存 Reclaim：按表所有权交接的无缝回收窗口" class="diagram-scroll" role="region" tabindex="0"><img alt="图 4：表在 Build 收集期、Bridge 空窗期和 Probe 探测期由不同宿主接管回收；Bridge::reclaim 持锁转换，Probe 回收持久化 probedFlag。" loading="lazy" src="/images/velox-join/reclaim.svg"></div><figcaption>图 4：三阶段无缝 Reclaim 窗口。前置由 <code>Task::requestPauseLocked</code> 停稳所有活跃 Driver 建立 happens-before，再分窗口接管表内存回收。 <a href="/images/velox-join/reclaim.svg">打开原图</a></figcaption></figure>
 
-<figure class="review-figure"><div aria-label="图 4：表在生命周期的不同阶段由不同对象负责回收；发布与首次 probe 之间也有回收窗口。" class="diagram-scroll" role="region" tabindex="0"><img alt="图 4：表在生命周期的不同阶段由不同对象负责回收；发布与首次 probe 之间也有回收窗口。" loading="lazy" src="/images/velox-join/reclaim.svg"></div><figcaption>图 4：表在生命周期的不同阶段由不同对象负责回收；发布与首次 probe 之间也有回收窗口。</figcaption></figure>
-
-<p><strong>关于 <code>NonReclaimableSectionGuard</code> 与 <code>tsan_atomic&lt;bool&gt;</code> 的精确实现：</strong><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Operator.h#L542"><code>Operator::NonReclaimableSectionGuard</code></a> 用 RAII 设置基类成员 <code>tsan_atomic&lt;bool&gt; nonReclaimableSection_{false}</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Operator.h#L710">Operator.h:710</a>）。查阅 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/Portability.h#L60"><code>velox/common/base/Portability.h:60-76</code></a> 可见：</p>
-<pre class="cpp-highlight"><code class="language-cpp"><span class="meta">#<span class="keyword">ifdef</span> TSAN_BUILD</span>
-<span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;
-<span class="keyword">using</span> tsan_atomic = std::atomic&lt;T&gt;;
-<span class="meta">#<span class="keyword">else</span></span>
-<span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;
-<span class="keyword">using</span> tsan_atomic = T;
-<span class="meta">#<span class="keyword">endif</span></span></code></pre>
-<p>这个定义澄清了两点常见误区：① <code>tsan_atomic</code> 是 Velox 自身在 <code>Portability.h</code> 中的条件别名（不是 folly 类型）：启用 ThreadSanitizer（<code>__has_feature(thread_sanitizer)</code>）时退化为 <code>std::atomic&lt;T&gt;</code> 以避免 TSan 误报，常规生产构建下就是普通 <code>bool</code>，无总线锁/内存栅栏开销；② <strong>并发安全性绝不是靠 <code>tsan_atomic&lt;bool&gt;</code> 自身提供的</strong>——若没有前置同步，裸 <code>bool</code> 跨线程读写属于数据竞争。真正保证可见性与互斥的是仲裁前的 <strong>Task 暂停停稳协议</strong>（<code>Task::requestPauseLocked</code> 等待活跃 Driver 退出执行区或进入 suspended，与仲裁线程建立 happens-before 关系），之后 <code>reclaim()</code> 读取各 peer 的 <code>nonReclaimableSection_</code> 才安全有效。同理，<code>HashProbe::getOutputInternal()</code> 会先在可回收区调用 <code>ensureLazyInputLoaded()</code> 预加载懒向量（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1388">HashProbe.cpp:1388</a>），如果加载期间恰好触发了 reclaim 把表清空，再通过 <code>table_-&gt;numDistinct() == 0</code> 检测并重走 <code>addInput()</code>，避免在不可回收的 <code>evalFilter</code> / <code>fillOutput</code> 临界区内发生 OOM。</p>
+<p><strong>澄清两条容易踩坑的同步与懒加载细节</strong>：</p>
+<ul>
+  <li><strong><code>NonReclaimableSectionGuard</code> 与 <code>tsan_atomic&lt;bool&gt;</code> 真相</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.h#L542"><code>Operator::NonReclaimableSectionGuard</code></a> 用 RAII 置位 <code>tsan_atomic&lt;bool&gt; nonReclaimableSection_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/Operator.h#L710"><code>Operator.h:710</code></a>）。对照 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/base/Portability.h#L60"><code>Portability.h:60-76</code></a>，<code>tsan_atomic&lt;T&gt;</code> 仅在 <code>TSAN_BUILD</code> 下展开为 <code>std::atomic&lt;T&gt;</code> 消除 ThreadSanitizer 误报，<strong>常规生产构建下就是普通裸 <code>bool</code>，零内存栅栏开销</strong>！它的跨线程可见性绝不是靠自身原子性保证的，而是靠仲裁前置的 <strong>Task 暂停停稳协议</strong>（<code>Task::requestPauseLocked</code> 等全部活跃 Driver 离开执行区与仲裁线程建立 happens-before）兜底。</li>
+  <li><strong>懒向量加载与 Reclaim 的交错防 OOM（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1546"><code>HashProbe.cpp:1546-1556</code></a>）</strong>：<code>HashProbe::getOutputInternal()</code> 先在可回收区调用 <code>ensureLazyInputLoaded()</code> 预加载 Probe 侧懒向量，避免进入不可回收的 <code>evalFilter()</code> / <code>fillOutput()</code> 才触发 OOM；如果加载懒向量期间恰好发生内存仲裁把共享表给清了，立刻通过 <code>!emptyTable &amp;&amp; table_-&gt;numDistinct() == 0</code> 捕获，并把当前 <code>input_</code> 重新送回 <code>addInput()</code> 路由写盘，做到零数据丢失。</li>
+</ul>
 
 <span class="legacy-anchor" id="七、多线程编程范式"></span>
-<h2 id="design-tradeoffs">7. 从 Join 语义推导的设计取舍与并发不变量</h2>
-<p>把全篇涉及的 Join 语义、跨 pipeline 同步、整表 Spill 与并发原语收束为五条核心设计取舍，每一条都对应明确的收益、代价与适用边界：</p>
+<h2 id="design-tradeoffs">7. 回归全局：设计取舍与并发不变量</h2>
+
+<p>收拢沙漏下口，回望开篇的四堵物理与语义墙（核间写争用、线程挂起、带宽与内存墙、SQL 语义正确性），Velox HashJoin 的六项核心取舍全部彼此咬合、各有明确边界：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
 <th>设计选择</th>
-<th>替代的朴素做法</th>
-<th>收益</th>
+<th>替代的朴素方案</th>
+<th>换取的物理/工程收益</th>
 <th>必须守住的边界与代价</th>
 </tr>
 </thead>
 <tbody>
-<tr><td>Build / Probe 拆成独立 pipeline，经 <code>HashJoinBridge</code> 交接</td><td>单线程顺序构表或全局条件变量阻塞线程</td><td>正常等待经 <code>ContinueFuture</code> 归还 executor 线程，多 Driver 复用宿主线程池</td><td>线程数由宿主 <code>QueryCtx</code> 线程池决定（并非固定等于 CPU 核数）；同步 reclaim、锁与 <code>AsyncSource</code> 等待仍占用调用栈</td></tr>
-<tr><td>Last-Peer Barrier（<code>allPeersArrived</code>）+ 条件并行 <code>prepareJoinTable</code></td><td>静态协调线程或全局锁并发写共享表</td><td>输入收集无共享索引争用；满足 <code>!otherTables.empty() &amp;&amp; spillPartitions.empty()</code> 时建表也可二次并行</td><td>数据倾斜时最后到达者往往最重；仍有 barrier、overflow 回填与任务调度成本</td></tr>
-<tr><td>常规交接“锁内搬移、锁外唤醒” + <code>unique_ptr</code> / <code>stateCleared_</code></td><td>持锁回调或裸指针配注释约定</td><td>缩小临界区、防回调重入死锁、借 C++ 类型与栈展开防双重释放和 promise 遗忘</td><td>并非全局铁律：<code>HashJoinBridge::reclaim()</code> 必须持锁调用 <code>tableSpillFunc_</code> 以互斥并发到来的 <code>tableOrFuture()</code></td></tr>
-<tr><td>整表回收（<code>numDistinct == 0 || spillPartitionSet.empty()</code>）</td><td>Hybrid Hash Join（部分分区留内存、部分写盘）</td><td>大幅简化 Probe、<code>probedFlag</code>、Dynamic Filter 与混合 Filter 的状态机组合爆炸</td><td>触发 spill 时第一轮全量写盘，无法利用剩余内存直接消化部分分区；恢复阶段按文件数拆 shard 存在不均风险</td></tr>
-<tr><td>Dynamic Filter / 早退严格服从语义不变量</td><td>无条件按当前表键值下推或按 build-null 早退</td><td>单键唯一场景甚至可整算子免查表（<code>canReplaceWithDynamicFilter_</code>）</td><td>有 spill、<code>nullAsValue_</code>、注册自定义字符串类型或带混合 filter 的 null-aware anti 必须保守回退，正确性优先于过滤收益</td></tr>
+<tr><td>双 Pipeline 异步交接（<code>ContinueFuture</code> + <code>HashJoinBridge</code>）</td><td>单线程构表或条件变量同步阻塞 OS 线程</td><td>正常等待立即归还 executor 线程，杜绝多 Join 级联饿死线程池</td><td>并发度受宿主 <code>QueryCtx</code> 线程池约束；同步 Reclaim 与锁等待仍占调用栈</td></tr>
+<tr><td>两层并行建表（局部无锁收批 + <code>allPeersArrived</code> + 条件并行 <code>prepareJoinTable</code>）</td><td>全局/分段锁并发插入共享哈希表</td><td>收批阶段零缓存行 ping-pong，已知全量行数与范围后一次分配精确索引并按 128B 桶区间无锁并建</td><td>数据倾斜时 Last-Peer 往往最重；有 Spill 分区时不触发并行建表</td></tr>
+<tr><td>锁内搬移 <code>promises_</code>、锁外 <code>notify()</code> + <code>unique_ptr</code> / <code>stateCleared_</code></td><td>持锁回调或裸指针约定所有权</td><td>消除回调重入死锁，借 RAII / 栈展开杜绝 promise 泄漏与双重释放</td><td>非无条件铁律：<code>HashJoinBridge::reclaim()</code> 必须持锁调用 <code>tableSpillFunc_</code> 互斥并发 <code>tableOrFuture()</code></td></tr>
+<tr><td>整表溢出不变量（<code>numDistinct == 0 || spillPartitionSet.empty()</code>）</td><td>Hybrid Hash Join（部分分区留内存、部分写盘）</td><td>彻底斩断 Dynamic Filter、<code>probedFlag</code>、混合 Filter 与 Null-Aware 的半内存状态爆炸</td><td>触发 Spill 时首轮全量写盘，无法利用剩余内存直接消化部分分区；按文件数拆 shard 可能恢复不均</td></tr>
+<tr><td>语义守卫优先于过滤与早退</td><td>无条件推 Dynamic Filter 或遇 Build-NULL 早退</td><td>单键唯一且无 Build 投影时甚至整算子免查表（<code>canReplaceWithDynamicFilter_</code>）</td><td>有 Spill、<code>nullAsValue_</code>、自定义字符串类型、带混合 Filter 的 Null-Aware Anti 必须保守回退</td></tr>
+<tr><td>宽行小表 <code>BuildVectors</code> 字典化（<code>963b0f74f</code>）</td><td>每次匹配逐行深拷贝 Build 载荷</td><td>极宽行多次匹配场景把拷贝从 O(N × 行宽) 压成 O(N × 4B 索引)</td><td>默认关闭且与 <code>canSpill()</code> 互斥，需按作业特征配置行列阈值并关注 <code>buildVectorsExtractionWallNanos</code></td></tr>
 </tbody></table></div>
 
 <span class="legacy-anchor" id="六、关键文件索引"></span>
-<h2 id="reference">8. 源码索引与排查路线</h2>
-<p>排查 HashJoin 的正确性或卡死问题时，推荐按固定顺序收窄现场：<strong>① 固定参数矩阵</strong>（<code>joinType</code> / <code>nullAware</code> / <code>nullAsValue</code> / 是否有 <code>filter_</code> / <code>executionMode</code> / <code>useHashTableCache</code> / <code>canSpill</code>）→ <strong>② 查看两侧算子当前状态</strong>（<code>HashBuild::state_</code> 与 <code>HashProbe::state_</code>）→ <strong>③ 核对 Bridge 状态</strong>（<code>buildResult_</code>、<code>spillPartitionSet_</code>、<code>restoringSpillPartitionId_</code>、<code>probeStarted_</code>）→ <strong>④ 追踪当前挂起 <code>ContinueFuture</code> 的创建者与唤醒责任方</strong> → <strong>⑤ 对照内存仲裁与 spill 统计</strong>。</p>
+<h2 id="reference">8. 线上排查路线与源码速查</h2>
+
+<p>排查 HashJoin 的正确性错行、OOM 或卡死挂起时，按固定五步快速收窄现场：<strong>① 固定语义参数矩阵</strong>（<code>joinType</code> / <code>nullAware</code> / <code>nullAsValue</code> / 是否有 <code>filter_</code> / <code>executionMode</code> / <code>useHashTableCache</code> / <code>canSpill</code>）→ <strong>② 检查两侧算子状态</strong>（<code>HashBuild::state_</code> 与 <code>HashProbe::state_</code>）→ <strong>③ 核对 Bridge 核心字段</strong>（<code>buildResult_</code>、<code>spillPartitionSet_</code>、<code>restoringSpillPartitionId_</code>、<code>probeStarted_</code>、<code>makingBuildVectors_</code>）→ <strong>④ 定位飞行中 <code>ContinueFuture</code> 的登记点与唤醒责任方</strong> → <strong>⑤ 对照内存仲裁计数与 Spill 层级统计</strong>（<code>numNonReclaimableAttempts</code>、<code>spillMaxLevelExceededCount</code>）。</p>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
-<th>文件与源码位置（<code>05d349e1e5ed</code>）</th>
+<th>文件与精确位置（<code>origin/main @ 963b0f74f</code>）</th>
 <th>核心职责</th>
 </tr>
 </thead>
 <tbody>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.h#L44"><code>velox/exec/HashBuild.h:44</code></a></td><td><code>HashBuild::State</code> 状态机定义</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L499"><code>velox/exec/HashBuild.cpp:499</code></a></td><td><code>addInput()</code> — null key 裁剪、早退、<code>spillInput()</code>（L728）与去重路径</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L859"><code>velox/exec/HashBuild.cpp:859</code></a></td><td><code>finishHashBuild()</code> — <code>allPeersArrived</code> 汇合、<code>allowParallelJoinBuild</code>（L970）与发布</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1078"><code>velox/exec/HashBuild.cpp:1078</code></a></td><td><code>postHashBuildProcess()</code>、<code>processSpillInput()</code>（L1124）与 <code>reclaim()</code>（L1352）</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashJoinBridge.cpp#L73"><code>velox/exec/HashJoinBridge.cpp:73</code></a></td><td><code>reclaim()</code>（持锁回调）、<code>setHashTable()</code>（L224）、<code>tableOrFuture()</code>（L307）、<code>probeFinished()</code>（L326）、<code>spillInputOrFuture()</code>（L374）</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L398"><code>velox/exec/HashProbe.cpp:398</code></a></td><td><code>pushdownDynamicFilters()</code>、<code>applyBloomFilterForJoinProbe()</code>（L462）、<code>asyncWaitForHashTable()</code>（L534）</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1008"><code>velox/exec/HashProbe.cpp:1008</code></a></td><td><code>getBuildSideOutput()</code> — <code>claimRowContainer()</code> 并行回扫与提前关闭保护</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1484"><code>velox/exec/HashProbe.cpp:1484</code></a></td><td><code>prepareFilterRowsForNullAwareJoin()</code>、<code>evalFilterForNullAwareJoin()</code>（L1636）、<code>evalFilter()</code>（L1695）</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1936"><code>velox/exec/HashProbe.cpp:1936</code></a></td><td><code>noMoreInputInternal()</code> — peer 同步与并行 build 侧输出启动；<code>reclaim()</code>（L2133）</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/Portability.h#L60"><code>velox/common/base/Portability.h:60</code></a></td><td><code>tsan_atomic&lt;T&gt;</code> 在 TSan 与常规构建下的条件别名定义</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/tests/HashJoinTest.cpp#L1770"><code>velox/exec/tests/HashJoinTest.cpp:1770</code></a></td><td>Null-Aware Anti + 混合 Filter、并发建表、Spill 与取消的端到端测试集</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.h#L44"><code>velox/exec/HashBuild.h:44</code></a></td><td><code>HashBuild::State</code> 状态机定义（含恢复期 <code>kYield</code>）</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L499"><code>velox/exec/HashBuild.cpp:499</code></a></td><td><code>addInput()</code> — NULL Key 分流与早退、<code>spillInput()</code>（<code>L728</code>）、去重与 Counting 路径（<code>L574</code>）</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L859"><code>velox/exec/HashBuild.cpp:859</code></a></td><td><code>finishHashBuild()</code> — <code>allPeersArrived</code> 汇合、<code>allowParallelJoinBuild</code>（<code>L970</code>）与发布</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashBuild.cpp#L1078"><code>velox/exec/HashBuild.cpp:1078</code></a></td><td><code>postHashBuildProcess()</code>、<code>processSpillInput()</code>（<code>L1124</code>）、<code>canSpill()</code>（<code>L1327</code>）、<code>reclaim()</code>（<code>L1352</code>）与 <code>HashBuildSpiller::extractSpill()</code>（<code>L1544</code>）</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashJoinBridge.cpp#L73"><code>velox/exec/HashJoinBridge.cpp:73</code></a></td><td><code>reclaim()</code>（持锁回调）、<code>setHashTable()</code>（<code>L224</code>）、<code>tableOrFuture()</code>（<code>L307</code>）、<code>buildVectorsOrFuture()</code>（<code>L326</code>）、<code>probeFinished()</code>（<code>L356</code>）、<code>spillInputOrFuture()</code>（<code>L404</code>）与 <code>HashJoinMemoryReclaimer</code>（<code>L457</code>）</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L448"><code>velox/exec/HashProbe.cpp:448</code></a></td><td><code>pushdownDynamicFilters()</code>、<code>applyBloomFilterForJoinProbe()</code>（<code>L512</code>）、<code>asyncWaitForHashTable()</code>（<code>L584</code>）与 <code>setupBuildVectors()</code>（<code>L731</code>）</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1166"><code>velox/exec/HashProbe.cpp:1166</code></a></td><td><code>getBuildSideOutput()</code> — <code>claimRowContainer()</code> 并行回扫与 <code>probeFinishedEarly()</code> 守卫</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L1546"><code>velox/exec/HashProbe.cpp:1546</code></a></td><td><code>getOutputInternal()</code> 懒加载防 OOM、<code>evalFilter</code> → <code>setProbedFlag</code> 铁序（<code>L1558-1573</code>）、Null-Aware 交叉评估（<code>L1643, L1795</code>）与 <code>evalFilter()</code>（<code>L1854</code>）</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/HashProbe.cpp#L2095"><code>velox/exec/HashProbe.cpp:2095</code></a></td><td><code>noMoreInputInternal()</code> — peer 同步与并行回扫启动；<code>reclaim()</code>（<code>L2292</code>）与 <code>loadingLazyInput_</code> 防死锁（<code>L2434</code>）</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/common/base/Portability.h#L60"><code>velox/common/base/Portability.h:60</code></a></td><td><code>tsan_atomic&lt;T&gt;</code> 条件别名定义</td></tr>
+<tr><td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/963b0f74f559ba732fb14277908c67f3854c4bbf/velox/exec/tests/HashJoinTest.cpp#L1770"><code>velox/exec/tests/HashJoinTest.cpp:1770</code></a></td><td>Null-Aware Anti + 混合 Filter、并发建表、Spill 与取消的端到端测试集</td></tr>
 </tbody></table></div>
 
-<p>延伸阅读：<a href="/2026/05/30/velox-hash-table/">Velox HashTable</a>、<a href="/2025/11/30/velox-spiller/">Velox Spiller</a>、<a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>、<a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>。</p>
+<div class="detail-source-note">
+  <p style="margin:0;"><strong>延伸阅读</strong>：<a href="/2026/05/30/velox-hash-table/">Velox HashTable</a>（128B Bucket、SIMD Tag、Tombstone、三模式与 64 状态预取流水）、<a href="/2025/11/30/velox-spiller/">Velox Spiller</a>（溢出文件读写与排序合并）、<a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>（Driver 异步卸载与 Promise 终止漏斗）、<a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>（全局内存仲裁与安全暂停停稳协议）。</p>
+</div>
 </div>
 
   </div>
@@ -683,7 +755,7 @@ Round 3（恢复分区 P1）：
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. 问题边界、核心对象与双 Pipeline 架构</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 端到端执行走查与双侧状态机</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#walkthrough"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 从两侧输入到输出、再到多轮 Spill 恢复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#states"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 Build 与 Probe 的状态机</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#hash-build"><span class="toc-number">3.</span> <span class="toc-text">3. HashBuild：输入收集、Last-Peer 汇合与并发建表</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#build-init-cache"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 初始化、表列重排、去重与 HashTable Cache 分支</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-add-input"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 addInput()：Null Key 语义裁剪与早退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-finish"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 finishHashBuild()：Last-Peer 汇合、所有权转移与两层并行建表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-restore-loop"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 postHashBuildProcess()：Spill 恢复循环与 kYield</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#hash-probe"><span class="toc-number">4.</span> <span class="toc-text">4. HashProbe 核心机制与全类型 Join 语义</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#dynamic-filter"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Dynamic Join Filter 构造、下推与整算子替换</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#outer-probed-flag"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 Left &#x2F; Right &#x2F; Full Outer Join 与 probedFlag 并发回扫</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#semi-anti"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 Left &#x2F; Right Semi（Filter &amp; Project）与 Anti Join 变体</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#null-aware-filter"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 Null-Aware Anti Join 与 Mixed Join Filter 的三值逻辑</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#bridge-contract"><span class="toc-number">5.</span> <span class="toc-text">5. HashJoinBridge 与跨 Pipeline 阻塞&#x2F;唤醒契约</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#bridge-state"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 HashJoinBridge 的共享状态与方法契约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#bridge-idiom"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 锁内搬移、锁外唤醒与 Mixed Grouped 显式分支</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#spill-reclaim"><span class="toc-number">6.</span> <span class="toc-text">6. 整表 Spill、多轮恢复与三阶段内存 Reclaim</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#whole-table-spill"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 整表回收不变量：为何不能“只把一个分区写盘，其余留在内存表”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#three-stage-reclaim"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 三个时机的 Reclaim 与 tsan_atomic 同步真相</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 从 Join 语义推导的设计取舍与并发不变量</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reference"><span class="toc-number">8.</span> <span class="toc-text">8. 源码索引与排查路线</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. E2E 心智骨架、核心对象与贯穿全文的追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 端到端协同走查与双侧状态机</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#walkthrough"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 一次完整连接如何跨过屏障与多轮恢复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#states"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 双侧状态机与防倒退不变量</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#hash-build"><span class="toc-number">3.</span> <span class="toc-text">3. HashBuild：零锁收批、Last-Peer 汇合与两层并行建表</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#build-init-cache"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 问题推导：为什么不让 4 个 Build Driver 直接并发写同一张哈希表？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-add-input"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 addInput()：追踪 B4（NULL Key）的语义分流与早退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-finish"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 finishHashBuild()：Last-Peer 动态汇合与 O(1) 所有权转移</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#build-restore-loop"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 postHashBuildProcess()：Spill 恢复循环与 kYield</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#hash-probe"><span class="toc-number">4.</span> <span class="toc-text">4. HashProbe：内存墙剪枝、全类型语义状态机与混合 Filter</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#dynamic-filter"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 对抗带宽与拷贝墙：Dynamic Filter 下推、Bloom 预过滤与 BuildVectors 字典化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#outer-probed-flag"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 全 Join 类型语义状态机与 probedFlag 并行回扫</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#mixed-filter"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 非等值 Mixed Join Filter（filter_）的跨批次追踪机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#null-aware-filter"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 Null-Aware Anti &#x2F; Semi Project 与混合 Filter 的三值逻辑</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#bridge-contract"><span class="toc-number">5.</span> <span class="toc-text">5. HashJoinBridge：跨 Pipeline 阻塞&#x2F;唤醒与状态交接契约</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#bridge-state"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 共享状态与方法契约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#bridge-idiom"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 锁内搬移、锁外唤醒与 Mixed Grouped 显式复用分支</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#spill-reclaim"><span class="toc-number">6.</span> <span class="toc-text">6. 突破内存墙：整表 Spill、多轮分区恢复与三阶段 Reclaim</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#whole-table-spill"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 整表回收不变量：为什么放弃 Hybrid Hash Join？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#three-stage-reclaim"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 三阶段所有权 Reclaim 与 tsan_atomic 同步真相</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 回归全局：设计取舍与并发不变量</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reference"><span class="toc-number">8.</span> <span class="toc-text">8. 线上排查路线与源码速查</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">
