@@ -5,10 +5,10 @@
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
   
-  <meta name="description" content="Apache Spark 监听器架构与原理 · Listener Architecture Apache Spark · 内核技术档案 监听器专题 · Vol. Listener 自顶向下 / 架构精读 Spark 监听器架构与 原理 沿 调度热路径 vs 慢速可观测 I/O 的物理时延剪刀差自顶向下拆解 Spark 监听体系：先立住运行时广播架构、类图与贯">
+  <meta name="description" content="Apache Spark · 内核技术档案 监听器专题 · Vol. Listener 自顶向下 / 架构精读 沿 调度热路径 vs 慢速可观测 I/O 的物理时延剪刀差自顶向下拆解 Spark 监听体系：先立住运行时广播架构、类图与贯穿全文的追踪样例，再逐层剖析 LiveListenerBus 、 AsyncEventQueue 与 SparkListen">
   <meta property="og:type" content="article">
   <meta property="og:title" content="Spark listener详解 | Macduan Notes">
-  <meta property="og:description" content="Apache Spark 监听器架构与原理 · Listener Architecture Apache Spark · 内核技术档案 监听器专题 · Vol. Listener 自顶向下 / 架构精读 Spark 监听器架构与 原理 沿 调度热路径 vs 慢速可观测 I/O 的物理时延剪刀差自顶向下拆解 Spark 监听体系：先立住运行时广播架构、类图与贯">
+  <meta property="og:description" content="Apache Spark · 内核技术档案 监听器专题 · Vol. Listener 自顶向下 / 架构精读 沿 调度热路径 vs 慢速可观测 I/O 的物理时延剪刀差自顶向下拆解 Spark 监听体系：先立住运行时广播架构、类图与贯穿全文的追踪样例，再逐层剖析 LiveListenerBus 、 AsyncEventQueue 与 SparkListen">
   <meta property="og:site_name" content="Macduan Notes">
   
     <link rel="shortcut icon" href="/images/favicon.ico">
@@ -260,219 +260,512 @@
 
   <div class="content" itemprop="articleBody">
     
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Apache Spark 监听器架构与原理 · Listener Architecture</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Noto+Serif+SC:wght@400;500;600&family=DM+Mono:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
 <style>
-  :root{
-    --paper:#f5f0e8;
-    --paper-2:#ede8df;
-    --ink:#0c0e1a;
-    --border:#d4cdc0;
-    --muted:#7a7060;
-    --code-bg:#f0ece0;
+.listener-article {
+  --paper: var(--md-bg, #FAF9F5);
+  --paper-2: var(--md-surface, #F2F0EA);
+  --card-bg: var(--md-card, #FFFFFF);
+  --ink: var(--md-ink, #1F1E1C);
+  --ink-2: var(--md-ink-2, #46433E);
+  --border: var(--md-border, #E3DFD6);
+  --muted: var(--md-muted, #706B63);
+  --code-bg: var(--md-surface, #F2F0EA);
 
-    --search:#c1440e;
-    --data:#1c4fa0;
-    --eng:#1a6b3c;
-    --model:#7b2fbe;
+  --search: #b84a1b;
+  --data: #2b5c8f;
+  --eng: #1f6b47;
+  --model: #6d4799;
 
-    --serif:'Newsreader','Noto Serif SC',serif;
-    --mono:'DM Mono','Noto Sans Mono CJK SC','Sarasa Mono SC',monospace;
-  }
+  --sans: var(--md-font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif);
+  --mono: var(--md-font-mono, "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace);
 
-  *{box-sizing:border-box;}
-  html{-webkit-text-size-adjust:100%;}
-  body{
-    margin:0;
-    background:var(--paper);
-    color:var(--ink);
-    font-family:var(--serif);
-    font-size:17px;
-    line-height:1.78;
-    font-weight:400;
-  }
-  .wrap{max-width:960px;margin:0 auto;padding:0 28px;}
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.85;
+  overflow-wrap: break-word;
+}
 
-  /* ---------- Masthead ---------- */
-  .masthead{padding:34px 0 22px;border-bottom:3px double var(--ink);}
-  .top-bar{
-    display:flex;justify-content:space-between;align-items:center;
-    font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;
-    text-transform:uppercase;color:var(--muted);
-    padding-bottom:14px;border-bottom:1px solid var(--border);
-    flex-wrap:wrap;gap:8px;
-  }
-  .masthead-title{
-    font-family:var(--serif);font-weight:600;
-    font-size:58px;line-height:1.04;letter-spacing:-.01em;
-    margin:20px 0 0;
-  }
-  .masthead-title em{font-style:italic;color:var(--data);}
-  .masthead-sub{
-    margin:16px 0 0;font-size:18px;line-height:1.7;color:#2a2a2a;
-    max-width:740px;
-  }
-  .masthead-sub strong{font-weight:600;}
-  .deck-rule{
-    margin-top:20px;padding-top:12px;border-top:1px solid var(--border);
-    font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;
-    text-transform:uppercase;color:var(--muted);
-    display:flex;gap:22px;flex-wrap:wrap;
-  }
+html[data-theme="dark"] .listener-article {
+  --paper: var(--md-card, #1C1E21);
+  --paper-2: var(--md-surface, #202225);
+  --card-bg: var(--md-card, #1C1E21);
+  --ink: var(--md-ink, #E6E4DF);
+  --ink-2: var(--md-ink-2, #BEB9B0);
+  --border: var(--md-border, #2E3136);
+  --muted: var(--md-muted, #928D84);
+  --code-bg: var(--md-surface, #202225);
 
-  /* ---------- Index / Nav ---------- */
-  .nav{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:28px 0 8px;}
-  .nav-item{
-    border:1px solid var(--border);background:var(--paper);
-    border-radius:2px;padding:13px 13px 15px;text-decoration:none;color:var(--ink);
-    position:relative;display:block;
-  }
-  .nav-item::before{content:"";position:absolute;top:0;left:0;right:0;height:4px;}
-  .nav-item.s-search::before{background:var(--search);}
-  .nav-item.s-eng::before{background:var(--eng);}
-  .nav-item.s-data::before{background:var(--data);}
-  .nav-item.s-model::before{background:var(--model);}
-  .nav-num{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.08em;}
-  .nav-label{font-family:var(--serif);font-weight:600;font-size:17px;margin-top:6px;line-height:1.25;}
-  .nav-en{font-family:var(--mono);font-size:10.5px;letter-spacing:.05em;color:var(--muted);text-transform:uppercase;margin-top:4px;}
+  --search: #e38664;
+  --data: #78A9C8;
+  --eng: #6cc294;
+  --model: #b898df;
+}
 
-  /* ---------- Sections ---------- */
-  .section{padding:46px 0 8px;border-top:1px solid var(--border);position:relative;}
-  .section-head{position:relative;margin-bottom:26px;}
-  .section-num{
-    position:absolute;right:0;top:-34px;
-    font-family:var(--serif);font-weight:600;font-size:128px;line-height:1;
-    color:var(--ink);opacity:.06;pointer-events:none;z-index:0;
-  }
-  .eyebrow{
-    display:inline-block;font-family:var(--mono);font-size:11px;
-    letter-spacing:.18em;text-transform:uppercase;color:var(--muted);
-    border:1px solid var(--border);border-radius:2px;padding:4px 10px;
-    position:relative;z-index:1;
-  }
-  .s-search .eyebrow{color:var(--search);border-color:var(--search);}
-  .s-eng .eyebrow{color:var(--eng);border-color:var(--eng);}
-  .s-data .eyebrow{color:var(--data);border-color:var(--data);}
-  .s-model .eyebrow{color:var(--model);border-color:var(--model);}
-  h2{
-    font-family:var(--serif);font-weight:600;font-size:36px;line-height:1.15;
-    margin:14px 0 0;letter-spacing:-.01em;position:relative;z-index:1;
-  }
-  h2 em{font-style:italic;}
-  .s-eng h2 em{color:var(--eng);}
-  .s-data h2 em{color:var(--data);}
-  .s-search h2 em{color:var(--search);}
-  .s-model h2 em{color:var(--model);}
-  h3{font-family:var(--serif);font-weight:600;font-size:22px;margin:34px 0 6px;line-height:1.3;}
-  h4{font-family:var(--mono);font-weight:500;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:26px 0 8px;}
-  p{margin:14px 0;}
-  p strong{font-weight:600;}
-  em.term{font-style:italic;}
-  .s-eng em.term{color:var(--eng);}
-  .s-data em.term{color:var(--data);}
-  .s-model em.term{color:var(--model);}
-  .lead{font-size:19px;line-height:1.72;color:#222;}
-  code.inl{font-family:var(--mono);font-size:14.5px;background:var(--code-bg);border:1px solid var(--border);border-radius:2px;padding:1px 6px;}
+/* ---------- Intro Banner (replaces full-page masthead without duplicating H1) ---------- */
+.listener-article .listener-intro {
+  padding: 1.05rem 1.3rem 1.15rem;
+  margin: 0 0 1.4rem;
+  background: var(--paper-2);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--data);
+  border-radius: 8px;
+}
+.listener-article .top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.listener-article .masthead-sub {
+  margin: 13px 0 0;
+  font-size: 15.5px;
+  line-height: 1.78;
+  color: var(--ink-2);
+}
+.listener-article .masthead-sub strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.listener-article .deck-rule {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .06em;
+  color: var(--muted);
+  display: flex;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+}
 
-  /* ---------- Cards ---------- */
-  .card-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:22px 0;}
-  .card-grid.tri{grid-template-columns:1fr 1fr 1fr;}
-  .card{border:1px solid var(--border);background:var(--paper-2);border-radius:2px;padding:18px 20px;}
-  .card .k{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);}
-  .card .v{font-family:var(--serif);font-weight:600;font-size:19px;margin-top:6px;}
-  .card p{margin:8px 0 0;font-size:15.5px;line-height:1.62;}
+/* ---------- Index / Nav ---------- */
+.listener-article .nav {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin: 1.4rem 0 1.8rem;
+}
+.listener-article .nav-item {
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border-radius: 6px;
+  padding: 13px 13px 14px;
+  text-decoration: none !important;
+  color: var(--ink);
+  position: relative;
+  display: block;
+  overflow: hidden;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.listener-article .nav-item:hover {
+  transform: translateY(-1px);
+  border-color: var(--data);
+  color: var(--ink);
+}
+.listener-article .nav-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3.5px;
+}
+.listener-article .nav-item.s-search::before { background: var(--search); }
+.listener-article .nav-item.s-eng::before { background: var(--eng); }
+.listener-article .nav-item.s-data::before { background: var(--data); }
+.listener-article .nav-item.s-model::before { background: var(--model); }
+.listener-article .nav-num {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  letter-spacing: .08em;
+}
+.listener-article .nav-label {
+  font-weight: 650;
+  font-size: 15.5px;
+  margin-top: 5px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.listener-article .nav-en {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-top: 4px;
+}
 
-  /* ---------- Stats ---------- */
-  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0;}
-  .stat{border:1px solid var(--border);background:var(--paper);border-radius:2px;padding:18px 16px;text-align:left;}
-  .stat-num{font-family:var(--serif);font-weight:600;font-size:42px;line-height:1;letter-spacing:-.02em;}
-  .s-search .stat-num{color:var(--search);}
-  .stat-unit{font-family:var(--mono);font-size:12px;color:var(--muted);margin-left:4px;letter-spacing:.04em;}
-  .stat-label{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-top:10px;line-height:1.5;}
+/* ---------- Sections ---------- */
+.listener-article .section {
+  padding: 2.2rem 0 0.5rem;
+  border-top: 1px solid var(--border);
+  position: relative;
+  scroll-margin-top: 76px;
+}
+.listener-article .section-head {
+  position: relative;
+  margin-bottom: 1.35rem;
+}
+.listener-article .section-num {
+  position: absolute;
+  right: 0;
+  top: -18px;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 84px;
+  line-height: 1;
+  color: var(--ink);
+  opacity: .055;
+  pointer-events: none;
+  z-index: 0;
+  user-select: none;
+}
+html[data-theme="dark"] .listener-article .section-num {
+  opacity: .08;
+}
+.listener-article .eyebrow {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 9px;
+  position: relative;
+  z-index: 1;
+}
+.listener-article .s-search .eyebrow { color: var(--search); border-color: var(--search); }
+.listener-article .s-eng .eyebrow { color: var(--eng); border-color: var(--eng); }
+.listener-article .s-data .eyebrow { color: var(--data); border-color: var(--data); }
+.listener-article .s-model .eyebrow { color: var(--model); border-color: var(--model); }
 
-  /* ---------- Note / Callout ---------- */
-  .note{border:1px solid var(--border);border-left:3px solid var(--muted);background:var(--paper-2);border-radius:2px;padding:16px 20px;margin:22px 0;font-size:15.5px;line-height:1.68;}
-  .note .tag{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:6px;}
-  .s-eng .note{border-left-color:var(--eng);}
-  .s-data .note{border-left-color:var(--data);}
-  .s-model .note{border-left-color:var(--model);}
-  .s-search .note{border-left-color:var(--search);}
+.listener-article h2 {
+  font-weight: 700;
+  font-size: 25px;
+  line-height: 1.35;
+  margin: 12px 0 0;
+  letter-spacing: -.015em;
+  position: relative;
+  z-index: 1;
+  color: var(--ink);
+}
+.listener-article h2 em { font-style: normal; }
+.listener-article .s-eng h2 em { color: var(--eng); }
+.listener-article .s-data h2 em { color: var(--data); }
+.listener-article .s-search h2 em { color: var(--search); }
+.listener-article .s-model h2 em { color: var(--model); }
 
-  /* ---------- Tables ---------- */
-  .tbl-wrap{overflow-x:auto;margin:22px 0;border:1px solid var(--border);border-radius:2px;}
-  table{width:100%;border-collapse:collapse;font-family:var(--mono);font-weight:400;}
-  thead th{
-    background:var(--paper-2);font-weight:400;font-size:12px;
-    letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
-    text-align:left;padding:11px 14px;border-bottom:1px solid var(--border);
-    white-space:nowrap;
-  }
-  tbody td{font-size:14px;font-weight:400;padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:top;line-height:1.5;}
-  tbody tr:nth-child(even){background:var(--paper-2);}
-  tbody tr:last-child td{border-bottom:none;}
-  table.cmp tbody td{font-size:15px;}
-  td .first{color:var(--ink);}
-  td .accent-e{color:var(--eng);}
-  td .accent-d{color:var(--data);}
-  td .accent-m{color:var(--model);}
+.listener-article h3 {
+  font-weight: 650;
+  font-size: 19.5px;
+  margin: 1.9rem 0 0.55rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.listener-article h4 {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 1.5rem 0 0.5rem;
+}
+.listener-article p { margin: 0.9rem 0; }
+.listener-article p strong { font-weight: 650; }
+.listener-article em.term { font-style: normal; font-weight: 600; }
+.listener-article .s-eng em.term { color: var(--eng); }
+.listener-article .s-data em.term { color: var(--data); }
+.listener-article .s-model em.term { color: var(--model); }
+.listener-article .s-search em.term { color: var(--search); }
+.listener-article .lead {
+  font-size: 16.8px;
+  line-height: 1.82;
+  color: var(--ink);
+}
+.listener-article code.inl {
+  font-family: var(--mono);
+  font-size: 0.875em;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.1em 0.38em;
+  color: var(--ink);
+}
 
-  /* ---------- Code ---------- */
-  pre{
-    font-family:var(--mono);font-size:15px;font-weight:400;line-height:1.62;
-    background:var(--code-bg);border:1px solid var(--border);border-left:3px solid var(--muted);
-    border-radius:2px;padding:16px 18px;margin:20px 0;overflow-x:auto;white-space:pre;
-    color:var(--ink);
-  }
-  .s-eng pre{border-left-color:var(--eng);}
-  .s-data pre{border-left-color:var(--data);}
-  .s-model pre{border-left-color:var(--model);}
-  .s-search pre{border-left-color:var(--search);}
-  pre .cm{color:#8a9a7a;}
-  pre .kw{color:#1a4a8a;}
-  pre .st{color:#2a6a2a;}
-  pre .dc{color:#8a5a10;}
-  pre .fn{color:var(--ink);}
+/* ---------- Cards ---------- */
+.listener-article .card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 1.3rem 0;
+}
+.listener-article .card-grid.tri {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.listener-article .card {
+  border: 1px solid var(--border);
+  background: var(--paper-2);
+  border-radius: 6px;
+  padding: 15px 18px;
+}
+.listener-article .card .k {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.listener-article .card .v {
+  font-weight: 650;
+  font-size: 16.5px;
+  margin-top: 5px;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.listener-article .card p {
+  margin: 7px 0 0;
+  font-size: 14.5px;
+  line-height: 1.68;
+  color: var(--ink-2);
+}
 
-  /* ---------- Figures / SVG ---------- */
-  .fig{margin:28px 0;border:1px solid var(--border);border-radius:2px;background:var(--paper);padding:8px 8px 0;}
-  .fig svg{display:block;width:100%;height:auto;}
-  .fig-cap{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;color:var(--muted);text-transform:uppercase;padding:12px 14px;border-top:1px solid var(--border);}
-  .fig-cap b{color:var(--ink);font-weight:400;}
+/* ---------- Stats ---------- */
+.listener-article .stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 1.4rem 0;
+}
+.listener-article .stat {
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border-radius: 6px;
+  padding: 15px 16px;
+  text-align: left;
+}
+.listener-article .stat-num {
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 32px;
+  line-height: 1.05;
+  letter-spacing: -.02em;
+  color: var(--ink);
+}
+.listener-article .s-search .stat-num { color: var(--search); }
+.listener-article .stat-unit {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 4px;
+}
+.listener-article .stat-label {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .04em;
+  color: var(--muted);
+  margin-top: 8px;
+  line-height: 1.5;
+}
 
-  /* ---------- Colophon ---------- */
-  .colophon{border-top:3px double var(--ink);margin-top:46px;padding:26px 0 56px;font-family:var(--mono);font-size:12px;letter-spacing:.04em;color:var(--muted);line-height:1.7;}
-  .colophon b{color:var(--ink);font-weight:500;}
+/* ---------- Note / Callout ---------- */
+.listener-article .note {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--muted);
+  background: var(--paper-2);
+  border-radius: 4px;
+  padding: 14px 18px;
+  margin: 1.3rem 0;
+  font-size: 15px;
+  line-height: 1.78;
+  color: var(--ink);
+}
+.listener-article .note .tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: block;
+  margin-bottom: 6px;
+}
+.listener-article .s-eng .note { border-left-color: var(--eng); }
+.listener-article .s-data .note { border-left-color: var(--data); }
+.listener-article .s-model .note { border-left-color: var(--model); }
+.listener-article .s-search .note { border-left-color: var(--search); }
+html[data-theme="dark"] article.post .content .listener-article .s-eng .note { border-left-color: var(--eng) !important; }
+html[data-theme="dark"] article.post .content .listener-article .s-data .note { border-left-color: var(--data) !important; }
+html[data-theme="dark"] article.post .content .listener-article .s-model .note { border-left-color: var(--model) !important; }
+html[data-theme="dark"] article.post .content .listener-article .s-search .note { border-left-color: var(--search) !important; }
 
-  @media (max-width:760px){
-    body{font-size:16px;}
-    .wrap{padding:0 18px;}
-    .masthead-title{font-size:40px;}
-    .nav{grid-template-columns:1fr 1fr;}
-    .card-grid,.card-grid.tri{grid-template-columns:1fr;}
-    .stats{grid-template-columns:1fr 1fr;}
-    .section-num{font-size:84px;top:-18px;}
-    h2{font-size:28px;}
-  }
+/* ---------- Tables ---------- */
+.listener-article .tbl-wrap {
+  overflow-x: auto;
+  margin: 1.4rem 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.listener-article .tbl-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.68;
+}
+.listener-article .tbl-wrap thead th {
+  background: var(--paper-2);
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: .04em;
+  color: var(--muted);
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.listener-article .tbl-wrap tbody td {
+  font-size: 14px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  color: var(--ink);
+}
+.listener-article .tbl-wrap tbody tr:nth-child(even) {
+  background: var(--paper-2);
+}
+.listener-article .tbl-wrap tbody tr:last-child td {
+  border-bottom: none;
+}
+.listener-article table.cmp tbody td { font-size: 14.5px; }
+.listener-article td .first { color: var(--ink); font-weight: 600; }
+.listener-article td .accent-e { color: var(--eng); font-weight: 600; }
+.listener-article td .accent-d { color: var(--data); font-weight: 600; }
+.listener-article td .accent-m { color: var(--model); font-weight: 600; }
+
+/* ---------- Code ---------- */
+.listener-article pre {
+  font-family: var(--mono);
+  font-size: 13.8px;
+  font-weight: 400;
+  line-height: 1.68;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--muted);
+  border-radius: 6px;
+  padding: 14px 18px;
+  margin: 1.2rem 0;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--ink);
+}
+.listener-article .s-eng pre { border-left-color: var(--eng); }
+.listener-article .s-data pre { border-left-color: var(--data); }
+.listener-article .s-model pre { border-left-color: var(--model); }
+.listener-article .s-search pre { border-left-color: var(--search); }
+html[data-theme="dark"] article.post .content .listener-article .s-eng pre { border-left-color: var(--eng) !important; }
+html[data-theme="dark"] article.post .content .listener-article .s-data pre { border-left-color: var(--data) !important; }
+html[data-theme="dark"] article.post .content .listener-article .s-model pre { border-left-color: var(--model) !important; }
+html[data-theme="dark"] article.post .content .listener-article .s-search pre { border-left-color: var(--search) !important; }
+
+.listener-article pre .cm { color: #706B63; }
+.listener-article pre .kw { color: #9c3b20; font-weight: 600; }
+.listener-article pre .st { color: #2f6b40; }
+.listener-article pre .dc { color: #805b21; }
+.listener-article pre .fn { color: #2b5c8f; }
+html[data-theme="dark"] .listener-article pre .cm { color: #928D84; }
+html[data-theme="dark"] .listener-article pre .kw { color: #ff8f70; font-weight: 600; }
+html[data-theme="dark"] .listener-article pre .st { color: #8fd69e; }
+html[data-theme="dark"] .listener-article pre .dc { color: #f0be6f; }
+html[data-theme="dark"] .listener-article pre .fn { color: #82c4e8; }
+
+/* ---------- Figures / Inline SVGs ---------- */
+.listener-article .fig {
+  margin: 1.65rem 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  padding: 10px 10px 0;
+  overflow: hidden;
+}
+.listener-article .fig svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+html[data-theme="dark"] .listener-article .fig svg {
+  background: #F8F8F6;
+  padding: 6px;
+}
+.listener-article .fig-cap {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: .03em;
+  color: var(--muted);
+  padding: 10px 12px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  line-height: 1.6;
+}
+.listener-article .fig-cap b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---------- Colophon ---------- */
+.listener-article .colophon {
+  border-top: 2px solid var(--border);
+  margin-top: 2.6rem;
+  padding: 1.35rem 0 0.5rem;
+  font-family: var(--mono);
+  font-size: 12.2px;
+  letter-spacing: .02em;
+  color: var(--muted);
+  line-height: 1.75;
+}
+.listener-article .colophon b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 820px) {
+  .listener-article .nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .listener-article .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .listener-article .nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .listener-article .card-grid,
+  .listener-article .card-grid.tri { grid-template-columns: 1fr; }
+  .listener-article .section-num { font-size: 62px; top: -12px; }
+  .listener-article h2 { font-size: 21px; }
+}
 </style>
-</head>
-<body>
-<div class="wrap">
 
-  <!-- ===================== MASTHEAD ===================== -->
-  <header class="masthead">
+<div class="post-body listener-article">
+
+<!-- ===================== MASTHEAD ===================== -->
+  <div class="listener-intro">
     <div class="top-bar">
       <span>Apache Spark · 内核技术档案</span>
       <span>监听器专题 · Vol. Listener</span>
       <span>自顶向下 / 架构精读</span>
     </div>
-    <h1 class="masthead-title">Spark 监听器架构与<em>原理</em></h1>
     <p class="masthead-sub">
       沿<strong>调度热路径 vs 慢速可观测 I/O</strong> 的物理时延剪刀差自顶向下拆解 Spark 监听体系：先立住运行时广播架构、类图与贯穿全文的追踪样例，再逐层剖析 <code>LiveListenerBus</code>、<code>AsyncEventQueue</code> 与 <code>SparkListenerBus</code> 的有界缓冲、丢弃熔断与线程模型；随后拆解 SQL 层的 <strong>QueryExecutionListener</strong> 分层以及 <em>Core 监听器如何经 onOtherEvent 捕获 SQL 事件</em>；最后用深模块与接缝四把标尺检验设计取舍，并落地一个生产级 Core Listener 血缘提取实战。
     </p>
@@ -484,7 +777,9 @@
       <span>04 扩展</span>
       <span>05 血缘提取实战</span>
     </div>
-  </header>
+  </div>
+
+  <span id="more"></span>
 
   <!-- ===================== INDEX ===================== -->
   <nav class="nav">
@@ -525,7 +820,7 @@
     <div class="section-head">
       <div class="section-num">00</div>
       <span class="eyebrow">导言 · 核心物理矛盾与追踪样例</span>
-      <h2>微秒级调度循环如何隔离<em>毫秒级可观测 I/O</em></h2>
+      <h2 id="sec-00-why">微秒级调度循环如何隔离<em>毫秒级可观测 I/O</em></h2>
     </div>
 
     <p class="lead">
@@ -668,7 +963,7 @@
     <div class="section-head">
       <div class="section-num">01</div>
       <span class="eyebrow">总体架构 · Architecture</span>
-      <h2>沙漏上口：<em>运行时广播架构</em>与三层类图</h2>
+      <h2 id="sec-01-arch">沙漏上口：<em>运行时广播架构</em>与三层类图</h2>
     </div>
 
     <p class="lead">
@@ -676,7 +971,7 @@
       把这两张图看懂，后面逐个模块的细节就都有了坐标。
     </p>
 
-    <h3>1.1　运行时架构图</h3>
+    <h3 id="sec-1-1-runtime">1.1　运行时架构图</h3>
     <p>
       事件自上而下流经四层：<em class="term">生产者</em>（调度组件 + SQL 执行）把事件 <code class="inl">post</code> 给
       <em class="term">协调者</em> <code class="inl">LiveListenerBus</code>，后者<strong>广播</strong>到每一条<em class="term">异步队列</em>，
@@ -773,7 +1068,7 @@
       <div class="fig-cap"><b>图 1</b> — 运行时架构：生产者 post → LiveListenerBus 广播 → 各 AsyncEventQueue 用自有线程派发 → 监听器驱动下游</div>
     </div>
 
-    <h3>1.2　三层职责</h3>
+    <h3 id="sec-1-2-layers">1.2　三层职责</h3>
     <p>
       按图 1 中的职责分工，整个监听体系收口为三层：
     </p>
@@ -795,7 +1090,7 @@
       </div>
     </div>
 
-    <h3>1.3　类图</h3>
+    <h3 id="sec-1-3-class-diagram">1.3　类图</h3>
     <p>
       类图把上面三层落到具体类型。左侧是<strong>派发/总线</strong>这条线，右侧是<strong>监听器</strong>这条线，二者通过一条「持有监听器列表」的关联连起来。
       注意几个容易混的点：<code class="inl">SparkListenerBus</code> 不是总线门面，而是 <code class="inl">AsyncEventQueue</code> 的父 trait；
@@ -894,7 +1189,7 @@
     <div class="section-head">
       <div class="section-num">02</div>
       <span class="eyebrow">核心模块 · Drill-down</span>
-      <h2>沙漏腰身：<em>协调层、有界队列、派发 Trait</em>与接线生命周期</h2>
+      <h2 id="sec-02-core">沙漏腰身：<em>协调层、有界队列、派发 Trait</em>与接线生命周期</h2>
     </div>
 
     <p class="lead">
@@ -902,7 +1197,7 @@
       接着辨析容易混淆的 <code class="inl">SparkListenerBus</code> 与回调契约，最后把它们串成一条端到端链路并讲清线程模型。
     </p>
 
-    <h3>2.1　LiveListenerBus：多队列广播与懒创建协调层</h3>
+    <h3 id="sec-2-1-livelistenerbus">2.1　LiveListenerBus：多队列广播与懒创建协调层</h3>
     <p>
       <code class="inl">LiveListenerBus</code> 是个<em class="term">协调者 / 门面</em>，本身<strong>不</strong>是监听器、也<strong>不</strong>实现任何回调。它做三件事：
       持有一个 <code class="inl">CopyOnWriteArrayList[AsyncEventQueue]</code>；把 <code class="inl">post(event)</code> 广播到列表里的每一条队列；管理队列的 start / stop。
@@ -931,7 +1226,7 @@
   }
 }</pre>
 
-    <h3>2.2　AsyncEventQueue：有界缓冲、非阻塞丢弃与单线程派发</h3>
+    <h3 id="sec-2-2-asynceventqueue">2.2　AsyncEventQueue：有界缓冲、非阻塞丢弃与单线程派发</h3>
     <p>
       这是<strong>真正干活</strong>的类，本质就是「一个有界事件队列 + 一个处理线程」的封装，再叠加从父 trait 继承来的「事件→回调」派发能力。
       它持有一个有界 <code class="inl">LinkedBlockingQueue</code>（容量默认 10000，由 <code class="inl">spark.scheduler.listenerbus.eventqueue.capacity</code> 控制），
@@ -955,7 +1250,7 @@
   }
 }</pre>
 
-    <h3>2.3　SparkListenerBus：事件类型到回调方法的派发 Trait（命名辨析）</h3>
+    <h3 id="sec-2-3-sparklistenerbus">2.3　SparkListenerBus：事件类型到回调方法的派发 Trait（命名辨析）</h3>
     <div class="note">
       <span class="tag">命名陷阱</span>
       <code class="inl">SparkListenerBus</code> 这名字容易让人以为它就是「总线门面」，实际上它是 <code class="inl">AsyncEventQueue</code> 的<em class="term">父 trait</em>，
@@ -975,7 +1270,7 @@
   <span class="kw">case</span> _                       =&gt; listener.<span class="fn">onOtherEvent</span>(e)   <span class="cm">// 扩展/SQL 事件走这里</span>
 }</pre>
 
-    <h3>2.4　SparkListener 与事件体系：回调契约与 onOtherEvent 扩展点</h3>
+    <h3 id="sec-2-4-callbacks">2.4　SparkListener 与事件体系：回调契约与 onOtherEvent 扩展点</h3>
     <p>
       回调契约由 <code class="inl">SparkListenerInterface</code> 声明（<code class="inl">onJobStart</code> / <code class="inl">onTaskEnd</code> / … / <code class="inl">onOtherEvent</code>），
       抽象类 <code class="inl">SparkListener</code> 给它们空实现供继承，具体监听器只重写自己关心的。其中 <code class="inl">onOtherEvent</code> 是<em class="term">扩展点</em>：
@@ -997,7 +1292,7 @@
       </table>
     </div>
 
-    <h3>2.5　端到端流转与线程模型</h3>
+    <h3 id="sec-2-5-e2e-threading">2.5　端到端流转与线程模型</h3>
     <p>
       把前面拼起来，追踪一个 <code class="inl">SparkListenerTaskEnd</code> 的完整旅程。它分两段：<strong>投递段</strong>（同步，在生产者线程上）与
       <strong>派发段</strong>（异步，在队列分发线程上）。
@@ -1167,7 +1462,7 @@
       </table>
     </div>
 
-    <h3>2.6　装配与喂数据：在 SparkContext 中如何接线</h3>
+    <h3 id="sec-2-6-sparkcontext-wiring">2.6　装配与喂数据：在 SparkContext 中如何接线</h3>
     <p class="lead">
       到这里运行时机制清楚了，还剩两个工程问题：这套东西怎么在 <code class="inl">SparkContext</code> 里被组装起来，事件又是怎么进到总线的。
     </p>
@@ -1352,7 +1647,7 @@
     <div class="section-head">
       <div class="section-num">03</div>
       <span class="eyebrow">SQL 体系 · QueryExecutionListener</span>
-      <h2>SQL 监听分层：<em>QueryExecutionListener</em> 如何架在 Core 总线之上</h2>
+      <h2 id="sec-03-sql">SQL 监听分层：<em>QueryExecutionListener</em> 如何架在 Core 总线之上</h2>
     </div>
 
     <p class="lead">
@@ -1360,7 +1655,7 @@
       它<strong>不是</strong>独立系统，而是<em class="term">分层架设</em>在第 02 节那条 Core 总线之上。
     </p>
 
-    <h3>3.1　QueryExecutionListener 接口</h3>
+    <h3 id="sec-3-1-qe-interface">3.1　QueryExecutionListener 接口</h3>
     <p>
       接口极简，只有成功 / 失败两个回调，观测单位是<strong>一次完整的 Dataset 动作</strong>：
     </p>
@@ -1381,7 +1676,7 @@
       （解析 → 分析 → 优化 → 物理计划 <code class="inl">executedPlan</code>），所以监听器不仅知道耗时，还能拿到完整计划树做血缘、计划审查或慢查询诊断。
     </p>
 
-    <h3>3.2　与 Core 的关系：同一条总线上的分层</h3>
+    <h3 id="sec-3-2-sql-layering">3.2　与 Core 的关系：同一条总线上的分层</h3>
     <p>
       触发链路如下：Dataset 动作经 <code class="inl">SQLExecution.withNewExecutionId</code> 包裹，向 <code class="inl">LiveListenerBus</code> 投递
       <code class="inl">SparkListenerSQLExecutionStart</code> 与 <code class="inl">SparkListenerSQLExecutionEnd</code> 两个 SQL 事件。
@@ -1430,7 +1725,7 @@
       <div class="fig-cap"><b>图 6</b> — SQL 监听器分层：Dataset 动作经 withNewExecutionId 投递 SQL 事件到内核总线，ExecutionListenerBus 与 SQLAppStatusListener 作为消费者各取所需</div>
     </div>
 
-    <h3>3.3　Core 监听器能监听 SQL 事件吗？</h3>
+    <h3 id="sec-3-3-core-sql-events">3.3　Core 监听器能监听 SQL 事件吗？</h3>
     <p>
       <strong>能。</strong>这正是「分层在同一条总线上」带来的直接结论。<code class="inl">SparkListenerSQLExecutionStart</code> / <code class="inl">End</code> 也是
       <code class="inl">SparkListenerEvent</code>，经同一个 <code class="inl">LiveListenerBus.post</code> 广播到<strong>所有</strong>队列（含 shared）。
@@ -1482,14 +1777,14 @@ spark.sparkContext.<span class="fn">addSparkListener</span>(<span class="kw">new
     <div class="section-head">
       <div class="section-num">04</div>
       <span class="eyebrow">扩展 · Extending</span>
-      <h2>扩展实践与<em>沙漏下口</em>：深模块接缝评析</h2>
+      <h2 id="sec-04-extend">扩展实践与<em>沙漏下口</em>：深模块接缝评析</h2>
     </div>
 
     <p class="lead">
       三种扩展方式：写一个 Core <code class="inl">SparkListener</code>、写一个 SQL <code class="inl">QueryExecutionListener</code>、或自定义事件经 <code class="inl">onOtherEvent</code> 传播。每种都有「启动配置」与「运行时」两条注册途径。
     </p>
 
-    <h3>4.1　自定义 SparkListener（Core）</h3>
+    <h3 id="sec-4-1-custom-core">4.1　自定义 SparkListener（Core）</h3>
     <p>
       继承 <code class="inl">SparkListener</code>，重写关心的回调即可。注册：启动配置用 <code class="inl">spark.extraListeners</code>（随 SparkContext 实例化），运行时用 <code class="inl">addSparkListener</code>（挂 shared 队列）。
     </p>
@@ -1503,7 +1798,7 @@ spark.sparkContext.<span class="fn">addSparkListener</span>(<span class="kw">new
 spark.sparkContext.<span class="fn">addSparkListener</span>(<span class="kw">new</span> JobMetricsListener)   <span class="cm">// 运行时</span>
 <span class="cm">// 或 --conf spark.extraListeners=com.example.JobMetricsListener   // 启动配置</span></pre>
 
-    <h3>4.2　自定义 QueryExecutionListener（SQL）</h3>
+    <h3 id="sec-4-2-custom-sql">4.2　自定义 QueryExecutionListener（SQL）</h3>
     <p>
       实现 <code class="inl">onSuccess</code> / <code class="inl">onFailure</code>。注册：启动配置用 <code class="inl">spark.sql.queryExecutionListeners</code>，运行时用 <code class="inl">spark.listenerManager.register(...)</code>。
     </p>
@@ -1520,7 +1815,7 @@ spark.sparkContext.<span class="fn">addSparkListener</span>(<span class="kw">new
 spark.listenerManager.<span class="fn">register</span>(<span class="kw">new</span> AuditListener)   <span class="cm">// 运行时</span>
 <span class="cm">// 或 --conf spark.sql.queryExecutionListeners=com.example.AuditListener</span></pre>
 
-    <h3>4.3　自定义事件（onOtherEvent 扩展点）</h3>
+    <h3 id="sec-4-3-custom-event">4.3　自定义事件（onOtherEvent 扩展点）</h3>
     <p>
       需要在框架内传播自有信号时，定义一个实现 <code class="inl">SparkListenerEvent</code> 的事件并 <code class="inl">post</code> 到总线，由各监听器经 <code class="inl">onOtherEvent</code> 接收，
       其流转路径与 SQL 事件<em class="term">完全一致</em>。
@@ -1536,7 +1831,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
   <span class="kw">case</span> _ =&gt;
 }</pre>
 
-    <h3>4.4　实践注意事项</h3>
+    <h3 id="sec-4-4-best-practices">4.4　实践注意事项</h3>
     <div class="card-grid">
       <div class="card">
         <div class="k">性能 · 切忌阻塞</div>
@@ -1560,7 +1855,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
       </div>
     </div>
 
-    <h3>4.5　架构取舍：用深模块与接缝四把标尺检验 ListenerBus</h3>
+    <h3 id="sec-4-5-deep-modules">4.5　架构取舍：用深模块与接缝四把标尺检验 ListenerBus</h3>
     <p>
       回到开篇的物理主轴（微秒级单线程调度 vs 毫秒级阻塞 I/O），用<strong>深模块与接缝四把工程标尺</strong>重新审视 Spark Listener 体系，可以清楚看到它为何经受住了十余年演进，以及哪些边界不可逾越：
     </p>
@@ -1606,7 +1901,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
     <div class="section-head">
       <div class="section-num">05</div>
       <span class="eyebrow">实战 · Lineage</span>
-      <h2>用 Core Listener 提取<em>血缘</em>：源/汇表与读写路径</h2>
+      <h2 id="sec-05-lineage">用 Core Listener 提取<em>血缘</em>：源/汇表与读写路径</h2>
     </div>
 
     <p class="lead">
@@ -1614,7 +1909,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
       <strong>source 表 / 输入路径</strong>、写了哪些 <strong>sink 表 / 输出路径</strong>。这正是 OpenLineage、Spline、Atlas Spark connector 的核心做法。
     </p>
 
-    <h3>5.1　思路 · on 哪个 event</h3>
+    <h3 id="sec-5-1-lineage-idea">5.1　思路 · on 哪个 event</h3>
     <p>
       血缘信息藏在 SQL 的<strong>执行计划</strong>里。生产实践通常在 <code class="inl">onOtherEvent</code> 里订阅 <strong><code class="inl">SparkListenerSQLExecutionEnd</code></strong>（携带 <code class="inl">errorMessage</code>，可据此只上报成功执行），再用 <code class="inl">executionId</code> 回查本次的 <code class="inl">QueryExecution</code>。
     </p>
@@ -1637,7 +1932,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
       一个前提：这条路只看得到 <strong>SQL / DataFrame / Dataset</strong> 执行（事件来自 <code class="inl">SQLExecution</code>）；纯 RDD 作业不产生 SQL 事件，拿不到血缘。
     </p>
 
-    <h3>5.2　提取架构图</h3>
+    <h3 id="sec-5-2-lineage-arch">5.2　提取架构图</h3>
     <div class="fig">
       <svg viewBox="0 0 880 568" xmlns="http://www.w3.org/2000/svg" font-family="'DM Mono',monospace">
         <defs>
@@ -1702,7 +1997,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
       <div class="fig-cap"><b>图 7</b> — 多阶段血缘提取设计：Start 缓存 QE → End 触发并回查、按 errorMessage 判成败 → 对 logical/analyzed/optimizedPlan 三阶段 best-effort 遍历 → union → 按 LineageDataset 去重归一 → 输出</div>
     </div>
 
-    <h3>5.3　方式 A：解析 sparkPlanInfo（自包含，物理计划）</h3>
+    <h3 id="sec-5-3-plan-info">5.3　方式 A：解析 sparkPlanInfo（自包含，物理计划）</h3>
     <p>
       只用事件自带的 <code class="inl">sparkPlanInfo</code> 递归遍历，无需别的依赖。读节点的输入路径在 <code class="inl">metadata("Location")</code>，写节点信息在 <code class="inl">simpleString</code> 里，优点是简单自包含，缺点是表名只能靠字符串解析提取。
     </p>
@@ -1731,7 +2026,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
   }
 }</pre>
 
-    <h3>5.4　方式 B（推荐）：三阶段 union + End 缓存</h3>
+    <h3 id="sec-5-4-three-stage-union">5.4　方式 B（推荐）：三阶段 union + End 缓存</h3>
     <p>
       End 触发提取；Start 时把 QE 缓存进自己的 map、End 时按 <code class="inl">executionId</code> 回查（规避注册表移除竞态），并用 <code class="inl">errorMessage</code> 门控只上报成功的执行。
       拿到 QE 后，对 <code class="inl">logical</code> / <code class="inl">analyzed</code> / <code class="inl">optimizedPlan</code> 三个阶段各遍历一次（写端目标与读端 relation 分布在不同阶段，合并扫描覆盖更全）；同一节点跨阶段重复，靠 <code class="inl">LineageDataset</code> 的集合天然去重。
@@ -1786,7 +2081,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
   <span class="cm">// LineageDataset（字段访问随 Spark 版本而异, 这里只示意分流逻辑）</span>
 }</pre>
 
-    <h3>5.5　计划节点 → source / sink 映射</h3>
+    <h3 id="sec-5-5-node-mapping">5.5　计划节点 → source / sink 映射</h3>
     <div class="tbl-wrap">
       <table>
         <thead><tr><th>计划节点</th><th>角色</th><th>提取什么</th></tr></thead>
@@ -1803,7 +2098,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
       </table>
     </div>
 
-    <h3>5.6　注意事项</h3>
+    <h3 id="sec-5-6-caveats">5.6　注意事项</h3>
     <div class="card-grid">
       <div class="card">
         <div class="k">End 竞态</div>
@@ -1843,9 +2138,6 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
   </footer>
 
 </div>
-</body>
-</html>
-
 
   </div>
 
