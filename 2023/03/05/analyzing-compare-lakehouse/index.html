@@ -6,12 +6,12 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="HandheldFriendly" content="True">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="背景What Is A LakehouseLakehouse是基于开放格式的数据管理系统，它运行在低成本存储上，提供丰富的管理功能，比如事务，数据版本控制，审计和索引等功能，同时可提供多个计算引擎访问。Lakehouse架构不仅被Databricks，还被各大公司（Meta，Uber，Netflix等）和云厂商（Redshift，EMR，Dataproc，Synapse）广泛采用。与Data La">
+    <meta name="description" content="Lakehouse 表格式的三项核心设计权衡这篇 CIDR 2023 论文针对目前业界三大主流 Lakehouse 表格式（Delta Lake、Apache Hudi 与 Apache Iceberg）做了系统的架构拆解与端到端基准对比。Lakehouse 运行在低成本云对象存储之上，向上提供事务、数据版本控制、审计与索引等表级管理能力，并支持多引擎共享访问，已在 Databricks、Meta">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Analyzing and Comparing Lakehouse Storage Systems">
 <meta property="og:url" content="https://duanmeng.github.io/2023/03/05/analyzing-compare-lakehouse/index.html">
 <meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="背景What Is A LakehouseLakehouse是基于开放格式的数据管理系统，它运行在低成本存储上，提供丰富的管理功能，比如事务，数据版本控制，审计和索引等功能，同时可提供多个计算引擎访问。Lakehouse架构不仅被Databricks，还被各大公司（Meta，Uber，Netflix等）和云厂商（Redshift，EMR，Dataproc，Synapse）广泛采用。与Data La">
+<meta property="og:description" content="Lakehouse 表格式的三项核心设计权衡这篇 CIDR 2023 论文针对目前业界三大主流 Lakehouse 表格式（Delta Lake、Apache Hudi 与 Apache Iceberg）做了系统的架构拆解与端到端基准对比。Lakehouse 运行在低成本云对象存储之上，向上提供事务、数据版本控制、审计与索引等表级管理能力，并支持多引擎共享访问，已在 Databricks、Meta">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://iceberg.apache.org/img/iceberg-metadata.png">
 <meta property="og:image" content="https://live.staticflickr.com/65535/52801269112_f0f3bab8dd.jpg">
@@ -19,7 +19,7 @@
 <meta property="og:image" content="https://live.staticflickr.com/65535/52802083484_9e5c725b97.jpg">
 <meta property="og:image" content="https://live.staticflickr.com/65535/52801269087_aff133aaa7_z.jpg">
 <meta property="article:published_time" content="2023-03-05T05:24:45.000Z">
-<meta property="article:modified_time" content="2026-09-18T06:32:14.361Z">
+<meta property="article:modified_time" content="2027-01-02T09:40:22.002Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="data">
 <meta property="article:tag" content="paper">
@@ -103,7 +103,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%83%8C%E6%99%AF"><span class="toc-number">1.</span> <span class="toc-text">背景</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#What-Is-A-Lakehouse"><span class="toc-number">1.1.</span> <span class="toc-text">What Is A Lakehouse</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Lakehouse%E7%B3%BB%E7%BB%9F%E9%9D%A2%E4%B8%B4%E7%9A%84%E6%8C%91%E6%88%98"><span class="toc-number">1.2.</span> <span class="toc-text">Lakehouse系统面临的挑战</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Lakehouse-Systems-Design"><span class="toc-number">2.</span> <span class="toc-text">Lakehouse Systems Design</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Transaction-Coordination"><span class="toc-number">2.1.</span> <span class="toc-text">Transaction Coordination</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Metadata-Management"><span class="toc-number">2.2.</span> <span class="toc-text">Metadata Management</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Data-Update-Strategies"><span class="toc-number">2.3.</span> <span class="toc-text">Data Update Strategies</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Benchmarking-Lakehouse-Systems"><span class="toc-number">3.</span> <span class="toc-text">Benchmarking Lakehouse Systems</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Load-and-Query-Performance"><span class="toc-number">3.1.</span> <span class="toc-text">Load and Query Performance</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Update-Strategies"><span class="toc-number">3.2.</span> <span class="toc-text">Update Strategies</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Impact-of-Distributed-Metadata-Processing"><span class="toc-number">3.3.</span> <span class="toc-text">Impact of Distributed Metadata Processing</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#References"><span class="toc-number">4.</span> <span class="toc-text">References</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Lakehouse-%E8%A1%A8%E6%A0%BC%E5%BC%8F%E7%9A%84%E4%B8%89%E9%A1%B9%E6%A0%B8%E5%BF%83%E8%AE%BE%E8%AE%A1%E6%9D%83%E8%A1%A1"><span class="toc-number">1.</span> <span class="toc-text">Lakehouse 表格式的三项核心设计权衡</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Delta-Lake%E3%80%81Hudi-%E4%B8%8E-Iceberg-%E6%9E%B6%E6%9E%84%E5%AF%B9%E6%AF%94"><span class="toc-number">2.</span> <span class="toc-text">Delta Lake、Hudi 与 Iceberg 架构对比</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%8B%E5%8A%A1%E5%8D%8F%E8%B0%83%EF%BC%9AMVCC%E3%80%81%E4%B9%90%E8%A7%82%E5%B9%B6%E5%8F%91%E4%B8%8E%E5%8E%9F%E5%AD%90%E6%8F%90%E4%BA%A4%E5%8E%9F%E8%AF%AD"><span class="toc-number">2.1.</span> <span class="toc-text">事务协调：MVCC、乐观并发与原子提交原语</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%83%E6%95%B0%E6%8D%AE%E7%AE%A1%E7%90%86%EF%BC%9A%E8%A1%A8%E5%BC%8F%E5%88%86%E5%B8%83%E5%BC%8F%E6%89%AB%E6%8F%8F-vs-%E5%88%86%E5%B1%82%E6%A0%91%E5%8D%95%E7%82%B9%E8%A3%81%E5%89%AA"><span class="toc-number">2.2.</span> <span class="toc-text">元数据管理：表式分布式扫描 vs 分层树单点裁剪</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E6%9B%B4%E6%96%B0%E7%AD%96%E7%95%A5%EF%BC%9ACopy-on-Write-%E4%B8%8E-Merge-on-Read"><span class="toc-number">2.3.</span> <span class="toc-text">数据更新策略：Copy-on-Write 与 Merge-on-Read</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9F%BA%E5%87%86%E6%B5%8B%E8%AF%95%E6%8B%86%E8%A7%A3%EF%BC%9A%E6%89%AB%E6%8F%8F%E5%90%9E%E5%90%90%E3%80%81%E6%9B%B4%E6%96%B0%E6%94%BE%E5%A4%A7%E4%B8%8E%E5%85%83%E6%95%B0%E6%8D%AE%E6%89%A9%E5%B1%95%E6%80%A7"><span class="toc-number">3.</span> <span class="toc-text">基准测试拆解：扫描吞吐、更新放大与元数据扩展性</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3TB-TPC-DS-%E5%8A%A0%E8%BD%BD%E4%B8%8E%E6%9F%A5%E8%AF%A2%E6%80%A7%E8%83%BD"><span class="toc-number">3.1.</span> <span class="toc-text">3TB TPC-DS 加载与查询性能</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9B%B4%E6%96%B0%E7%AD%96%E7%95%A5%E5%AF%B9%E6%AF%94%EF%BC%9ATPC-DS-%E5%88%B7%E6%96%B0%E8%B4%9F%E8%BD%BD%E4%B8%8E%E5%BE%AE%E5%9F%BA%E5%87%86%E4%BA%A4%E5%8F%89%E7%82%B9"><span class="toc-number">3.2.</span> <span class="toc-text">更新策略对比：TPC-DS 刷新负载与微基准交叉点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%A7%E8%A7%84%E6%A8%A1%E6%96%87%E4%BB%B6%E4%B8%8B%E7%9A%84%E5%88%86%E5%B8%83%E5%BC%8F%E5%85%83%E6%95%B0%E6%8D%AE%E5%A4%84%E7%90%86%E5%AF%B9%E6%AF%94"><span class="toc-number">3.3.</span> <span class="toc-text">大规模文件下的分布式元数据处理对比</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%89%E5%9E%8B%E8%BE%B9%E7%95%8C"><span class="toc-number">4.</span> <span class="toc-text">架构取舍与选型边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#References"><span class="toc-number">5.</span> <span class="toc-text">References</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -194,7 +194,7 @@
   
 
   <div class="content" itemprop="articleBody">
-    <h2 id="背景"><a href="#背景" class="headerlink" title="背景"></a>背景</h2><h3 id="What-Is-A-Lakehouse"><a href="#What-Is-A-Lakehouse" class="headerlink" title="What Is A Lakehouse"></a>What Is A Lakehouse</h3><p><strong>Lakehouse</strong>是基于开放格式的数据管理系统，它运行在低成本存储上，提供丰富的管理功能，比如事务，数据版本控制，审计和索引等功能，同时可提供多个计算引擎访问。Lakehouse架构不仅被Databricks，还被各大公司（Meta，Uber，Netflix等）和云厂商（Redshift，EMR，Dataproc，Synapse）广泛采用。<strong>与Data Lake相比</strong>，lakehouse提供了丰富的数据管理功能，比如事务和元数据管理，<strong>与传统Data Warehouse相比</strong>，lakehouse让数据可以被任何引擎直接使用，比如BI，ML或者DS工具。目前，业界的Lakehouse系统基本上都是基于Hudi，Iceberg和Delta Lake三种表格式来实现的。</p>
+    <h2 id="Lakehouse-表格式的三项核心设计权衡"><a href="#Lakehouse-表格式的三项核心设计权衡" class="headerlink" title="Lakehouse 表格式的三项核心设计权衡"></a>Lakehouse 表格式的三项核心设计权衡</h2><p>这篇 CIDR 2023 论文针对目前业界三大主流 Lakehouse 表格式（<strong>Delta Lake、Apache Hudi 与 Apache Iceberg</strong>）做了系统的架构拆解与端到端基准对比。Lakehouse 运行在低成本云对象存储之上，向上提供事务、数据版本控制、审计与索引等表级管理能力，并支持多引擎共享访问，已在 Databricks、Meta、Uber、Netflix 以及 Redshift、EMR、Dataproc、Synapse 等云平台落地。相较于裸 Data Lake，它补齐了事务与元数据管理；相较于封闭 Data Warehouse，它保持开放列存格式，允许 SQL、BI、ML 与数据科学工具直接读写。</p>
 <pre class="mermaid">graph TD
 L1-1(<big><b>Compute Tier</b></big> <p> <b>SQL Engine</b>: <i>Spark, Presto ... </i> <b>ML Engine</b>: <i>Tensorflow, Pytorch ... </i> <b>Others</b>: <i>BI, Data Science ...</i>) --> L2
 L2(<big><b>Lakehouse Data Management Tier</b></big> <p> <b>Table Format</b>: Apache Hudi, Apache Iceberg, Delta Lake </p> <i>Providing Transactions, Metadata, Indexing, etc</i>)
@@ -238,123 +238,110 @@ SupportsReportStatistics  -->  Scan
 Experimental  ..  SupportsRuntimeFiltering 
 SupportsRuntimeFiltering  -->  Scan</pre>
 
-<h3 id="Lakehouse系统面临的挑战"><a href="#Lakehouse系统面临的挑战" class="headerlink" title="Lakehouse系统面临的挑战"></a>Lakehouse系统面临的挑战</h3><p>如上所述，首先，Lakehouse系统运行在低成本的data lake上，与传统的数据仓库相比，有相对较高的延迟，弱事务保证；然后，Lakehouse系统旨在支持更广泛的工作负载，从PB级大规模的ELT工作负载到亚秒级延迟的小表查询；最后，Lakehouse系统旨在提供开放接口给各个计算引擎使用。这些挑战给上述三种Lakehouse系统带来设计上的权衡，关键的挑战与设计问题包括：</p>
+<p>由于底层依托对象存储（访问延迟高于本地盘、原生事务原语薄弱），上层又要同时服务 PB 级批量 ELT 与亚秒级小表交互查询，并向异构计算引擎暴露开放接口，三种表格式在三个关键架构轴线上做出了不同取舍：</p>
 <ul>
-<li><strong>How to coordinate transactions</strong></li>
-<li><strong>Where to store metadata &amp; how to query metadata</strong></li>
-<li><strong>How to efficiently handle updates</strong></li>
+<li><strong>事务协调机制（Transaction Coordination）</strong>：如何在对象存储上实现跨文件的原子提交与并发隔离。</li>
+<li><strong>元数据组织与查询规划方式（Metadata Management）</strong>：元数据存放在哪里、采用表结构还是树结构、规划阶段走单点还是分布式扫描。</li>
+<li><strong>数据更新策略（Data Update Strategies）</strong>：在写放大（CoW）与读放大（MoR）之间如何权衡。</li>
 </ul>
-<h2 id="Lakehouse-Systems-Design"><a href="#Lakehouse-Systems-Design" class="headerlink" title="Lakehouse Systems Design"></a>Lakehouse Systems Design</h2><p>上文提到，业界的Lakehouse Systems基本上都是基于Hudi，Iceberg和Delta Lake三种表格式来实现的，他们面临基本相同的挑战，在设计上有类似和不同的选择，按照事务协调，元数据管理和更新策略来对比他们设计上的选择。</p>
-<h3 id="Transaction-Coordination"><a href="#Transaction-Coordination" class="headerlink" title="Transaction Coordination"></a>Transaction Coordination</h3><p>三种系统都宣称对单表的读写提供ACID保证，但是每个系统的事务实现与保证都不相同，如下表所示。</p>
+<h2 id="Delta-Lake、Hudi-与-Iceberg-架构对比"><a href="#Delta-Lake、Hudi-与-Iceberg-架构对比" class="headerlink" title="Delta Lake、Hudi 与 Iceberg 架构对比"></a>Delta Lake、Hudi 与 Iceberg 架构对比</h2><h3 id="事务协调：MVCC、乐观并发与原子提交原语"><a href="#事务协调：MVCC、乐观并发与原子提交原语" class="headerlink" title="事务协调：MVCC、乐观并发与原子提交原语"></a>事务协调：MVCC、乐观并发与原子提交原语</h3><p>三种系统均提供单表读写 ACID 保证，但在元数据载体、原子提交方式与隔离级别上存在差异：</p>
 <table>
 <thead>
 <tr>
-<th align="left"></th>
-<th align="left">Table Metadata</th>
-<th align="left">Transaction Atomicity</th>
-<th align="left">Isolation Levels</th>
+<th align="left">系统</th>
+<th align="left">表元数据载体</th>
+<th align="left">事务原子性机制</th>
+<th align="left">隔离级别</th>
 </tr>
 </thead>
 <tbody><tr>
-<td align="left"><b>Delta Lake</td>
+<td align="left"><strong>Delta Lake</strong></td>
 <td align="left">Transaction Log + Metadata Checkpoints</td>
-<td align="left">Atomic Log Appendes</td>
-<td align="left">Write serializable, Serializable</td>
+<td align="left">原子追加日志（Atomic Log Appends）</td>
+<td align="left">Write Serializable、Serializable</td>
 </tr>
 <tr>
-<td align="left"><b>Hudi</td>
+<td align="left"><strong>Hudi</strong></td>
 <td align="left">Transaction Log + Metadata Table</td>
-<td align="left">Table-Level Lock</td>
+<td align="left">表级锁（Table-Level Lock）</td>
 <td align="left">Snapshot Isolation</td>
 </tr>
 <tr>
-<td align="left"><b>Iceberg</td>
-<td align="left">Hierarchical Files</td>
-<td align="left">Table-Level Lock</td>
-<td align="left">Snapshot Isolation, Serializable</td>
+<td align="left"><strong>Iceberg</strong></td>
+<td align="left">分层元数据文件（Hierarchical Files）</td>
+<td align="left">表级锁 &#x2F; 原子指针切换</td>
+<td align="left">Snapshot Isolation、Serializable</td>
 </tr>
 </tbody></table>
-<br>
-
-<p>Delta Lake，Hudi和Iceberg都是使用MVCC（Multi-Version Concurrency Control）实现事务。元数据结构定义了哪些文件版本属于该表。当事务开始时，它会读取此元数据结构以获得表的快照，然后从该快照执行所有读取。事务通过原子更新元数据结构来提交。Delta Lake依赖底层存储服务通过put-if-absent等操作提供原子性（通过 DynamoDB 协调不支持合适操作的存储层），而Hudi和Iceberg使用 ZooKeeper中实现的表级锁、Hive MetaStore或 DynamoDB（AWS CTO在其博客文章<a target="_blank" rel="noopener" href="https://www.allthingsdistributed.com/2021/04/s3-strong-consistency.html">Diving Deep on S3 Consistency</a>博客上提到，Netflix使用<a target="_blank" rel="noopener" href="https://netflixtechblog.com/s3mper-consistency-in-the-cloud-b6a1076aa4f8">S3mper</a>，通过DynamoDB as a consistent store做协调，也提到S3要支持强一致了）。</p>
-<p>为了提供事务之间的隔离，Delta Lake、Hudi 和 Iceberg都使用了乐观并发控制。Iceberg和Hudi都采用了<a target="_blank" rel="noopener" href="https://pmg.csail.mit.edu/papers/adya-phd.pdf">Adya术语快照隔离</a>：事务始终从在它们开始时有效的已提交数据的快照中读取数据，并且只有在提交时没有已提交事务写入它们打算写入的数据时才能提交。Delta Lake与Iceberg都提供了Serializable的隔离级别，<a target="_blank" rel="noopener" href="https://iceberg.apache.org/javadoc/0.11.0/org/apache/iceberg/IsolationLevel.html">Iceberg默认是Snapshot Isolation</a>，Delta Lake默认是其<a target="_blank" rel="noopener" href="https://docs.databricks.com/optimizations/isolation-level.html#isolation-levels">特有的Write serializable隔离级别</a>。</p>
-<h3 id="Metadata-Management"><a href="#Metadata-Management" class="headerlink" title="Metadata Management"></a>Metadata Management</h3><p>查询规划时需要访问表的元数据（比如，所有表文件的names，sizes，每个文件的列统计信息），对象存储速度限制了查询速度，比如，S3的LIST操作一次只返回1000个keys。三种Lakehouse系统都将元数据文件在与实际数据文件一起存储。Listing元数据文件（数量比数据文件少得多）并从中读取元数据比直接从S3 listing数据文件（传统数据湖元数据在数据文件中）可以缩短查询规划的时间。 使用了两种元数据组织格式：表格格式和分层格式。</p>
+<p>三者都基于 MVCC（多版本并发控制）维护表快照：元数据结构定义当前版本包含哪些数据文件，事务启动时读取元数据获取快照并基于该快照读取，提交时原子更新元数据指向新版本。在原子提交的落点上，Delta Lake 优先依赖底层存储的 <code>put-if-absent</code> 等原子写能力（在不支持该原语的存储层则通过 DynamoDB 协调）；Hudi 和 Iceberg 则借助 ZooKeeper、Hive Metastore 或 DynamoDB 实现表级锁或原子指针替换（AWS CTO 在 <a target="_blank" rel="noopener" href="https://www.allthingsdistributed.com/2021/04/s3-strong-consistency.html">Diving Deep on S3 Consistency</a> 中也回顾了 Netflix 曾通过 <a target="_blank" rel="noopener" href="https://netflixtechblog.com/s3mper-consistency-in-the-cloud-b6a1076aa4f8">S3mper</a> 借助 DynamoDB 补齐 S3 一致性，直到 S3 正式支持强一致）。</p>
+<p>并发隔离方面，三者均采用乐观并发控制（OCC）。Iceberg 与 Hudi 遵循 <a target="_blank" rel="noopener" href="https://pmg.csail.mit.edu/papers/adya-phd.pdf">Adya 论文定义的快照隔离（Snapshot Isolation）</a>：事务读取启动时已提交的快照，仅当提交前没有其他已提交事务修改其写入范围时才允许提交。Delta Lake 与 Iceberg 均支持最高 Serializable 隔离级别，但默认值不同：<a target="_blank" rel="noopener" href="https://iceberg.apache.org/javadoc/0.11.0/org/apache/iceberg/IsolationLevel.html">Iceberg 默认采用 Snapshot Isolation</a>，而 Delta Lake 默认采用<a target="_blank" rel="noopener" href="https://docs.databricks.com/optimizations/isolation-level.html#isolation-levels">自定义的 Write Serializable 隔离级别</a>。</p>
+<h3 id="元数据管理：表式分布式扫描-vs-分层树单点裁剪"><a href="#元数据管理：表式分布式扫描-vs-分层树单点裁剪" class="headerlink" title="元数据管理：表式分布式扫描 vs 分层树单点裁剪"></a>元数据管理：表式分布式扫描 vs 分层树单点裁剪</h3><p>查询规划需要获取表的全量文件列表、大小及列级统计信息。由于 S3 <code>LIST</code> 单次仅返回 1000 个 key，直接列举数据文件会拖垮大表规划时间。三种表格式都将元数据文件与数据文件共置于对象存储中，避免扫描数据目录，但组织形态分化为<strong>表式结构（Tabular Format）</strong>与<strong>分层树结构（Hierarchical Format）</strong>两条路线：</p>
 <table>
 <thead>
 <tr>
-<th align="left"><big>Tabular Format</big></th>
-<th align="left"><big>Hierarchical Format</big></th>
+<th align="left">对比维度</th>
+<th align="left">表式元数据（Tabular Format）</th>
+<th align="left">分层元数据（Hierarchical Format）</th>
 </tr>
 </thead>
 <tbody><tr>
-<td align="left">Delta Lake, Hudi</td>
+<td align="left">代表系统</td>
+<td align="left">Delta Lake、Hudi</td>
 <td align="left">Iceberg</td>
 </tr>
 <tr>
-<td align="left"><br></td>
-<td align="left"></td>
+<td align="left">存储组织</td>
+<td align="left">将表元数据保存在独立的 Parquet&#x2F;Avro 表中</td>
+<td align="left">以 Avro 格式的 Manifest 文件树分层组织</td>
 </tr>
 <tr>
-<td align="left">Each table’s metadata stored in<br>a separate Parquet&#x2F;Avro table.</td>
-<td align="left">Each table’s metadata stored in a tree<br>of manifest files (in Avro).</td>
-</tr>
-<tr>
-<td align="left"><br></td>
-<td align="left"></td>
-</tr>
-<tr>
-<td align="left">Query planning is distributed.</td>
-<td align="left">Queries planned on a single node.</td>
-</tr>
-<tr>
-<td align="left"><br></td>
-<td align="left"></td>
+<td align="left">规划执行方式</td>
+<td align="left">分布式查询规划</td>
+<td align="left">单节点（Driver 侧）查询规划</td>
 </tr>
 </tbody></table>
-<p>Delta Lake和Hudi采用tabular format，lakehouse表的元数据存储在另一个特殊的表中：Hudi的元数据表和Delta Lake的transaction log checkpoint（Parquet和JSON格式的组合）。事务不直接写这种表，而是写日志记录，周期性的使用MOR（merge-on-read）策略将其合并到元数据表中。Iceberg采用hierarchical format，元数据分层存储在manifest文件中，底层中的每个文件存储一组数据文件的元数据，上层中的每个文件包含下层中一组清单文件的聚合元数据。这类似于表格格式，但上层充当表格索引。</p>
+<p>Delta Lake 和 Hudi 采用表式元数据：Hudi 维护内部 Metadata Table，Delta Lake 则由 JSON 事务日志与 Parquet Checkpoint 共同组成元数据表。写入事务不直接覆写整张元数据表，而是追加日志，再周期性按 Merge-on-Read（MoR）思路合并进元数据表&#x2F;Checkpoint。</p>
+<p>Iceberg 采用分层树结构：底层 Manifest File 记录一组数据文件的明细与列统计信息，上层 Manifest List 汇总多个 Manifest File 的分区上下界，充当元数据索引，减少规划时必须打开的底层 Manifest 数量。</p>
 <p><a><img src="https://iceberg.apache.org/img/iceberg-metadata.png" width="520" height="256" alt="ice"></a></p>
-<p><strong>批处理作业必须扫描元数据表以查找查询中涉及的所有文件，以便将它们用于查询规划。</strong>Delta Lake和Hudi采用分布式的方式进行查询规划，而Iceberg在单个节点上进行查询规划，该节点使用清单层次结构的上层作为索引，以最大限度地减少它必须对下层进行的读取次数</p>
-<h3 id="Data-Update-Strategies"><a href="#Data-Update-Strategies" class="headerlink" title="Data Update Strategies"></a>Data Update Strategies</h3><p>这三种表格式都支持CoW策略，因为大多数lakehouse工作负载都支持高读取性能。Iceberg和Hudi目前支持MoR，<a target="_blank" rel="noopener" href="https://github.com/delta-io/delta/issues/1367">Delta也计划支持它</a>。<a target="_blank" rel="noopener" href="https://docs.google.com/document/d/1448cKg0lGs9uR7QxXBlyP7B9euJCbMqqWaSjBZDMJF4/edit#heading=h.p74qmh3a6ets">Iceberg（以及未来的 Delta）MoR</a> 实现使用辅助“墓碑”文件来标记Parquet&#x2F;ORC数据文件中的记录。在查询时，这些逻辑删除记录被过滤掉。记录更新是通过对现有记录进行逻辑删除并将更新后的记录写入Parquet&#x2F;ORC 文件来实现的。相比之下，<a target="_blank" rel="noopener" href="https://hudi.apache.org/docs/concepts/#merge-on-read-table">MoR的Hudi</a>实现将所有记录级别的插入、删除和更新存储在基于行的 Avro 文件中。查询时Hudi在从Parquet文件读取数据时协调这些更改。值得一提的事，Hudi 默认情况下会通过键对摄取的数据进行重复数据删除和排序，因此即使在使用 MoR 时也会产生额外的写入延迟。</p>
-<table>
+<p><strong>批处理作业在规划阶段必须扫描元数据以定位全部目标数据文件。</strong> Delta Lake 和 Hudi 利用分布式计算框架并行扫描元数据表；Iceberg 则在单节点（Driver）上沿着 Manifest 树逐层裁剪，靠上层索引压缩下层读取量。</p>
+<h3 id="数据更新策略：Copy-on-Write-与-Merge-on-Read"><a href="#数据更新策略：Copy-on-Write-与-Merge-on-Read" class="headerlink" title="数据更新策略：Copy-on-Write 与 Merge-on-Read"></a>数据更新策略：Copy-on-Write 与 Merge-on-Read</h3><table>
 <thead>
 <tr>
-<th align="left"><big>Copy On Write</big></th>
-<th align="left"><big>Merge On Read</big></th>
+<th align="left">对比维度</th>
+<th align="left">Copy-on-Write（CoW）</th>
+<th align="left">Merge-on-Read（MoR）</th>
 </tr>
 </thead>
 <tbody><tr>
-<td align="left">Delta Lake, Iceberg, Hudi</td>
-<td align="left">Iceberg, Hude, Delta Lake (coming)</td>
+<td align="left">支持系统</td>
+<td align="left">Delta Lake、Iceberg、Hudi</td>
+<td align="left">Iceberg、Hudi、Delta Lake（规划中）</td>
 </tr>
 <tr>
-<td align="left"><br></td>
-<td align="left"></td>
+<td align="left">写入机制</td>
+<td align="left">定位包含待更新记录的文件并立即整文件重写</td>
+<td align="left">将变更写入辅助增量&#x2F;删除文件，查询时合并</td>
 </tr>
 <tr>
-<td align="left">Identify files containing records that<br>need updates, then eagerly rewrite them.</td>
-<td align="left">Write changes to auxiliary files,<br>reconcile at query time.</td>
-</tr>
-<tr>
-<td align="left"><br></td>
-<td align="left"></td>
-</tr>
-<tr>
-<td align="left">High write amplification, no read amplification.</td>
-<td align="left">Low write amplification, high read amplification.</td>
-</tr>
-<tr>
-<td align="left"><br></td>
-<td align="left"></td>
+<td align="left">读写放大权衡</td>
+<td align="left">写放大高，无读放大</td>
+<td align="left">写放大低，读放大高</td>
 </tr>
 </tbody></table>
-<h2 id="Benchmarking-Lakehouse-Systems"><a href="#Benchmarking-Lakehouse-Systems" class="headerlink" title="Benchmarking Lakehouse Systems"></a>Benchmarking Lakehouse Systems</h2><h3 id="Load-and-Query-Performance"><a href="#Load-and-Query-Performance" class="headerlink" title="Load and Query Performance"></a>Load and Query Performance</h3><p>Delta、Hudi和Iceberg在3TB TPC-DS上的端到端比较，将每个查询运行三次并报告运行时间中值。结果显示，Hudi的数据加载速度几乎慢了10倍。这是因为Hudi 针对<a target="_blank" rel="noopener" href="https://hudi.apache.org/docs/next/write_operations/">keyed upsert</a>更新插入进行了优化，而不是批量数据摄取，并且在数据加载期间进行了耗时的预处理，包括密钥唯一性检查和密钥重新分配。 总体而言，TPC-DS在Delta Lake上的查询速度比在Hudi上快1.4倍，在Delta Lake 上比在Iceberg上快 1.7 倍。 </p>
+<p>由于绝大多数分析负载偏向读多写少，三种表格式都支持 CoW。MoR 方面，Iceberg 与 Hudi 已落地支持，<a target="_blank" rel="noopener" href="https://github.com/delta-io/delta/issues/1367">Delta Lake 当时也已排期规划</a>。但两者在 MoR 的物理实现上截然不同：</p>
+<ul>
+<li>**<a target="_blank" rel="noopener" href="https://docs.google.com/document/d/1448cKg0lGs9uR7QxXBlyP7B9euJCbMqqWaSjBZDMJF4/edit#heading=h.p74qmh3a6ets">Iceberg（及 Delta 规划方案）的 MoR</a>**：写入辅助的“墓碑”删除文件（delete files）标记 Parquet&#x2F;ORC 数据文件中的失效行，读取时过滤这些逻辑删除记录；更新操作则拆解为对旧行写删除标记，同时将新行写入新的 Parquet&#x2F;ORC 文件。</li>
+<li>**<a target="_blank" rel="noopener" href="https://hudi.apache.org/docs/concepts/#merge-on-read-table">Hudi 的 MoR</a>**：将记录级的插入、更新与删除统一追加到基于行的 Avro 日志文件中，查询时在读取 Parquet 基础文件的同时在线合并 Avro 增量变更。需要注意，Hudi 默认在写入链路中按主键执行去重和排序，因此即便开启 MoR 也会产生额外的写入预处理延迟。</li>
+</ul>
+<h2 id="基准测试拆解：扫描吞吐、更新放大与元数据扩展性"><a href="#基准测试拆解：扫描吞吐、更新放大与元数据扩展性" class="headerlink" title="基准测试拆解：扫描吞吐、更新放大与元数据扩展性"></a>基准测试拆解：扫描吞吐、更新放大与元数据扩展性</h2><h3 id="3TB-TPC-DS-加载与查询性能"><a href="#3TB-TPC-DS-加载与查询性能" class="headerlink" title="3TB TPC-DS 加载与查询性能"></a>3TB TPC-DS 加载与查询性能</h3><p>论文在 3TB TPC-DS 上对 Delta Lake、Hudi 与 Iceberg 进行了端到端对比（每条查询运行 3 次取中位数）。在数据加载阶段，Hudi 的导入速度比对手慢了近 10 倍，原因在于 Hudi 默认面向 <a target="_blank" rel="noopener" href="https://hudi.apache.org/docs/next/write_operations/">keyed upsert</a> 优化而非纯批量导入，加载期间执行了昂贵的主键唯一性校验与按 key 重分布预处理。</p>
+<p>在整体查询耗时上，Delta Lake 比 Hudi 快 1.4 倍，比 Iceberg 快 1.7 倍。</p>
 <p><a data-flickr-embed="true" title="3tb-tpcds-dec2022"><img src="https://live.staticflickr.com/65535/52801269112_f0f3bab8dd.jpg" width="500" height="296" alt="3tb-tpcds-dec2022"/></a><script async src="//embedr.flickr.com/assets/client-code.js" charset="utf-8"></script></p>
-<p>重点分析两个重要的查询（Q90 &amp; Q67），在<big>Q90</big>这个查询上，Delta Lake与Hudi比有特别大的性能优势。<big>Q67</big>是总体上最重的查询（占总运行时间的8%）。<font color="red"><b>Spark在三种表格式上为这个两个查询生成了相同的查询计划，这3种lakehouse表格式之间的性能差异几乎完全由数据读取时间决定的</b></font>。</p>
+<p>拆解两条代表性重查询可以定位真实瓶颈：Q90 上 Delta Lake 对 Hudi 优势悬殊，Q67 则是整套负载中最重的查询（占总运行时间的 8%）。<strong>Spark 为这三条表格式上的 Q90 和 Q67 生成了完全相同的执行计划，因此三者之间的性能差距几乎完全由底层数据读取耗时决定。</strong></p>
 <table>
 <thead>
 <tr>
-<th align="center">Table Format</th>
-<th align="center">Q90 read cost (min)</th>
+<th align="center">表格式</th>
+<th align="center">Q90 读取耗时（min）</th>
 </tr>
 </thead>
 <tbody><tr>
@@ -370,36 +357,44 @@ SupportsRuntimeFiltering  -->  Scan</pre>
 <td align="center">18.8</td>
 </tr>
 </tbody></table>
-<p>
-
-<p><big><b>Delta Lake优于Hudi</b></big>，因为Hudi表的目标文件较小。 例如，Store Sales表的单个分区存储在Delta Lake中的一个128 MB文件中，但在Hudi中存储了22个8.3 MB文件。 这降低了列压缩的效率，并增加了TPC-DS 中常见的大表扫描的开销；例如，要读取Q90中的Web Sales Table，在Delta Lake中读取2128个文件（138 GB），在Hudi中必须读取18443个文件（186 GB）。 </p>
-<p>
-<big><b>Delta Lake优于Iceberg</b></big>，虽然两者读取的字节数相同，Iceberg在Spark中使用定制的Parquet Reader，它比Delta Lake和Hudi使用的默认Spark Parquet Reader慢很多（因为Iceberg对列删除和重命名的支持所需的定制化功能不在Apache Spark的内置 Parquet Reader中，所以Iceberg使用其定制的reader）。
-
-<p>对于Q68这样非常小的查询，性能瓶颈往往是查询规划中使用的元数据操作。由于我们报告的结果是连续三个运行的中值，这些查询在Hudi中是最快的，因为它缓存了查询计划。此外，由于Iceberg 使用Spark Data Source v2 (DSv2) API而不是Delta Lake和Hudi使用的Data Source v1 API (DSv1)，因此Spark偶尔会对存储在Iceberg中的数据生成与存储在Delta Lake或Hudi中的数据不同的查询计划。DSv2 API不太成熟，不会报告一些对查询计划有用的指标，因此这通常会导致Iceberg的查询计划性能较低。例如，在Q9中，Spark在Delta Lake和Hudi 中优化了一个具有cross-join的复杂聚合，但在 Iceberg中却没有，这导致了所有TPC-DS中最大的相对性能差异。</p>
-<h3 id="Update-Strategies"><a href="#Update-Strategies" class="headerlink" title="Update Strategies"></a>Update Strategies</h3><p>为了评估MoR于CoW更新策略的性能，运行了一个基于TPC-DS端到端的<em>data refresh maintenance</em>基准测试，以及一个综合的具有不同合并源大小的微基准测试。</p>
-<p><em>TPC-DS Refresh Benchmark</em></p>
-<p><a target="_blank" rel="noopener" href="https://www.tpc.org/tpc_documents_current_versions/pdf/tpc-ds_v2.1.0.pdf">TPC-DS基准规范</a>提供了一组模拟数据仓库维护的数据刷新操作。针对100 GB TPC-DS数据集评估了 Delta、Hudi和Iceberg。在所有系统中测试CoW，在Hudi和Iceberg中测试 MoR，因为Delta 2.2.0没有实现 MoR。该基准测试过程如下，</p>
+<p>导致读取耗时差出近 3 倍的根因各自不同：</p>
+<ul>
+<li><strong>Delta Lake 快于 Hudi（小文件与压缩率差异）</strong>：Hudi 生成的目标文件偏小。以 <code>store_sales</code> 表的单个分区为例，Delta Lake 存为 1 个 128 MB 文件，Hudi 则切分为 22 个 8.3 MB 文件。小文件削弱了列存压缩比，同时放大了大表扫描的文件打开与请求开销：Q90 扫描 <code>web_sales</code> 表时，Delta Lake 读取 2128 个文件（138 GB），Hudi 则必须读取 18443 个文件（186 GB）。</li>
+<li><strong>Delta Lake 快于 Iceberg（Parquet Reader 适配差异）</strong>：两者读取的物理字节数相同，但 Iceberg 为支持基于列 ID 的删列与重命名，在 Spark 中启用了自研定制 Parquet Reader，其向量化与解包吞吐明显低于 Delta Lake 与 Hudi 复用的 Spark 内置 Parquet Reader。</li>
+</ul>
+<p>而在 Q68 这类极轻量的短查询中，瓶颈转移到了查询规划的元数据开销上。由于测试取连续三次运行的中位数，Hudi 因缓存了查询计划反而最快。另外，引擎接入接口的成熟度也会直接改变执行计划：Iceberg 对接 Spark Data Source v2（DSv2）API，而 Delta Lake 与 Hudi 使用 Data Source v1（DSv1）；测试版本下的 DSv2 未向 Spark 优化器上报部分关键统计指标，导致 Spark 在 Iceberg 上偶尔生成劣化计划。例如 Q9 中，Spark 对 Delta Lake 和 Hudi 优化了包含 cross-join 的复杂聚合，却未对 Iceberg 触发该优化，制造了整套 TPC-DS 中最大的相对性能差距。</p>
+<h3 id="更新策略对比：TPC-DS-刷新负载与微基准交叉点"><a href="#更新策略对比：TPC-DS-刷新负载与微基准交叉点" class="headerlink" title="更新策略对比：TPC-DS 刷新负载与微基准交叉点"></a>更新策略对比：TPC-DS 刷新负载与微基准交叉点</h3><p>为了量化 CoW 与 MoR 的真实代价，论文设计了端到端的 TPC-DS 数据刷新维护测试与可控比例的合并微基准测试。</p>
+<p><strong>TPC-DS 100GB Refresh 基准</strong></p>
+<p>依据 <a target="_blank" rel="noopener" href="https://www.tpc.org/tpc_documents_current_versions/pdf/tpc-ds_v2.1.0.pdf">TPC-DS 基准规范</a> 的数仓刷新流程，在 100 GB 数据集上对三者测试 CoW，并在 Hudi 与 Iceberg 上测试 MoR（测试所用的 Delta 2.2.0 尚未实现 MoR）。实验步骤为：</p>
 <ol>
-<li>首先加载100 GB TPC-DS基础数据集</li>
-<li>然后运行五个示例查询（Q3、Q9、Q34、Q42 和 Q59）</li>
-<li>使用<code>MERGE INTO</code>操作更新行，共运行10次刷新（每次刷新原始数据集的3%）</li>
-<li>它在更新的表上重新运行五个示例查询。</li>
+<li>加载 100 GB TPC-DS 基础数据集；</li>
+<li>运行 5 条代表性查询（Q3、Q9、Q34、Q42、Q59）；</li>
+<li>通过 <code>MERGE INTO</code> 连续执行 10 轮数据刷新（每轮刷新占原始数据集的 3%）；</li>
+<li>在更新后的表上重跑上述 5 条查询。</li>
 </ol>
 <p><a data-flickr-embed="true" title="tpcds-refresh-dec2022"><img src="https://live.staticflickr.com/65535/52801834531_3c7a12aaf0_z.jpg" width="485" height="640" alt="tpcds-refresh-dec2022"/></a><script async src="//embedr.flickr.com/assets/client-code.js" charset="utf-8"></script></p>
-<p>结果如上图所示，显示了每个系统中刷新基准测试每个阶段的延迟，Hudi和Delta结果使用默认的EMR配置运行，没有任何变化。Iceberg 1.1.0 MoR在此基准测试中始终遇到S3连接超时错误，导致运行时间非常长。使用MoR的Iceberg 0.14.0后，它在连接限制增加的情况下表现良好。</p>
+<p>Hudi 与 Delta 均使用默认 EMR 配置运行；Iceberg 1.1.0 MoR 在该测试中持续触发 S3 连接超时导致耗时异常拉长，切回 Iceberg 0.14.0 MoR 并调高连接数上限后运行恢复正常。各阶段耗时呈现四项清晰规律：</p>
 <ul>
-<li>Hudi MoR中的合并比Hudi CoW中的合并快 1.3倍，代价是合并后查询速度慢3.2倍<br>-Hudi CoW和MoR 在初始加载期间的写入性能都很差，这是由于额外的预处理，以按key分布数据并重新平衡写入文件大小</li>
-<li>Delta在合并和读取方面的性能具有竞争力，尽管仅使用 CoW，这是由于生成更少的文件、更快的扫描和更优化的MERGE命令的组合</li>
-<li>Iceberg 版本 0.14.0中带有MoR的合并比CoW快1.4 倍</li>
-<li>表模式之间（MoR vs CoW）的合并后查询性能保持相似</li>
+<li>Hudi MoR 的 <code>MERGE</code> 比 Hudi CoW 快 1.3 倍，但代价是合并后的查询延迟慢了 3.2 倍。</li>
+<li>Hudi 无论 CoW 还是 MoR，在初始加载阶段写入均明显偏慢，仍受制于主键分布与文件大小均衡预处理。</li>
+<li>Delta Lake 虽仅用 CoW，但在合并与查询两项上均保持竞争力，受益于更少的文件数、更快的内置扫描器以及深度优化的 <code>MERGE</code> 实现。</li>
+<li>Iceberg 0.14.0 中 MoR 的合并速度比 CoW 快 1.4 倍，且该负载下 MoR 与 CoW 合并后的查询耗时基本持平。</li>
 </ul>
-<p><em>Merge Microbenchmark</em></p>
-<p>生成的TPC-DS 刷新数据没有可配置的比例参数，为了更好地理解刷新大小对合并和查询性能的影响，使用独立的微基准测试Iceberg CoW 1.1.0和Iceberg MoR 1.1.0。 加载一个包含四列的合成表，然后从一个随机抽样的表中应用单个合并，该表具有基表大小的可配置部分。除了合并操作的延迟之外，还比较了合并后查询的减速。对于评估的每个合并规模，50% 的行是插入行，50%是更新行。</p>
+<p><strong>可控更新比例的 Merge 微基准</strong></p>
+<p>由于 TPC-DS 刷新数据无法自由调节变更比例，论文额外在 100 GB 四列合成表上对比了 Iceberg 1.1.0 CoW 与 MoR。实验从随机抽样源表向基表执行单次 <code>MERGE</code>（更新占比从基表规模的 0.0001% 梯度拉升至 0.1%，其中 50% 为插入、50% 为更新），同时记录合并耗时与合并后查询延迟。</p>
 <p><a data-flickr-embed="true" title="micro-merge-dec2022"><img src="https://live.staticflickr.com/65535/52802083484_9e5c725b97.jpg" width="520" height="280" alt="micro-merge-dec2022"/></a><script async src="//embedr.flickr.com/assets/client-code.js" charset="utf-8"></script></p>
-<p>上图显示了100 GB基准测试的结果。此测试使用单个表中包含四列的合成数据集。在这次运行中，生成了一个 100GB 的数据集，比较了一系列更新大小的合并时间和合并后查询时间。更新大小的范围从数据集大小的0.0001%到数据集大小的0.1%。MoR合并时间在更新100,000行时开始优于CoW。正如预期的那样，由于读取放大，合并后的查询延迟对于读取时合并比写入时复制要高得多。</p>
-<h3 id="Impact-of-Distributed-Metadata-Processing"><a href="#Impact-of-Distributed-Metadata-Processing" class="headerlink" title="Impact of Distributed Metadata Processing"></a>Impact of Distributed Metadata Processing</h3><p>为了评估Lakehouse元数据处理策略对存储在许多文件中的大表的性能影响。我们生成TPC-DS数据（来自 store_sales表）并将其存储在Delta Lake和Iceberg的不同数量的10 MB文件（1K到 200K文件，或10 GB到2 TB的总数据）中。选择这两个系统来对比它们不同的元数据访问策略：Delta Lake通过在Spark上运行分布式元数据处理，而Iceberg在单个节点上运行它。为了隔离元数据操作的影响，我们使用了三个具有高选择性的查询：一个访问单个行，一个访问单个分区，一个只访问包含特定值的行（这允许两个系统最小化使用扫描的文件数量zone maps）。测量查询启动时间（定义为提交查询到第一个数据扫描作业开始执行之间经过的时间）和总查询执行时间。 所有测量值均取自热启动，作为三个运行的中值。在下图中绘制了结果。对于这些选择性查询，元数据访问策略对性能有很大影响，并且是更大表的瓶颈。具体来说，虽然Iceberg的单节点查询计划对于较小的表表现更好，但Delta Lake的分布式计划扩展性更好，并且对于 200K 文件表的性能提高了7-12 倍。</p>
+<p>在 100 GB 合成数据集上，当更新规模达到 100,000 行附近时，MoR 的合并耗时开始反超 CoW；但受读放大拖累，MoR 在合并后的查询延迟显著高于 CoW。</p>
+<h3 id="大规模文件下的分布式元数据处理对比"><a href="#大规模文件下的分布式元数据处理对比" class="headerlink" title="大规模文件下的分布式元数据处理对比"></a>大规模文件下的分布式元数据处理对比</h3><p>为隔离元数据规划策略对超多文件大表的影响，实验用 TPC-DS <code>store_sales</code> 数据构造了 1K 至 200K 个 10 MB 文件（总规模 10 GB 到 2 TB），专门对比采用 Spark 分布式元数据规划的 Delta Lake 与采用单节点 Manifest 规划的 Iceberg。测试选用 3 条高选择性查询（点查单行、读取单分区、按特定值过滤，两者都可利用 zone maps 将实际扫描的数据文件压到极少），热启动下运行三次取中位数，分别度量查询启动时间（提交到首个数据扫描作业启动的间隔）与总执行时间。</p>
 <p><a data-flickr-embed="true" title="large-file-count-dec2022"><img src="https://live.staticflickr.com/65535/52801269087_aff133aaa7_z.jpg" width="640" height="350" alt="large-file-count-dec2022"/></a><script async src="//embedr.flickr.com/assets/client-code.js" charset="utf-8"></script></p>
+<p>对于高选择性查询，文件数膨胀后元数据规划直接成为主瓶颈：在文件数较少的小表上，Iceberg 单节点直接读 Manifest 树的固定启动开销更低，表现优于需要起分布式任务的 Delta Lake；但文件数攀升到 200K 量级后，单节点元数据解析遇到扩展瓶颈，Delta Lake 的分布式元数据规划反超 7–12 倍。</p>
+<h2 id="架构取舍与选型边界"><a href="#架构取舍与选型边界" class="headerlink" title="架构取舍与选型边界"></a>架构取舍与选型边界</h2><p>这篇论文的价值不只在于给出三家表格式的跑分对比，更在于把基准差异还原到了四个具体的架构接缝上：</p>
+<ol>
+<li><strong>元数据规划的固定开销 vs 扩展性接缝</strong>：Iceberg 的分层 Manifest 树在 Driver 单节点完成裁剪，小表与中表免去了分布式任务调度延迟；Delta Lake 的表式日志 + Spark 分布式扫描在 200K 文件量级凭借并行度反超 7–12 倍，但代价是小查询存在更高的分布式启动基线。</li>
+<li><strong>数据更新的写放大 vs 读放大接缝</strong>：CoW 把代价留在写入路径换取查询零合并开销；MoR（删除文件或行存日志）压低了高频更新的写入延迟，却会持续累积读放大并强依赖后台 Compaction 兜底，Hudi 更在写入默认链路叠加了主键去重排序成本。</li>
+<li><strong>计算引擎适配层的隐性损耗</strong>：3TB TPC-DS 的实测表明，表格式规范本身并不是唯一变量。Iceberg 在 Spark 中因列 ID 演进引入的定制 Parquet Reader，以及 DSv2 尚未暴露完整统计信息，在扫描路径和计划生成上直接带来了可观的性能差（例如 Q9 缺失 cross-join 聚合优化与 Q90 扫描耗时接近三倍）。评估表格式性能必须明确对应的引擎版本、Reader 实现与连接器接口（DSv1 vs DSv2），不能脱离计算引擎空谈格式优劣。</li>
+<li><strong>并发隔离与对象存储原语依赖</strong>：三者虽然都采用 MVCC + OCC，但原子提交的锚点不同。Delta Lake 押注底层存储的 <code>put-if-absent</code>（无原生支持时退回 DynamoDB 锁协调），Hudi 和 Iceberg 则通过表级锁（ZooKeeper &#x2F; HMS &#x2F; DynamoDB）实现原子切换；默认隔离级别上 Delta Lake 为 Write Serializable、Iceberg 为 Snapshot Isolation，选型时须核对业务对并发读写冲突和写入串行化语义的实际要求。</li>
+<li><strong>负载适用边界</strong>：批量大表导入与以重扫描为主的数仓负载中，控制合理文件大小（如 128 MB 量级）与贴合引擎原生 Reader 的 CoW 路线综合表现更稳；高频小批量主键更新场景（尤其更新规模超过十万行量级后）则需权衡 MoR 的写入收益与合并后查询退化，并把后台 Compaction 成本纳入整体评估。</li>
+</ol>
 <h2 id="References"><a href="#References" class="headerlink" title="References"></a>References</h2><ul>
 <li><a target="_blank" rel="noopener" href="https://iceberg.apache.org/javadoc/0.11.0/org/apache/iceberg/IsolationLevel.html">https://iceberg.apache.org/javadoc/0.11.0/org/apache/iceberg/IsolationLevel.html</a></li>
 <li><a target="_blank" rel="noopener" href="https://docs.databricks.com/optimizations/isolation-level.html#isolation-levels">https://docs.databricks.com/optimizations/isolation-level.html#isolation-levels</a></li>
@@ -441,7 +436,7 @@ SupportsRuntimeFiltering  -->  Scan</pre>
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%83%8C%E6%99%AF"><span class="toc-number">1.</span> <span class="toc-text">背景</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#What-Is-A-Lakehouse"><span class="toc-number">1.1.</span> <span class="toc-text">What Is A Lakehouse</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Lakehouse%E7%B3%BB%E7%BB%9F%E9%9D%A2%E4%B8%B4%E7%9A%84%E6%8C%91%E6%88%98"><span class="toc-number">1.2.</span> <span class="toc-text">Lakehouse系统面临的挑战</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Lakehouse-Systems-Design"><span class="toc-number">2.</span> <span class="toc-text">Lakehouse Systems Design</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Transaction-Coordination"><span class="toc-number">2.1.</span> <span class="toc-text">Transaction Coordination</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Metadata-Management"><span class="toc-number">2.2.</span> <span class="toc-text">Metadata Management</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Data-Update-Strategies"><span class="toc-number">2.3.</span> <span class="toc-text">Data Update Strategies</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Benchmarking-Lakehouse-Systems"><span class="toc-number">3.</span> <span class="toc-text">Benchmarking Lakehouse Systems</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Load-and-Query-Performance"><span class="toc-number">3.1.</span> <span class="toc-text">Load and Query Performance</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Update-Strategies"><span class="toc-number">3.2.</span> <span class="toc-text">Update Strategies</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Impact-of-Distributed-Metadata-Processing"><span class="toc-number">3.3.</span> <span class="toc-text">Impact of Distributed Metadata Processing</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#References"><span class="toc-number">4.</span> <span class="toc-text">References</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Lakehouse-%E8%A1%A8%E6%A0%BC%E5%BC%8F%E7%9A%84%E4%B8%89%E9%A1%B9%E6%A0%B8%E5%BF%83%E8%AE%BE%E8%AE%A1%E6%9D%83%E8%A1%A1"><span class="toc-number">1.</span> <span class="toc-text">Lakehouse 表格式的三项核心设计权衡</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Delta-Lake%E3%80%81Hudi-%E4%B8%8E-Iceberg-%E6%9E%B6%E6%9E%84%E5%AF%B9%E6%AF%94"><span class="toc-number">2.</span> <span class="toc-text">Delta Lake、Hudi 与 Iceberg 架构对比</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%8B%E5%8A%A1%E5%8D%8F%E8%B0%83%EF%BC%9AMVCC%E3%80%81%E4%B9%90%E8%A7%82%E5%B9%B6%E5%8F%91%E4%B8%8E%E5%8E%9F%E5%AD%90%E6%8F%90%E4%BA%A4%E5%8E%9F%E8%AF%AD"><span class="toc-number">2.1.</span> <span class="toc-text">事务协调：MVCC、乐观并发与原子提交原语</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%83%E6%95%B0%E6%8D%AE%E7%AE%A1%E7%90%86%EF%BC%9A%E8%A1%A8%E5%BC%8F%E5%88%86%E5%B8%83%E5%BC%8F%E6%89%AB%E6%8F%8F-vs-%E5%88%86%E5%B1%82%E6%A0%91%E5%8D%95%E7%82%B9%E8%A3%81%E5%89%AA"><span class="toc-number">2.2.</span> <span class="toc-text">元数据管理：表式分布式扫描 vs 分层树单点裁剪</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E6%9B%B4%E6%96%B0%E7%AD%96%E7%95%A5%EF%BC%9ACopy-on-Write-%E4%B8%8E-Merge-on-Read"><span class="toc-number">2.3.</span> <span class="toc-text">数据更新策略：Copy-on-Write 与 Merge-on-Read</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9F%BA%E5%87%86%E6%B5%8B%E8%AF%95%E6%8B%86%E8%A7%A3%EF%BC%9A%E6%89%AB%E6%8F%8F%E5%90%9E%E5%90%90%E3%80%81%E6%9B%B4%E6%96%B0%E6%94%BE%E5%A4%A7%E4%B8%8E%E5%85%83%E6%95%B0%E6%8D%AE%E6%89%A9%E5%B1%95%E6%80%A7"><span class="toc-number">3.</span> <span class="toc-text">基准测试拆解：扫描吞吐、更新放大与元数据扩展性</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3TB-TPC-DS-%E5%8A%A0%E8%BD%BD%E4%B8%8E%E6%9F%A5%E8%AF%A2%E6%80%A7%E8%83%BD"><span class="toc-number">3.1.</span> <span class="toc-text">3TB TPC-DS 加载与查询性能</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9B%B4%E6%96%B0%E7%AD%96%E7%95%A5%E5%AF%B9%E6%AF%94%EF%BC%9ATPC-DS-%E5%88%B7%E6%96%B0%E8%B4%9F%E8%BD%BD%E4%B8%8E%E5%BE%AE%E5%9F%BA%E5%87%86%E4%BA%A4%E5%8F%89%E7%82%B9"><span class="toc-number">3.2.</span> <span class="toc-text">更新策略对比：TPC-DS 刷新负载与微基准交叉点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%A7%E8%A7%84%E6%A8%A1%E6%96%87%E4%BB%B6%E4%B8%8B%E7%9A%84%E5%88%86%E5%B8%83%E5%BC%8F%E5%85%83%E6%95%B0%E6%8D%AE%E5%A4%84%E7%90%86%E5%AF%B9%E6%AF%94"><span class="toc-number">3.3.</span> <span class="toc-text">大规模文件下的分布式元数据处理对比</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%89%E5%9E%8B%E8%BE%B9%E7%95%8C"><span class="toc-number">4.</span> <span class="toc-text">架构取舍与选型边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#References"><span class="toc-number">5.</span> <span class="toc-text">References</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">

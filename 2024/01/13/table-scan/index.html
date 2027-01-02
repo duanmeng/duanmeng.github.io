@@ -6,15 +6,15 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="HandheldFriendly" content="True">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="大神Orri Erling关于TableScan的一篇文章，非常不错，所以全文翻译了。  What Is Table Scan表扫描，表面上听起来似乎微不足道且乏味。只是简单地从头到尾读取一大堆记录，有什么特别的呢？索引和其他类型的物理设计不是更有趣吗？随着数据量的增长，列式表扫描变得越来越突出。列式扫描是一个相当安全的基线操作：写入数据的成本很低，读取它的成本是可预测的。使表扫描成为主要操作的">
+    <meta name="description" content="原文为 Presto &#x2F; Velox 核心架构师 Orri Erling 发表在 PrestoDB 官方博客的表扫描设计经典文章，系统拆解了列式扫描中过滤下推、列序重排、嵌套类型定位过滤与自适应批次控制等核心原则。以下保留原文结构完整译出，并在文末补充架构接缝评注。  为什么列式表扫描远不只是顺序读文件表扫描（Table Scan）表面上看起来平淡无奇：把一堆记录从头读到尾，似乎远不如">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Everything You Always Wanted To Do in Table Scan">
 <meta property="og:url" content="https://duanmeng.github.io/2024/01/13/table-scan/index.html">
 <meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="大神Orri Erling关于TableScan的一篇文章，非常不错，所以全文翻译了。  What Is Table Scan表扫描，表面上听起来似乎微不足道且乏味。只是简单地从头到尾读取一大堆记录，有什么特别的呢？索引和其他类型的物理设计不是更有趣吗？随着数据量的增长，列式表扫描变得越来越突出。列式扫描是一个相当安全的基线操作：写入数据的成本很低，读取它的成本是可预测的。使表扫描成为主要操作的">
+<meta property="og:description" content="原文为 Presto &#x2F; Velox 核心架构师 Orri Erling 发表在 PrestoDB 官方博客的表扫描设计经典文章，系统拆解了列式扫描中过滤下推、列序重排、嵌套类型定位过滤与自适应批次控制等核心原则。以下保留原文结构完整译出，并在文末补充架构接缝评注。  为什么列式表扫描远不只是顺序读文件表扫描（Table Scan）表面上看起来平淡无奇：把一堆记录从头读到尾，似乎远不如">
 <meta property="og:locale" content="en_US">
 <meta property="article:published_time" content="2024-01-13T08:04:53.000Z">
-<meta property="article:modified_time" content="2026-09-18T06:32:14.366Z">
+<meta property="article:modified_time" content="2027-01-02T09:40:21.992Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="QueryExecution">
 <meta property="article:tag" content="data">
@@ -96,7 +96,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#What-Is-Table-Scan"><span class="toc-number">1.</span> <span class="toc-text">What Is Table Scan</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Structure-of-ORC"><span class="toc-number">2.</span> <span class="toc-text">Structure of ORC</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Logical-Steps-in-Scanning-a-Table"><span class="toc-number">3.</span> <span class="toc-text">Logical Steps in Scanning a Table</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%8D%E5%90%8C%E7%B1%BB%E5%9E%8B%E7%9A%84%E8%BF%87%E6%BB%A4%E5%99%A8"><span class="toc-number">4.</span> <span class="toc-text">不同类型的过滤器</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%87%E6%BB%A4%E5%99%A8%E5%92%8C%E5%88%97%E9%A1%BA%E5%BA%8F"><span class="toc-number">5.</span> <span class="toc-text">过滤器和列顺序</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B5%8C%E5%A5%97%E7%BB%93%E6%9E%84%EF%BC%9A%E5%88%97%E8%A1%A8%E3%80%81%E6%98%A0%E5%B0%84%E5%92%8C%E7%BB%93%E6%9E%84"><span class="toc-number">6.</span> <span class="toc-text">嵌套结构：列表、映射和结构</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%80%82%E5%BA%94%E6%80%A7"><span class="toc-number">7.</span> <span class="toc-text">适应性</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">8.</span> <span class="toc-text">Reference</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E5%88%97%E5%BC%8F%E8%A1%A8%E6%89%AB%E6%8F%8F%E8%BF%9C%E4%B8%8D%E5%8F%AA%E6%98%AF%E9%A1%BA%E5%BA%8F%E8%AF%BB%E6%96%87%E4%BB%B6"><span class="toc-number">1.</span> <span class="toc-text">为什么列式表扫描远不只是顺序读文件</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ORC-%E6%96%87%E4%BB%B6%E7%BB%93%E6%9E%84%E4%B8%8E%E5%88%97%E8%AF%BB%E5%8F%96%E5%99%A8%E5%B1%82%E6%AC%A1"><span class="toc-number">2.</span> <span class="toc-text">ORC 文件结构与列读取器层次</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%A1%A8%E6%89%AB%E6%8F%8F%E7%9A%84%E9%80%BB%E8%BE%91%E6%89%A7%E8%A1%8C%E6%AD%A5%E9%AA%A4"><span class="toc-number">3.</span> <span class="toc-text">表扫描的逻辑执行步骤</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%87%E6%BB%A4%E5%99%A8%E7%9A%84%E4%B8%89%E7%B1%BB%E5%BD%A2%E6%80%81"><span class="toc-number">4.</span> <span class="toc-text">过滤器的三类形态</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E6%80%81%E8%BF%87%E6%BB%A4%E9%87%8D%E6%8E%92%E4%B8%8E%E5%88%97%E8%AF%BB%E5%8F%96%E9%A1%BA%E5%BA%8F"><span class="toc-number">5.</span> <span class="toc-text">动态过滤重排与列读取顺序</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B5%8C%E5%A5%97%E7%BB%93%E6%9E%84%EF%BC%88Struct%E3%80%81List%E3%80%81Map%EF%BC%89%E7%9A%84%E7%B2%BE%E5%87%86%E5%AE%9A%E4%BD%8D%E8%BF%87%E6%BB%A4"><span class="toc-number">6.</span> <span class="toc-text">嵌套结构（Struct、List、Map）的精准定位过滤</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%90%E8%A1%8C%E6%97%B6%E8%87%AA%E9%80%82%E5%BA%94%EF%BC%9A%E8%BF%87%E6%BB%A4%E9%A1%BA%E5%BA%8F%E4%B8%8E%E5%86%85%E5%AD%98%E5%8F%97%E6%8E%A7%E7%9A%84%E6%89%B9%E6%AC%A1%E5%A4%A7%E5%B0%8F"><span class="toc-number">7.</span> <span class="toc-text">运行时自适应：过滤顺序与内存受控的批次大小</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%AF%91%E5%90%8E%E8%AF%84%E6%B3%A8%EF%BC%9A%E6%89%AB%E6%8F%8F%E5%B1%82%E7%9A%84%E6%8E%A5%E7%BC%9D%E4%B8%8E%E5%B7%A5%E7%A8%8B%E5%8F%96%E8%88%8D"><span class="toc-number">8.</span> <span class="toc-text">译后评注：扫描层的接缝与工程取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">9.</span> <span class="toc-text">Reference</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -188,55 +188,72 @@
 
   <div class="content" itemprop="articleBody">
     <blockquote>
-<p>大神Orri Erling关于TableScan的一篇文章，非常不错，所以全文翻译了。</p>
+<p>原文为 Presto &#x2F; Velox 核心架构师 Orri Erling 发表在 PrestoDB 官方博客的表扫描设计经典文章，系统拆解了列式扫描中过滤下推、列序重排、嵌套类型定位过滤与自适应批次控制等核心原则。以下保留原文结构完整译出，并在文末补充架构接缝评注。</p>
 </blockquote>
-<h2 id="What-Is-Table-Scan"><a href="#What-Is-Table-Scan" class="headerlink" title="What Is Table Scan"></a>What Is Table Scan</h2><p>表扫描，表面上听起来似乎微不足道且乏味。只是简单地从头到尾读取一大堆记录，有什么特别的呢？索引和其他类型的物理设计不是更有趣吗？随着数据量的增长，列式表扫描变得越来越突出。列式扫描是一个相当安全的基线操作：写入数据的成本很低，读取它的成本是可预测的。使表扫描成为主要操作的另一个因素是数据仓库中无处不在的非规范化。这一点由于列表、映射和其他非第一范式数据的普遍使用而进一步加剧。</p>
-<p>表扫描的理论和实践，主要是常识和系统性应用的原则：不要做额外的工作，总是批量地做你所做的工作。许多系统，如谷歌的BigQuery，都实现了这里概述的一些优化。然而，在大数据世界中，做到所有这些还远未普及，因此有必要将这些全部展示出来，并在Presto之上实现一个模型。我们在这里讨论的是ORC格式，但同样的原则也适用于被拆分成列的Parquet或JSON。</p>
-<p>我们将演示分为几个部分：</p>
+<h2 id="为什么列式表扫描远不只是顺序读文件"><a href="#为什么列式表扫描远不只是顺序读文件" class="headerlink" title="为什么列式表扫描远不只是顺序读文件"></a>为什么列式表扫描远不只是顺序读文件</h2><p>表扫描（Table Scan）表面上看起来平淡无奇：把一堆记录从头读到尾，似乎远不如索引和其他物理存储设计有趣。但随着数据规模膨胀，列式表扫描已经成为分析查询中最核心的基础算子：它写入成本低、读取成本高度可预测，而且现代数据仓库中普遍存在的反规范化建模（大量使用 <code>List</code>、<code>Map</code>、<code>Struct</code> 等非第一范式嵌套数据）进一步把计算重心推向了扫描层。</p>
+<p>做好表扫描靠的是常识与系统化纪律：<strong>不做任何多余的工作，把所有必须做的工作批量化执行</strong>。Google BigQuery 等系统已经落地了其中多项优化，但在开源大数据生态中仍远未普及，因此有必要把完整方法论在 Presto 上系统实现出来。下文以 ORC 格式为例展开讨论，但同样的设计原则完全适用于 Parquet 或按列拆分的 JSON。</p>
+<p>整个问题可以拆解为五个层次：</p>
 <ul>
-<li>数据的逻辑结构以及要应用到其上的操作。产生结果所必需的严格步骤是什么？</li>
-<li>与简单实现相比，性能提升了多少？</li>
-<li>实现是如何工作的，存在哪些困难和权衡？</li>
-<li>执行的物理方面。我们何时受CPU限制，何时受IO限制？我们如何调度IO，以及在一个越来越关注分离存储的世界中，我们从中获得了什么？</li>
-<li>关于文件格式我们能说些什么？使用案例的演化压力是什么？元数据又如何？</li>
+<li>数据的逻辑层次以及施加其上的操作：产出查询结果究竟需要哪些不可或缺的步骤？</li>
+<li>相比朴素实现能带来多少性能提升？</li>
+<li>具体实现如何工作，存在哪些工程难点与权衡？</li>
+<li>执行的物理层面：何时受 CPU 限制、何时受 I&#x2F;O 限制？在存算分离架构下如何调度与预取 I&#x2F;O？</li>
+<li>对文件格式与元数据的反推启示：真实业务负载正在向文件格式施加哪些演进压力？</li>
 </ul>
-<p>理想的表扫描可以用以下基本原理来描述：</p>
+<p>在逻辑层面，理想的表扫描遵循四条基本准则：</p>
 <ul>
-<li>不要物化不在结果中的数据</li>
-<li>只读取严格必要产生结果的数据</li>
-<li>尽早过滤，首先运行最有效的过滤器</li>
-<li>以可预测大小的块产生输出，并在固定内存中运行</li>
+<li>绝不物化最终结果不需要的数据；</li>
+<li>仅读取产出结果严格必需的列与字节；</li>
+<li>尽早过滤，且优先执行单位成本裁剪率最高的过滤器；</li>
+<li>在固定内存预算内以可预测大小的批次产出输出。</li>
 </ul>
-<p>这是逻辑方面。物理方面是关于如何最大限度地利用IO，读取正确的块大小，并提前于需求进行，以便数据在被访问之前已经到达。接下来，我们将从原则层面审视这个问题。在随后的文章中，我们将探讨物理实现的实际情况以及实现这些所需的要素。</p>
-<h2 id="Structure-of-ORC"><a href="#Structure-of-ORC" class="headerlink" title="Structure of ORC"></a>Structure of ORC</h2><p>ORC将数据划分为条带(stripes)和行组，通常每个组有10,000行，但如果行很宽，有时候可能更少。宽行的常见情况来自于映射和列表，这些可能每行有多达几千个嵌套值。一个条带是几个行组。任何特定列的编码在条带级别上设置。例如，一个列可能在一个条带中以字典形式编码，在另一个条带中以值序列的形式编码，这取决于数据的属性。</p>
-<p>列由流(streams)组成。一个流对应于ORC文件中的一个连续区域。流由压缩块组成，这些块是高达256K的原始数据，可能会也可能不会使用流压缩如gzip、ZSTD或Snappy进行压缩。不同的流对列的不同方面进行编码，例如空值、长度和数据本身。</p>
-<p>读取ORC文件涉及每个列的读取器。这些读取器形成了一个类层次结构。实际上，一些读取器封装了读取器的树，因为我们有像列表、映射和结构这样的结构化类型。</p>
-<p>我们区分以下抽象超类：</p>
-<p>列读取器（Column reader） — 封装了跟踪空值和长度的通用逻辑。<br>空包装器（Null wrapper） — 具有复杂内部结构的流的超类，适用于非空值。<br>重复（Repeated ） — 列表和映射的通用超类。这处理与一个顶层行有多个嵌套行相关的逻辑。<br>变体（Variant） — 封装了可能用于一个列的不同条带的选择的交替读取器。例如，字符串读取器是一个变体，它包装了直接和字典字符串读取器。</p>
-<p>实际的流读取器对应于SQL数据类型，如数字和字符串。三种结构化类型，列表、映射和结构，包装了一个或多个任意类型的读取器。列表有一个用于重复数据的嵌套读取器。结构有一个用于每个成员的读取器，映射有一个用于键（字符串或数字）的嵌套读取器和另一个用于值的读取器。像列表在映射中，映射在结构中，结构在列表中这样的组合经常出现。</p>
-<h2 id="Logical-Steps-in-Scanning-a-Table"><a href="#Logical-Steps-in-Scanning-a-Table" class="headerlink" title="Logical Steps in Scanning a Table"></a>Logical Steps in Scanning a Table</h2><p>Presto工作节点接收到要扫描的条带（stripe）。它查看行组元数据以确定是否可以基于元数据排除行组，实际上通常是列的最小&#x2F;最大值。由于数据很少排序或以其他方式相关联，因此跳过整个行组是罕见的。</p>
-<p>Presto表扫描然后定位到行组的开头。</p>
-<p>扫描涉及多个列。对于每个列，我们要么评估一个过滤器并产生过滤器为真的行号集合，要么检索合格集中每行的值。我们也可以做两者，这种情况下，过滤器首先进行。如果列具有结构，即是一个列表、映射或结构，可能有子字段上的过滤器，并且只有查询引用的子字段的一部分。子字段是结构的成员，列表中的特定索引，映射中的特定键，或者可能指的是列表或映射中的元素数量。</p>
-<p>起初，我们有过滤器的选择。有些过滤器可能与任何列无关，例如在随机抽样的情况下。如果我们有这样，这些将产生要扫描的初始行集。否则，初始集是行组的一部分。这个分数的大小取决于数据的宽度和目标批处理大小。因此，我们有一个初始的行选择集。这称为合格集，并且随着我们评估过滤器将被限制。</p>
-<h2 id="不同类型的过滤器"><a href="#不同类型的过滤器" class="headerlink" title="不同类型的过滤器"></a>不同类型的过滤器</h2><p>在实践中，大多数过滤器是单个列和文字之间的比较。文字可以是单个值、一组范围或IN列表。大多数时间过滤器是AND在一起的。每个顶级AND的项称为顶级连接词。大多数连接词是列和文字的比较。这些在它们自己的类别中可以独立评估，当解码列的表示时。在Presto上下文中，我们称这些为元组域过滤器。下一个最常见的过滤器是对列的表达式，例如对列进行正则表达式匹配或JSON字段提取。最后，有些情况是依赖于多列的表达式，例如<code>discount &gt; 0.08 OR comment LIKE ‘%special price%’</code>。OR的两个操作数（析取项）可能合理地在列本身上进行评估，但是OR使这成为一个两列表达式。一个更常见的多列过滤器的例子是哈希连接探针下推到扫描中，带有多部分键。我们将在后面回到这一点。</p>
-<h2 id="过滤器和列顺序"><a href="#过滤器和列顺序" class="headerlink" title="过滤器和列顺序"></a>过滤器和列顺序</h2><p>SQL没有指定评估过滤器的顺序。所有连接词都为真的行是选择的结果。大多数过滤器都定义在一列的所有值上；因此，错误很少见。然而，有些过滤器可能会产生错误，例如除以零，在这些情况下，不同的过滤器顺序可能有不同的错误行为。</p>
-<p>Presto在初始状态下按原始查询的顺序从左到右评估复杂过滤器，并发出第一行出现错误的最左边的错误信号。我们将其更改为根据它们的性能重新排序过滤器，并在没有假过滤器的第一行上发出第一个错误信号。</p>
-<p>有了这个定义，我们现在可以完全自由地重新排列过滤器，以便我们尽可能早地获得最多的选择。过滤器的成本函数是<code>time / (rows_in / rows_out)</code>。值越低，过滤器越好。因此，我们可以按这个分数对所有过滤器进行排序，并且由于我们可以独立地并且以任意顺序读取列，我们可以根据过滤器的顺序重新排列列的顺序。唯一的限制是多列过滤器不能早于其最后一个操作数放置。</p>
-<p>理论上解决这个排序问题的完整解决方案将类似于查询连接顺序选择，我们对所有可能的排列运行成本模型。在实践中，一些更简单的东西同样有效，例如首先按成本升序放置所有单列过滤器，然后在依赖此列的最后一个列之后放置所有多列过滤器，从最便宜的开始。如果过滤器依赖的列还没有放置在集合中，就添加它。放置完所有过滤器后，我们首先放置所有未过滤的列，最宽的列先放。</p>
-<h2 id="嵌套结构：列表、映射和结构"><a href="#嵌套结构：列表、映射和结构" class="headerlink" title="嵌套结构：列表、映射和结构"></a>嵌套结构：列表、映射和结构</h2><p>扫描结构就像扫描一组顶级列。结构内列不能仅仅被视为常规顶级列的原因是它们都共享一个结构级别的空指示器。在结构内，与顶级列之间完全相同的过滤器顺序选择是可能的。因此，读取结构首先从结构级别的行号合格集开始。这被转换为结构成员级别的行号集合。如果没有空结构，这种转换就是恒等的。内部合格集然后通过结构列上的过滤器进行限制。最后，这被转换为外层级别的合格行集。如果结果中包括了空结构，那么空值在其他所有内容之后添加。如果除了结构成员上的<code>is null</code>之外没有其他过滤器，那么只有在这种情况下才会发生最后一步。</p>
-<p>列表或映射类似于结构，但现在每个顶层行可能有零个或多个嵌套行。现在内部合格集是顶层行到相应嵌套行号集合的双向映射，反之亦然。</p>
-<p>过滤列表或映射增加了在一列的不同位置上应用不同过滤器的额外复杂性。考虑<code>features[1] = 2 AND features[3] = 4</code>的情况。这实际上是一个非常常见的情况，特别是在机器学习应用中，训练数据经常表示为映射。</p>
-<p>这里的映射读取器读取键，并过滤掉值是1或3的位置。从这里，读取器知道哪些值位置应该有<code>= 2</code>和<code>= 4</code>作为过滤器。值列读取器的合格集设置为这些行，并创建了一个位置依赖的过滤器，以便我们交替应用一个或另一个条件。如果对于任何包含的行，我们少于2次过滤器命中，该行将被丢弃。如果对于任何包含的行，我们放置了少于2个过滤器，那么键就缺失了，这要么是一个错误，要么丢弃该行。一个全局配置控制了<code>[]</code>的错误行为。<code>element_at(map, key)</code>形式对于缺失的键始终是<code>null</code>。</p>
-<p>根据是否投影出所有或部分映射键，还有一些更多的复杂性，但一般原则如上所述。列表类似于映射，只是在这里我们不需要键列来映射顶层行号和下标到值列中的位置。</p>
-<p>Facebook的DWRF格式，一个定制的ORC V1，有一个称为flat map的额外概念。这有一个值列和每个不同键的呈现标志。当读取子集的键时，这比直接映射更有效率，至少需要跳过不想要的值。这个读取器变成了一个修改过的结构读取器。这也重新引入了过滤器重排序的可能性，也适用于映射。</p>
-<p>最后，还有一些深度嵌套的映射、列表和结构的情况。表达式如<code>map[1].field.list[0] = 10 AND map[2].field2.list2[1] = 11</code>涉及一系列位置依赖的过滤器。这些操作是可组合的，并且通过简单地堆叠多层内部到外部的行号，按预期工作。在所有情况下，我们都需要在叶列上进行长紧循环，并且不需要一次处理一个元组。</p>
-<h2 id="适应性"><a href="#适应性" class="headerlink" title="适应性"></a>适应性</h2><p>到目前为止，我们有两种适应性：过滤器顺序和批量大小。过滤器顺序的目的是显而易见的：在好的情况下，它不需要任何成本，在坏的情况下它可以节省大量成本。它这样做不依赖于优化器成本模型，这是一个额外的优点。统计数据通常缺失或错误，无论如何，这些不包括数据相关性。这在DBMS中不是太大的问题，它写入了其所有数据，但在数据湖中，多个引擎在同一数据上工作，并且没有对元数据的集中控制，这是一个更大的问题。</p>
-<p>适应批量大小是在对一个列的连续值进行长循环和保持中间结果的内存上限之间的折衷。列式数据表示的基本点是，压缩和循环一个列的连续值是高效的：相同的操作适用于所有，并且值都是同一域的。在同一个列上停留的时间越长，花在解释查询上的时间就越少，例如在列之间切换。</p>
-<p>但是，随着数据通常是宽的、总是非规范化的，并且有不可预测的重复元素序列，例如对一个列的1K个值进行操作，然后移动到下一列，这不再实用。</p>
-<p>在实践中，我们总是在内存压力下运行，基本上所有与Presto相关的可靠性事件都与内存耗尽有关。因此，我们必须在扫描表时强制执行内存上限。</p>
-<p>这是通过保持过滤器选择性和列宽度的统计数据来完成的。基本公式是从一个提议的批量大小开始，对于每个列，添加值大小乘以应用在该列之前的过滤器的选择性的乘积。这给出了批量的估计大小。需要应用合理的安全边际，因为数据不是均匀分布的。通过这种方式，我们得到了一个估计，允许调整批量大小，以便我们有可能适应预算。如果超过了硬性限制，我们将使用更小的批量大小重新扫描。</p>
-<p>这相对容易实现，并且只要重试发生在不到1&#x2F;1000的行组中，我们就没问题。</p>
-<p>在实践中，为了从对列的紧循环中获得收益，只要我们在最高基数列的几个千个值上循环就足够了。通常这是最嵌套的列。如果有这样的嵌套模式，处理的顶层行数在批量中并不是很重要。</p>
+<p>物理层面则关注如何打满 I&#x2F;O 吞吐、按合适块大小发起读取，并在计算触及数据前提前预取到位。本文先从逻辑与算法原则切入，厘清扫描层内部机制。</p>
+<h2 id="ORC-文件结构与列读取器层次"><a href="#ORC-文件结构与列读取器层次" class="headerlink" title="ORC 文件结构与列读取器层次"></a>ORC 文件结构与列读取器层次</h2><p>ORC 将表数据切分为条带（Stripe）与行组（Row Group），通常每个行组包含 10,000 行，遇到超宽行（例如包含数千个嵌套元素的 <code>Map</code> 或 <code>List</code>）时会相应缩减。单个 Stripe 由多个行组组成，列编码在 Stripe 级别独立选择（例如同一字符串列在一个 Stripe 用字典编码，在另一个 Stripe 用直接值序列编码）。</p>
+<p>每一列又拆分为多个流（Stream），每个 Stream 对应 ORC 文件内的一段连续字节区间，分别存放空值位图、长度与实际值等不同维度信息。Stream 内部按不超过 256 KB 原始数据的压缩块组织，可选用 Gzip、ZSTD 或 Snappy 压缩。</p>
+<p>读取 ORC 文件需要为每一列构造对应的列读取器（Column Reader），嵌套类型自然形成一棵读取器树，其抽象类层次划分如下：</p>
+<ul>
+<li><strong>Column Reader（列读取器）</strong>：封装空值位图与长度追踪的通用基础逻辑。</li>
+<li><strong>Null Wrapper（空值包装器）</strong>：面向内部结构复杂的非空值流提供统一包装。</li>
+<li><strong>Repeated（重复类型基类）</strong>：<code>List</code> 与 <code>Map</code> 的公共父类，处理单个顶层行映射到多条嵌套元素的逻辑。</li>
+<li><strong>Variant（变体读取器）</strong>：封装同一列在不同 Stripe 间切换编码的动态分发（例如字符串变体读取器内部同时持有直接读取器与字典读取器）。</li>
+</ul>
+<p>叶子流读取器对应数值、字符串等基础 SQL 类型；三种复合类型各包裹一个或多个子读取器：<code>List</code> 包裹单个元素读取器，<code>Struct</code> 为每个成员持有一个读取器，<code>Map</code> 持有键读取器（字符串或数值）与值读取器。生产表中常见 <code>Map</code> 套 <code>List</code>、<code>Struct</code> 套 <code>Map</code>、<code>List</code> 套 <code>Struct</code> 等多层组合。</p>
+<h2 id="表扫描的逻辑执行步骤"><a href="#表扫描的逻辑执行步骤" class="headerlink" title="表扫描的逻辑执行步骤"></a>表扫描的逻辑执行步骤</h2><p>Presto Worker 拿到待扫描的 Stripe 后，先检查行组元数据（主要是列 min&#x2F;max 统计）尝试跳过整个行组；不过由于数据湖文件很少全局排序或按过滤列聚类，整行组跳过在真实场景中比例有限。</p>
+<p>随后扫描定位到行组起点，逐列推进。对于每列，扫描器要么先求值过滤器并收缩符合条件的行号集合（<strong>合格集 &#x2F; qualifying set</strong>），要么按合格集取出列值，或先过滤再取值。如果列属于 <code>List</code>、<code>Map</code>、<code>Struct</code> 复合类型，过滤与投影可能只落在特定子字段上，例如 <code>Struct</code> 的某个成员、<code>List</code> 的指定下标、<code>Map</code> 的特定键，或是集合的元素个数。</p>
+<p>扫描起始时，若存在与列无关的过滤器（如随机抽样），则由此生成初始行集；否则取当前行组的一部分（比例取决于行宽与目标批次大小）作为初始合格集，并在随后逐个过滤器的求值过程中不断收窄该集合。</p>
+<h2 id="过滤器的三类形态"><a href="#过滤器的三类形态" class="headerlink" title="过滤器的三类形态"></a>过滤器的三类形态</h2><p>实际查询中的过滤条件主要分为三类：</p>
+<ol>
+<li><strong>单列与字面量比较（TupleDomain Filter）</strong>：最为常见，形式为单列与常量值、范围集合或 <code>IN</code> 列表的比较，彼此通过顶层 <code>AND</code> 连接（称为顶层合取项，top-level conjunct）。这类过滤器可以在解码单列编码数据时直接就地求值，无需先物化出完整列向量。</li>
+<li><strong>单列复杂表达式</strong>：例如正则匹配或 JSON 字段提取，同样只依赖单列但计算开销高于简单比较。</li>
+<li><strong>多列联合表达式</strong>：例如 <code>discount &gt; 0.08 OR comment LIKE &#39;%special price%&#39;</code>。尽管 <code>OR</code> 两侧子项分别只涉单列，但析取组合使其成为双列表达式。生产中更常见、收益也更大的多列过滤器是<strong>将多列键哈希 Join 的探测（Probe）直接下推到扫描层</strong>。</li>
+</ol>
+<h2 id="动态过滤重排与列读取顺序"><a href="#动态过滤重排与列读取顺序" class="headerlink" title="动态过滤重排与列读取顺序"></a>动态过滤重排与列读取顺序</h2><p>SQL 标准并未规定 <code>AND</code> 连接的多个过滤器的求值顺序，但在遇到可能抛异常的表达式（如除以零）时，求值顺序会影响报错行为。早期 Presto 严格按 SQL 原文从左到右求值复杂过滤器，并对首条触发错误的行报错；改进后的语义允许按性能重排过滤器，仅当某行通过所有返回 <code>false</code> 的过滤器仍存活、且遇到异常时才报错。</p>
+<p>明确这一错误语义后，扫描器即可自由重排过滤器以尽早筛除最多行。每个过滤器的单位代价定义为：</p>
+<p><code>cost = time / (rows_in / rows_out)</code></p>
+<p>分值越低说明单位耗时裁剪的行越多、优先级越高。由于列存中各列可独立按任意顺序读取，扫描器可以直接依据过滤器优先级重排列读取顺序，唯一约束是<strong>多列过滤器不能早于它依赖的最后一个操作数列执行</strong>。</p>
+<p>理论上求解全局最优排序类似 Join 重排序问题，但工程上简单的启发式已足够有效：</p>
+<ol>
+<li>按代价升序先排布所有单列过滤器及其对应列；</li>
+<li>每当某多列过滤器依赖的最后一列就位后，按代价升序插入该多列过滤器（若其依赖列尚未排入则先加入）；</li>
+<li>所有带过滤条件的列处理完毕后，再读取剩余仅用于投影的无过滤列，且按列宽从宽到窄排列（更宽的列尽量晚读，或在确认合格集非空后再按需物化）。</li>
+</ol>
+<h2 id="嵌套结构（Struct、List、Map）的精准定位过滤"><a href="#嵌套结构（Struct、List、Map）的精准定位过滤" class="headerlink" title="嵌套结构（Struct、List、Map）的精准定位过滤"></a>嵌套结构（Struct、List、Map）的精准定位过滤</h2><p><strong>Struct（结构体）</strong>的扫描本质上等同于扫描一组共享同一层空值指示器的顶层列，内部成员同样支持完整的过滤器重排序：先将顶层行号合格集映射为成员级行号（无空结构体时为恒等映射），应用成员过滤器收窄内部合格集，再映射回顶层行号；如果结果允许保留空结构体（例如除 <code>IS NULL</code> 外无其他成员过滤条件），最后补回空行。</p>
+<p><strong>List（列表）与 Map（映射）</strong>则是一对多关系（每个顶层行对应零或多个嵌套行），其内部合格集变为“顶层行号 ↔ 嵌套行号区间”的双向映射。过滤 <code>List</code>&#x2F;<code>Map</code> 时，不同嵌套位置往往需要应用不同条件，这在机器学习特征表以 <code>Map</code> 存储时极为常见，例如：</p>
+<p><code>features[1] = 2 AND features[3] = 4</code></p>
+<p>Map 读取器的执行方式如下：先读键列，定位键为 <code>1</code> 或 <code>3</code> 的嵌套行位置，由此推导出值列哪些位置需要应用 <code>= 2</code>、哪些位置需要应用 <code>= 4</code>；将这些目标位置设为值列读取器的合格集，并构造一个<strong>位置相关的过滤器（position-dependent filter）</strong>在紧循环中按位置交替求值。对任意顶层行，若命中次数少于 2 次则剔除该行；若键本身缺失，则依据全局配置决定报错还是丢弃（而 <code>element_at(map, key)</code> 对缺失键始终返回 <code>NULL</code>）。List 的机制与 Map 相同，只是省去了键列查找，直接用下标定位值列位置。</p>
+<p>Facebook 定制的 ORC v1 格式 <strong>DWRF</strong> 进一步引入了 <strong>Flat Map</strong> 布局：为每个不同的 key 单独存放一列值及其存在位图。查询仅访问少量 key 时，Flat Map 退化为改进版 Struct 读取器，彻底省去跳过无关 key 值的开销，并且重新获得了针对不同 key 做过滤器重排序的能力。</p>
+<p>对于深度嵌套的组合表达式（如 <code>map[1].field.list[0] = 10 AND map[2].field2.list2[1] = 11</code>），只需逐层堆叠“外层行号 ↔ 内层行号”映射与位置相关过滤器即可组合处理。无论嵌套多深，最终计算都收敛到叶子列上的长紧循环，避免退化为逐元组解释。</p>
+<h2 id="运行时自适应：过滤顺序与内存受控的批次大小"><a href="#运行时自适应：过滤顺序与内存受控的批次大小" class="headerlink" title="运行时自适应：过滤顺序与内存受控的批次大小"></a>运行时自适应：过滤顺序与内存受控的批次大小</h2><p>扫描层在运行期维护两类自适应调节：</p>
+<ol>
+<li><strong>动态过滤顺序</strong>：在输入顺畅时几乎零额外成本，遇到高选择性或高开销表达式时却能节省大量解码与计算时间。尤其在多引擎共享的数据湖环境中，表统计信息常常缺失、过时且不包含列间相关性，运行时自适应彻底摆脱了对优化器静态成本模型的依赖。</li>
+<li><strong>内存受控的自适应批次大小（Adaptive Batch Size）</strong>：批次太小会增加列切换与解释开销，批次太大则在宽表和不可预测的深嵌套重复列（例如展开后单行变数千元素）上极易撑爆内存（实践中 Presto 的可靠性故障几乎都与内存耗尽（OOM）有关）。</li>
+</ol>
+<p>扫描器通过追踪实时过滤选择性与各列平均宽度来动态估算批次内存：从建议批大小出发，累加每列“单值宽度 × 该列之前所有过滤器的累积选择性”，并乘以安全裕度以防数据倾斜。若实际扫描中仍触及硬内存上限，则缩减批大小重扫该行组；只要重扫比例低于千分之一行组，整体开销完全可忽略。实践中，只要在基数最高的叶子列上能维持数千个连续值的紧循环，就足以吃满列式向量化收益，顶层批行数本身不必很大。</p>
+<h2 id="译后评注：扫描层的接缝与工程取舍"><a href="#译后评注：扫描层的接缝与工程取舍" class="headerlink" title="译后评注：扫描层的接缝与工程取舍"></a>译后评注：扫描层的接缝与工程取舍</h2><p>从深模块与架构接缝的角度回看 Orri Erling 这篇设计蓝图（后来也直接演化为 Meta Velox <code>SelectiveColumnReader</code> 的核心设计），它做出的最关键决策是<strong>打破“文件解码器”与“Filter 算子”之间的传统浅接缝</strong>：</p>
+<ul>
+<li><strong>接缝下沉带来的杠杆</strong>：传统架构让 Reader 先把整批列解码成标准内存向量，再交给上层 <code>Filter</code> 算子过滤，导致大量最终被丢弃的行白白支付了 I&#x2F;O 解压、字典解码与内存物化成本。将 TupleDomain 过滤、动态重排、嵌套位置映射与批次内存估算全部收进列读取器内部后，过滤与解码在压缩&#x2F;编码态合二为一，直接消除无效物化。</li>
+<li><strong>工程复杂度的集中代价</strong>：读取器树必须同时承担语义正确性（如重排后的异常语义约束、<code>[]</code> vs <code>element_at</code> 缺失键行为）、双向行号映射以及超内存重扫回退机制，显著推高了存储接入层的实现复杂度。正因如此，这套深模块设计只有在大规模共享分析引擎（Presto、Velox、BigQuery Capacitor）面对高选择性、宽表与深嵌套列存负载时，才真正赚回自身复杂度成本。</li>
+</ul>
 <h2 id="Reference"><a href="#Reference" class="headerlink" title="Reference"></a>Reference</h2><p><a target="_blank" rel="noopener" href="https://prestodb.io/blog/2019/06/29/everything-you-always-wanted-to-do-in-table-scan/">https://prestodb.io/blog/2019/06/29/everything-you-always-wanted-to-do-in-table-scan/</a></p>
 
   </div>
@@ -265,7 +282,7 @@
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#What-Is-Table-Scan"><span class="toc-number">1.</span> <span class="toc-text">What Is Table Scan</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Structure-of-ORC"><span class="toc-number">2.</span> <span class="toc-text">Structure of ORC</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Logical-Steps-in-Scanning-a-Table"><span class="toc-number">3.</span> <span class="toc-text">Logical Steps in Scanning a Table</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%8D%E5%90%8C%E7%B1%BB%E5%9E%8B%E7%9A%84%E8%BF%87%E6%BB%A4%E5%99%A8"><span class="toc-number">4.</span> <span class="toc-text">不同类型的过滤器</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%87%E6%BB%A4%E5%99%A8%E5%92%8C%E5%88%97%E9%A1%BA%E5%BA%8F"><span class="toc-number">5.</span> <span class="toc-text">过滤器和列顺序</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B5%8C%E5%A5%97%E7%BB%93%E6%9E%84%EF%BC%9A%E5%88%97%E8%A1%A8%E3%80%81%E6%98%A0%E5%B0%84%E5%92%8C%E7%BB%93%E6%9E%84"><span class="toc-number">6.</span> <span class="toc-text">嵌套结构：列表、映射和结构</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%80%82%E5%BA%94%E6%80%A7"><span class="toc-number">7.</span> <span class="toc-text">适应性</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">8.</span> <span class="toc-text">Reference</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E5%88%97%E5%BC%8F%E8%A1%A8%E6%89%AB%E6%8F%8F%E8%BF%9C%E4%B8%8D%E5%8F%AA%E6%98%AF%E9%A1%BA%E5%BA%8F%E8%AF%BB%E6%96%87%E4%BB%B6"><span class="toc-number">1.</span> <span class="toc-text">为什么列式表扫描远不只是顺序读文件</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ORC-%E6%96%87%E4%BB%B6%E7%BB%93%E6%9E%84%E4%B8%8E%E5%88%97%E8%AF%BB%E5%8F%96%E5%99%A8%E5%B1%82%E6%AC%A1"><span class="toc-number">2.</span> <span class="toc-text">ORC 文件结构与列读取器层次</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%A1%A8%E6%89%AB%E6%8F%8F%E7%9A%84%E9%80%BB%E8%BE%91%E6%89%A7%E8%A1%8C%E6%AD%A5%E9%AA%A4"><span class="toc-number">3.</span> <span class="toc-text">表扫描的逻辑执行步骤</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%87%E6%BB%A4%E5%99%A8%E7%9A%84%E4%B8%89%E7%B1%BB%E5%BD%A2%E6%80%81"><span class="toc-number">4.</span> <span class="toc-text">过滤器的三类形态</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E6%80%81%E8%BF%87%E6%BB%A4%E9%87%8D%E6%8E%92%E4%B8%8E%E5%88%97%E8%AF%BB%E5%8F%96%E9%A1%BA%E5%BA%8F"><span class="toc-number">5.</span> <span class="toc-text">动态过滤重排与列读取顺序</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B5%8C%E5%A5%97%E7%BB%93%E6%9E%84%EF%BC%88Struct%E3%80%81List%E3%80%81Map%EF%BC%89%E7%9A%84%E7%B2%BE%E5%87%86%E5%AE%9A%E4%BD%8D%E8%BF%87%E6%BB%A4"><span class="toc-number">6.</span> <span class="toc-text">嵌套结构（Struct、List、Map）的精准定位过滤</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%90%E8%A1%8C%E6%97%B6%E8%87%AA%E9%80%82%E5%BA%94%EF%BC%9A%E8%BF%87%E6%BB%A4%E9%A1%BA%E5%BA%8F%E4%B8%8E%E5%86%85%E5%AD%98%E5%8F%97%E6%8E%A7%E7%9A%84%E6%89%B9%E6%AC%A1%E5%A4%A7%E5%B0%8F"><span class="toc-number">7.</span> <span class="toc-text">运行时自适应：过滤顺序与内存受控的批次大小</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%AF%91%E5%90%8E%E8%AF%84%E6%B3%A8%EF%BC%9A%E6%89%AB%E6%8F%8F%E5%B1%82%E7%9A%84%E6%8E%A5%E7%BC%9D%E4%B8%8E%E5%B7%A5%E7%A8%8B%E5%8F%96%E8%88%8D"><span class="toc-number">8.</span> <span class="toc-text">译后评注：扫描层的接缝与工程取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">9.</span> <span class="toc-text">Reference</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">

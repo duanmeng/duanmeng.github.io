@@ -6,16 +6,16 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="HandheldFriendly" content="True">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="What Is PrestoPresto是Facebook开发和开源的分布式SQL查询引擎，支撑其内部大量的SQL分析的负载。Presto提供了ANSI SQL接口来查询存储在Hadoop环境，RDBMS系统，NoSQL系统和流处理系统（比如，Kafka）的数据。Presto暴露了开放的HTTP API，包括JDBC支持，并且与多个行业标准的BI和查询创作工具兼容。内置的Hive连接器可以本地读取">
+    <meta name="description" content="Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎Presto 是 Facebook（现 Meta）开源的分布式交互式 SQL 查询引擎，解决的核心问题是用单一 ANSI SQL 入口低延迟查询分散在多种异构存储中的数据，避免为分析而把所有数据提前 ETL 搬进同一套封闭数仓。它对外提供标准 HTTP API 与 JDBC 接口，兼容主流 BI 与查询工具，可统一访问 Hadoop">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Presto: SQL on Everything">
 <meta property="og:url" content="https://duanmeng.github.io/2021/07/14/presto-sql/index.html">
 <meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="What Is PrestoPresto是Facebook开发和开源的分布式SQL查询引擎，支撑其内部大量的SQL分析的负载。Presto提供了ANSI SQL接口来查询存储在Hadoop环境，RDBMS系统，NoSQL系统和流处理系统（比如，Kafka）的数据。Presto暴露了开放的HTTP API，包括JDBC支持，并且与多个行业标准的BI和查询创作工具兼容。内置的Hive连接器可以本地读取">
+<meta property="og:description" content="Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎Presto 是 Facebook（现 Meta）开源的分布式交互式 SQL 查询引擎，解决的核心问题是用单一 ANSI SQL 入口低延迟查询分散在多种异构存储中的数据，避免为分析而把所有数据提前 ETL 搬进同一套封闭数仓。它对外提供标准 HTTP API 与 JDBC 接口，兼容主流 BI 与查询工具，可统一访问 Hadoop">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://live.staticflickr.com/65535/52711987604_8bc761df65_z.jpg">
 <meta property="article:published_time" content="2021-07-14T07:20:54.000Z">
-<meta property="article:modified_time" content="2026-09-18T06:32:14.365Z">
+<meta property="article:modified_time" content="2027-01-02T09:40:21.972Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="QueryExecution">
 <meta property="article:tag" content="vectorized">
@@ -100,7 +100,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#What-Is-Presto"><span class="toc-number">1.</span> <span class="toc-text">What Is Presto</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Why-Presto"><span class="toc-number">2.</span> <span class="toc-text">Why Presto</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Presto-Architecture-amp-Design-Principles"><span class="toc-number">3.</span> <span class="toc-text">Presto Architecture &amp; Design Principles</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Parsing-Planning-amp-Query-Optimization"><span class="toc-number">3.1.</span> <span class="toc-text">Parsing, Planning &amp; Query Optimization</span></a></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Presto-%E7%9A%84%E5%AE%9A%E4%BD%8D%EF%BC%9A%E8%B7%A8%E5%BC%82%E6%9E%84%E6%95%B0%E6%8D%AE%E6%BA%90%E7%9A%84%E5%88%86%E5%B8%83%E5%BC%8F-ANSI-SQL-%E5%BC%95%E6%93%8E"><span class="toc-number">1.</span> <span class="toc-text">Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Meta-%E5%86%85%E9%83%A8%E7%9A%84%E4%B8%89%E7%B1%BB%E5%85%B8%E5%9E%8B%E5%88%86%E6%9E%90%E8%B4%9F%E8%BD%BD"><span class="toc-number">2.</span> <span class="toc-text">Meta 内部的三类典型分析负载</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Coordinator%E2%80%93Worker-%E5%88%86%E7%A6%BB%E4%B8%8E%E5%8F%AF%E6%8F%92%E6%8B%94-Connector-%E6%9E%B6%E6%9E%84"><span class="toc-number">3.</span> <span class="toc-text">Coordinator–Worker 分离与可插拔 Connector 架构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A7%A3%E6%9E%90%E3%80%81%E9%80%BB%E8%BE%91%E8%A7%84%E5%88%92%E4%B8%8E-RBO-x2F-CBO-%E4%BC%98%E5%8C%96%E9%93%BE%E8%B7%AF"><span class="toc-number">3.1.</span> <span class="toc-text">解析、逻辑规划与 RBO&#x2F;CBO 优化链路</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">4.</span> <span class="toc-text">架构取舍与适用边界</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -191,16 +191,32 @@
   
 
   <div class="content" itemprop="articleBody">
-    <h2 id="What-Is-Presto"><a href="#What-Is-Presto" class="headerlink" title="What Is Presto"></a>What Is Presto</h2><p>Presto是Facebook开发和开源的分布式SQL查询引擎，支撑其内部大量的SQL分析的负载。Presto提供了ANSI SQL接口来查询存储在Hadoop环境，RDBMS系统，NoSQL系统和流处理系统（比如，Kafka）的数据。Presto暴露了开放的HTTP API，包括JDBC支持，并且与多个行业标准的BI和查询创作工具兼容。内置的Hive连接器可以本地读取和写入分布式文件系统，例如HDFS和S3；并支持多种流行的开源文件格式，包括 ORC、Parquet和Avro。</p>
-<h2 id="Why-Presto"><a href="#Why-Presto" class="headerlink" title="Why Presto"></a>Why Presto</h2><p>Presto在Facebook主要有如下使用场景：</p>
+    <h2 id="Presto-的定位：跨异构数据源的分布式-ANSI-SQL-引擎"><a href="#Presto-的定位：跨异构数据源的分布式-ANSI-SQL-引擎" class="headerlink" title="Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎"></a>Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎</h2><p><strong>Presto</strong> 是 Facebook（现 Meta）开源的分布式交互式 SQL 查询引擎，解决的核心问题是<strong>用单一 ANSI SQL 入口低延迟查询分散在多种异构存储中的数据，避免为分析而把所有数据提前 ETL 搬进同一套封闭数仓</strong>。它对外提供标准 HTTP API 与 JDBC 接口，兼容主流 BI 与查询工具，可统一访问 Hadoop 生态（内置 Hive Connector 原生读写 HDFS&#x2F;S3 上的 ORC、Parquet、Avro 文件）、传统关系型数据库（RDBMS）、NoSQL 存储以及 Kafka 等流式系统。</p>
+<h2 id="Meta-内部的三类典型分析负载"><a href="#Meta-内部的三类典型分析负载" class="headerlink" title="Meta 内部的三类典型分析负载"></a>Meta 内部的三类典型分析负载</h2><p>在 Facebook 生产环境中，Presto 主要承接三类形态各异的分析场景：</p>
 <ul>
-<li><strong>交互式查询</strong>，数据量级在50GB-3TB，查询延迟在秒级或分钟级，查询在返回结果之后往往会被取消，或者通过LIMIT关键字限制返回结果</li>
-<li><strong>Batch ETL</strong>，查询是定时调度的，资源密集的，CPU-heavy的转换，内存密集（TB级）的聚合，关联大表，对查询延迟不敏感</li>
-<li><strong>A&#x2F;B Testing</strong> &amp; <strong>Developer&#x2F;Advertiser Analysis</strong>，查询形状固定，延迟在秒级</li>
+<li><strong>交互式即席查询（Interactive Analytics）</strong>：单次扫描规模通常在 50 GB 至 3 TB，期望秒级到分钟级返回；客户端常带 <code>LIMIT</code> 截断，或在拿到前几屏结果后提前取消查询。</li>
+<li><strong>批量 ETL（Batch ETL）</strong>：定时调度运行，包含 CPU 密集的复杂转换、TB 级内存占用的大聚合以及大表 Join，更看重吞吐与稳定性，对单次交互延迟相对不敏感。</li>
+<li><strong>A&#x2F;B 测试与开发者&#x2F;广告主分析</strong>：查询模板形状相对固定，但对响应延迟要求高（秒级返回）。</li>
 </ul>
-<h2 id="Presto-Architecture-amp-Design-Principles"><a href="#Presto-Architecture-amp-Design-Principles" class="headerlink" title="Presto Architecture &amp; Design Principles"></a>Presto Architecture &amp; Design Principles</h2><p><a><img src="https://live.staticflickr.com/65535/52711987604_8bc761df65_z.jpg" width="540" height="372" alt="presto-arch"></a></p>
-<p>一个Presto cluster包含一个cooridnator节点和一个或多个worker节点。<strong>Coordinator</strong>负责接收，解析，规划和优化查询与查询编排，它把优化后的分布式执行计划发送给workers，以tasks的形式执行，枚举split分配给读取数据的tasks。<strong>Worker</strong>节点执行tasks读取外部存储系统数据的tasks，或者处理其它worker（包括自己）产出中间计算结果。Presto被设计为扩展的，<strong>Connectors</strong>提供API与外部数据存储通信：<em>Metadata API</em>，<em>Data Location API</em>，<em>Data Source API</em>，和<em>Data Sink API</em>。</p>
-<h3 id="Parsing-Planning-amp-Query-Optimization"><a href="#Parsing-Planning-amp-Query-Optimization" class="headerlink" title="Parsing, Planning &amp; Query Optimization"></a>Parsing, Planning &amp; Query Optimization</h3><p>Presto使用基于ANTLR的<strong>parser</strong>解析SQL为一个syntax tree，经过<strong>logical planner</strong>后生成一个plan nodes tree，每个节点都是pure logical不包含任何plan如何执行的信息，最后通过<strong>plan optimizer</strong>进行greedy转换，即rule-based的优化（RBO，比如predicate&#x2F;limit pushdown，column pruning，decorrelation），还有cost-based优化（CBO，比如join strategy选择，join-reording），生产一个分布式执行计划&#x2F;物理计划（注：这里的term和SparkSQL Catalyst有些不一样，但是基本流程和思想是一致的）。</p>
+<h2 id="Coordinator–Worker-分离与可插拔-Connector-架构"><a href="#Coordinator–Worker-分离与可插拔-Connector-架构" class="headerlink" title="Coordinator–Worker 分离与可插拔 Connector 架构"></a>Coordinator–Worker 分离与可插拔 Connector 架构</h2><p><a><img src="https://live.staticflickr.com/65535/52711987604_8bc761df65_z.jpg" width="540" height="372" alt="presto-arch"></a></p>
+<p>一个标准 Presto 集群由单个 <strong>Coordinator</strong> 节点与多个 <strong>Worker</strong> 节点组成：</p>
+<ul>
+<li><strong>Coordinator</strong>：负责接收 SQL、解析、规划、优化与全局调度编排。它将优化后的分布式执行计划切分为 Task 下发给 Worker，并枚举底层数据分片（Split）派发给读取任务的 Worker。</li>
+<li><strong>Worker</strong>：负责执行计算 Task，既通过外部数据源读取原始 Split，也通过内存流式管道接收并处理其他 Worker（或自身）产出的中间结果。</li>
+<li><strong>可扩展的 Connector SPI</strong>：Presto 通过四组清晰定义的插件接口与任意外部存储对接，分别是 <strong>Metadata API</strong>（获取库表与 Schema 元数据）、<strong>Data Location API</strong>（枚举可并行读取的 Split 位置）、<strong>Data Source API</strong>（读取数据页）以及 <strong>Data Sink API</strong>（写出数据）。</li>
+</ul>
+<h3 id="解析、逻辑规划与-RBO-x2F-CBO-优化链路"><a href="#解析、逻辑规划与-RBO-x2F-CBO-优化链路" class="headerlink" title="解析、逻辑规划与 RBO&#x2F;CBO 优化链路"></a>解析、逻辑规划与 RBO&#x2F;CBO 优化链路</h3><p>查询进入 Coordinator 后依次经过三个编译阶段：</p>
+<ol>
+<li><strong>SQL 解析（Parser）</strong>：基于 ANTLR 将 SQL 文本解析为语法树（Syntax Tree）。</li>
+<li><strong>逻辑规划（Logical Planner）</strong>：将语法树翻译为纯逻辑的 Plan Node 树，节点本身不绑定物理分布或执行方式。</li>
+<li><strong>贪心优化（Plan Optimizer）</strong>：依次施加基于规则的优化（RBO，如谓词下推、Limit 下推、列裁剪、子查询去相关）与基于成本的优化（CBO，如广播 vs 分区 Join 策略选择、Join 重排序），最终生成可直接调度执行的分布式物理计划。</li>
+</ol>
+<p><em>注：这里的术语命名与 Spark SQL Catalyst 略有差异，但从逻辑树到规则&#x2F;成本优化再到分布式物理计划的核心编排思想一致。</em></p>
+<h2 id="架构取舍与适用边界"><a href="#架构取舍与适用边界" class="headerlink" title="架构取舍与适用边界"></a>架构取舍与适用边界</h2><p>从模块边界来看，初代 Presto 的核心架构押注在两道接缝上：</p>
+<ol>
+<li><strong>四接口 Connector SPI 接缝</strong>：把存储发现、分片切分与读写彻底抽离在引擎之外，使 HDFS&#x2F;S3、MySQL、Cassandra、Kafka 等异构存储都能作为真实适配器快速接入，兑现了“SQL on Everything”的原地联邦查询能力；代价则是跨源下推能力受限于各 Connector 实现深度，难以像封闭数仓那样控制底层物理布局。</li>
+<li><strong>全内存流式流水线 + 单 Coordinator 取舍</strong>：省去 Stage 间磁盘物化使交互式查询达到秒级延迟，但也埋下了两项清晰边界：缺少 Stage 级容错（单个 Worker 宕机即整条查询失败）导致长耗时 PB 级 ETL 脆弱，且单 Coordinator 在高并发排队场景下容易成为内存与可用性单点。这也是后续十年 Meta 对 Presto 进行多 Coordinator 拆分、Velox 原生执行、分组执行与 Presto on Spark 演进的直接起点。</li>
+</ol>
 
   </div>
 </article>
@@ -228,7 +244,7 @@
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#What-Is-Presto"><span class="toc-number">1.</span> <span class="toc-text">What Is Presto</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Why-Presto"><span class="toc-number">2.</span> <span class="toc-text">Why Presto</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Presto-Architecture-amp-Design-Principles"><span class="toc-number">3.</span> <span class="toc-text">Presto Architecture &amp; Design Principles</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Parsing-Planning-amp-Query-Optimization"><span class="toc-number">3.1.</span> <span class="toc-text">Parsing, Planning &amp; Query Optimization</span></a></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Presto-%E7%9A%84%E5%AE%9A%E4%BD%8D%EF%BC%9A%E8%B7%A8%E5%BC%82%E6%9E%84%E6%95%B0%E6%8D%AE%E6%BA%90%E7%9A%84%E5%88%86%E5%B8%83%E5%BC%8F-ANSI-SQL-%E5%BC%95%E6%93%8E"><span class="toc-number">1.</span> <span class="toc-text">Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Meta-%E5%86%85%E9%83%A8%E7%9A%84%E4%B8%89%E7%B1%BB%E5%85%B8%E5%9E%8B%E5%88%86%E6%9E%90%E8%B4%9F%E8%BD%BD"><span class="toc-number">2.</span> <span class="toc-text">Meta 内部的三类典型分析负载</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Coordinator%E2%80%93Worker-%E5%88%86%E7%A6%BB%E4%B8%8E%E5%8F%AF%E6%8F%92%E6%8B%94-Connector-%E6%9E%B6%E6%9E%84"><span class="toc-number">3.</span> <span class="toc-text">Coordinator–Worker 分离与可插拔 Connector 架构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A7%A3%E6%9E%90%E3%80%81%E9%80%BB%E8%BE%91%E8%A7%84%E5%88%92%E4%B8%8E-RBO-x2F-CBO-%E4%BC%98%E5%8C%96%E9%93%BE%E8%B7%AF"><span class="toc-number">3.1.</span> <span class="toc-text">解析、逻辑规划与 RBO&#x2F;CBO 优化链路</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">4.</span> <span class="toc-text">架构取舍与适用边界</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">

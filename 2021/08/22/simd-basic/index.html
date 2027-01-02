@@ -219,8 +219,8 @@ body:has(.simd-article) #toc-footer .toc-level-2::before { display: none; }
 @media print { .simd-article .simd-diagram-scroll img,.simd-article .tbl-wrap table { min-width: 0; } }
 </style>
 <div class="post-body simd-article">
-<p>SIMD 的出发点很简单：一段程序常常要对许多数据执行<strong>同一种运算</strong>。如果一次只处理一个元素，就要反复完成取数、运算、写回和循环控制。Intel CPU 的 SSE、AVX 和 AVX2 允许一条向量指令描述多个元素的运算，让程序一次处理一组数据。</p>
-<p>但“256 位寄存器一次装 8 个 float”只是起点。真正写对 SIMD 程序，需要知道这 256 位怎样划分、每条指令允许数据流向哪里、比较结果是什么位型，以及多个向量批次怎样组成完整算法。本文从这些基础建立模型，再逐步实现数组运算、字节处理、数据重排和点积。</p>
+<p>标量循环每处理一个元素，都要付出一次发射、运算、写回与分支递增成本；对于数组加法、字节扫描和点积这类数据并行工作，Intel x86-64 的 SSE（128 位）、AVX 和 AVX2（256 位）允许单条向量指令同时操作多个连续元素（例如一条 <code>vaddps</code> 一次完成 8 个 <code>float</code> 加法），把指令数和分支开销按向量宽度压缩。</p>
+<p>但“256 位寄存器一次装 8 个 float”只是起点。真正写对并写快 AVX/AVX2 程序，必须面对四条硬件约束：YMM 寄存器按<strong>两个 128-bit 子块（lane）</strong>组织，半区内重排与跨半区 permute 的延迟和执行端口截然不同；比较指令产出的是全 1 / 全 0 位掩码而非布尔值；数组末尾与 64 字节 Cache Line / 4 KiB 页边界不能越界加载；低算术强度循环最终仍受内存带宽封顶。本文围绕这些约束建立可验证的底层模型，并逐步实现数组运算、字节处理、数据重排与点积。</p>
 <p>示例使用 <strong>Intel x86-64 CPU、C++17、GCC / Clang</strong>。图中统一把<strong>元素 0、低地址和寄存器低位画在左侧</strong>；YMM 中间的竖线表示 128-bit 边界。每张操作图都给出输入、索引或控制值，以及实际输出。完整代码和编译运行记录见文末。</p>
 <span class="simd-legacy-anchor" id="What-Is-SIMD" aria-hidden="true"></span>
 <span class="simd-legacy-anchor" id="SIMD-Data-Type" aria-hidden="true"></span>
@@ -594,7 +594,7 @@ std::<span class="type">size_t</span> <span class="title">count_gt_u32_avx2</spa
 <figure class="simd-figure"><div class="simd-diagram-scroll" tabindex="0" role="region" aria-label="图 10，可横向滚动"><img src="/images/simd-basic/cross-half.svg" alt="半区交换一次搬运四个 float；全局 permute 每个输出位置独立选输入。索引行是“这个输出从哪里取”，不是把输入散写到哪个目标。" loading="lazy"></div><figcaption>图 10 · 半区交换一次搬运四个 float；全局 permute 每个输出位置独立选输入。索引行是“这个输出从哪里取”，不是把输入散写到哪个目标。 <a href="/images/simd-basic/cross-half.svg">打开原图</a></figcaption></figure>
 
 
-<p>输出索引允许重复，如 <code>[0,0,0,0,7,7,7,7]</code>。这个操作不是 scatter：它不对内存写入，不要求输入与输出一一对应，也没有重复目标地址冲突。其他名字相近的变量 permute 可能仍局限于半区，不能仅凭“variable”判断可以跨半区。</p>
+<p>输出索引允许重复，如 <code>[0,0,0,0,7,7,7,7]</code>。这个操作不是 scatter：它不对内存写入，不要求输入与输出一一对应，也没有重复目标地址冲突。其他名字相近的变量 permute 可能仍局限于半区，不能仅凭“variable”判断可以跨半区。在微架构成本上，128-bit 半区内重排（如 <code>vpermilps</code> / <code>vpshufb</code>）通常只需 1 个周期延迟；而跨越 128-bit 中线的全局重排（如 <code>vperm2f128</code> / <code>vpermps</code>）通常需要约 3 个周期延迟，且在主流 Intel 核心上集中在单一 shuffle 端口（Port 5）执行。这也是为什么大多数 AVX2 重排指令默认按两个 128-bit 半区独立工作，算法设计应尽量把数据留在半区内完成，最后再做一次跨半区汇总。</p>
 <h2 id="bytes">10. 字节 Shuffle、Unpack、Pack 与移位</h2>
 
 <h3 id="byte-shuffle：两个独立的-16-项查找表">Byte shuffle：两个独立的 16 项查找表</h3>
@@ -898,7 +898,7 @@ std::<span class="type">uint64_t</span> <span class="title">popcount_bytes_avx2<
 }
 </code></pre></td></tr></tbody></table></figure><p>静态函数指针在首次调用时选定路径，后续不反复检测。示例在普通 main 执行阶段使用编译器已初始化的检测设施；如果在更早的 ifunc resolver 中使用 GCC builtin，需要遵循其 <code>__builtin_cpu_init()</code> 规则。不同编译器和构建环境的分派机制并不完全相同，应查对应文档。</p>
 <p><strong>带标量回退的整个程序不要全局使用 <code>-mavx2</code> 或 <code>-march=native</code>。</strong> 否则编译器可能在进入检测之前就生成 AVX2 指令，回退分支失去意义。函数级 target 或独立编译单元，才给不同 ISA 路径提供明确边界。跨边界尽量传普通指针、长度和标量返回值，避免把 YMM 参数/返回值放入基线函数的 ABI。</p>
-<p>代码中的 <code>noinline</code> 便于教学时观察专用函数及其汇编，不代表生产程序必须对所有小辅助函数禁用内联。向量类型辅助函数要与调用路径使用兼容的 target；实际项目可用单独翻译单元或谨慎设置内联策略。</p>
+<p>代码中的 <code>noinline</code> 便于教学时观察专用函数及其汇编，不代表生产程序必须对所有小辅助函数禁用内联。向量类型辅助函数要与调用路径使用兼容的 target；实际项目可用单独翻译单元或谨慎设置内联策略。从模块接口边界看，把 ISA 检测与标量/AVX2/FMA 多版本实现收拢在普通的 <code>(pointer, length) -&gt; scalar</code> 入口之后，调用方无需感知 YMM 寄存器 ABI 或 CPUID/XGETBV 状态，新增或删改某一指令集后端也不会波及外层调用点。</p>
 <h3 id="avx-与-legacy-sse-交界">AVX 与 legacy SSE 交界</h3>
 <p>某些 Intel 微架构在 AVX YMM 操作后遇到保留高半状态的 legacy SSE 指令，会有状态转换代价。<code>vzeroupper</code> 清零向量寄存器高半，常用于不再需要这些值的函数边界，编译器通常会在适当位置插入。</p>
 <p>不要在仍然使用活跃 YMM 高半时手动插入它。也不要把 C++ 中每个 <code>_mm_*</code> intrinsic 都判定为 legacy SSE：在 AVX 目标函数中，许多 128 位操作会用 VEX 编码。要判断是否存在交界问题，应查看实际汇编，而不是只看变量叫 XMM 还是 YMM。</p>

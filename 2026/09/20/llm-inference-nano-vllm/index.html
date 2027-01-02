@@ -268,7 +268,7 @@ article.post .llm-article .doc-table>table{display:table;width:100%;max-width:no
 <link rel="stylesheet" href="/lib/katex-0.16.22/katex.min.css">
 <div class="post-body llm-article">
 <p>这篇教程面向有编程或系统开发经验、希望通过读源码和动手改造入门大模型推理的读者。我们先看清模型每轮计算什么，再跟踪一个请求怎样经过 nano-vLLM；随后增加请求数和 GPU 数量，理解调度、KV 管理与执行优化如何共同影响吞吐和延迟。最终目标是能解释一次请求、修改一项机制，并用正确性与性能证据判断改动。</p>
-<p>大模型推理，就是用训练好的模型，根据已有文本逐步生成后续内容。Prompt 先经 Tokenizer 转成 token ID，再查 Embedding Table 得到向量；这些向量依次经过多层 Transformer Block，最后由 LM Head 给词表中的候选 token 打分。选出一个 token 后，把它接到序列末尾，继续计算下一个，直到满足结束条件。</p>
+<p>大模型推理，就是用训练好的模型，根据已有文本逐步生成后续内容。Prompt 先经 Tokenizer 转成 token ID，再查 Embedding Table 得到向量；这些向量依次经过多层 Transformer Block，最后由 LM Head 给词表中的候选 token 打分。选出一个 token 后，把它接到序列末尾，继续计算下一个，直到满足结束条件。整条推理引擎的设计矛盾来自两类迥异的硬件瓶颈：首轮处理整段 Prompt（Prefill）以高算术强度矩阵乘为主、偏向受 GPU Tensor Core 算力限制；后续逐 token 生成（Decode）每步只算少量新 token，却必须反复从 HBM 读出完整权重与历史 KV Cache、偏向受显存带宽和显存容量限制。</p>
 <figure class="doc-figure">
 <div class="doc-diagram" tabindex="0" role="region" aria-label="图 0-1：从 Prompt 到下一个 token：模型结构、Block 内部与逐轮生成回路（可横向滚动）">
 <img src="/images/llm-inference-nano-vllm/figure-41.svg?v=d662855ce853" alt="从 Prompt 到下一个 token：模型结构、Block 内部与逐轮生成回路" loading="lazy">
@@ -3331,6 +3331,7 @@ tar -czf learning-evidence.tar.gz \
 </table>
 </div>
 <p>读源码时按职责找落点，而不是要求类名与 nano-vLLM 一一相同。先锁定所读版本，跟踪一条最简单的请求，再逐项打开特性。更多功能往往带来更多状态和约束，仍可以用同一套输入、输出与生命周期问题理解。</p>
+<p><strong>用深模块与接缝标尺看推理引擎的架构取舍</strong>：nano-vLLM 与 vLLM 之所以能用清晰的主循环撑起复杂推理，核心在于 <code>Scheduler</code>、<code>BlockManager</code> 与 <code>ModelRunner</code> 之间的三道窄接口接缝。在 <code>LLMEngine.step()</code> 里，调度、执行与回写只需穿过极小的调用面，却把等待/运行队列与抢占状态机、带引用计数和前缀哈希的物理块表、以及 CUDA Graph 桶捕获与回放隐藏在模块内部。这条接缝背后确实挂着多套行为迥异的适配器：<code>ModelRunner</code> 可在同一执行接口下切换 eager 模式与 CUDA Graph 静态图桶、切换单卡直跑与 TP 共享内存广播；<code>BlockManager</code> 也在同一逻辑块表接口后方统一承接新分配块与前缀缓存共享块。做一次删除测试就能看出边界价值：若拿掉 <code>BlockManager</code>，物理块引用计数、前缀命中哈希与抢占释放就会同时散落到 <code>Scheduler</code>、<code>Sequence</code> 与 <code>ModelRunner</code> 之中。与此同时，nano-vLLM 也保留了诚实的教学边界：为控制复杂度，它用最后逻辑块独占代替通用部分块写时复制（CoW），基线版本不含 Chunked Prefill，未命中 CUDA Graph 桶时回退 eager，并采用单进程同步步进循环；而生产版 vLLM V1 则在同一套接缝上把异步请求接入、多进程引擎执行与精细化驱逐补齐。</p>
 <h3 id="sec-6-2">6.2 怎样做有解释力的对照</h3>
 <p>每次选一个问题，例如“同样两张卡，两个副本还是一个 TP=2 引擎更适合当前负载”。固定模型、Tokenizer、聊天模板、精度、输入输出长度、全局请求集合、缓存冷热和计时范围，再记录版本与实际后端。先测正确性，再测吞吐、延迟分位数与显存，最后解释收益和代价。</p>
 <p>正确性对照尽量采用同一条 token 输入轨迹，比较对应位置的 logits、请求边界和 KV 状态。自由采样的结果可能因随机性或数值差异很快分叉，仅比较最终回答相同与否不足以定位问题。性能对照则区分初始化、预热和正式运行，说明是否包含排队、传输、分词与网络。</p>
@@ -4568,7 +4569,7 @@ python e2e/cpu_scheduler.py refs --repo <span class="string">&quot;<span class="
 </div>
 <p>浮点累加顺序、dtype 和后端可能造成小差异；两个候选分数极接近时，小误差也可能改变 top-1。因此先报告误差和测试条件，再设定合理阈值，不用一次文本相同或一个万能 PASS 代替数值分析。</p>
 <p>最小验证从单层因果 Attention 开始：追加新位置后，旧位置结果不变；新 Q 读取历史 K/V 的最后一行结果，与完整重算对应。之后再扩展到真实模型的多层缓存、RoPE 和 GQA。附录 B.1.2、B.1.4、B.1.6 提供对应练习。</p>
-<p>进阶边界：仅需要最后位置 logits 时，最后一个 Block 在数学上可只算最后 query 及其后续 MLP，同时仍生成所有已知位置的该层 K/V。中间层需要为下一层建立各位置的表示，因此保留全位置计算；常规实现也可能统一采用全行执行。</p>
+<p>进阶边界：只需要最后位置 logits 时，最后一个 Block 在数学上可只算最后 query 及其后续 MLP，同时仍生成所有已知位置的该层 K/V。中间层需要为下一层建立各位置的表示，因此保留全位置计算；常规实现也可能统一采用全行执行。</p>
 <h4 id="sec-b-8-2">B.8.2 机制：用状态解释这一轮发生了什么</h4>
 <p>机制验证回答“状态是否按设计变化”。用 seq_id 串起同一条请求，分别记录<b>调度前、调度后、回写后</b>三个时点：num_tokens、num_cached_tokens、num_scheduled_tokens、block_table，以及候选是否被接受。只打印一串数字而不写时点，容易把“尚未计算”和“已经完成”混为一谈。</p>
 <p>例如 A 有 700 个已知位置、预算 512：调度后为 700 / 0 / 512，第一轮回写后为 700 / 512 / 0，输出数仍为 0；第二轮补完 188 个位置并接受首输出后，才成为 701 / 700 / 0。看到一个 sampled token 只证明采样器给了候选，不证明输出已经追加。</p>

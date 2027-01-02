@@ -217,11 +217,11 @@ article.post .primer-translation .tbl-wrap > table { display:table; width:100%; 
 <span class="primer-legacy-anchor" id="第一篇：分布式查询执行基础" aria-hidden="true"></span>
 <h2 id="primer-part-1">第一篇：分布式查询执行基础</h2>
 <p class="primer-source"><a target="_blank" rel="noopener" href="https://velox-lib.io/blog/velox-primer-part-1/">原文 Part 1</a> · 2025-02-17 · Orri Erling、Pedro Pedreira</p>
-<p>这是一个介绍 Velox 内部结构与基本概念的短文系列的第一篇。本篇将讨论分布式查询如何执行、数据如何在不同阶段之间进行 shuffle，以及支持这些功能的 Velox 概念：Task、Split、Pipeline、Driver 和 Operator。</p>
+<p>这是一个介绍 Velox 内部结构与基本概念的短文系列的第一篇。本篇讨论分布式查询如何执行、数据如何在不同阶段之间进行 shuffle，以及支持这些功能的 Velox 概念：Task、Split、Pipeline、Driver 和 Operator。</p>
 <span class="primer-legacy-anchor" id="分布式查询执行" aria-hidden="true"></span>
 <span class="primer-legacy-anchor" id="distributed" aria-hidden="true"></span>
 <h3 id="part1-distributed-query-execution">分布式查询执行</h3>
-<p>Velox 是一个库，为分布式计算引擎中的<strong>查询片段（query fragment）</strong>提供执行功能。Presto、Spark 这样的分布式计算引擎运行的是所谓的 <strong>exchange parallel plan</strong>，即通过 exchange 实现并行的执行计划。Exchange 也称为数据 shuffle，用于让数据从一个阶段流向下一个阶段。查询片段由 shuffle 连接，包含在单个 worker 节点内执行的处理逻辑。Shuffle 从一组片段接收输入，并根据数据的某个特征——也就是分区键——将输入行路由到特定的消费者。消费者从 shuffle 读取数据；无论数据来自哪个生产者，只要这些行的分区键与该消费者负责的分区匹配，就会由它接收。</p>
+<p>Velox 是一个库，为分布式计算引擎中的<strong>查询片段（query fragment）</strong>提供执行功能。Presto、Spark 这样的分布式计算引擎运行的是所谓的 <strong>exchange parallel plan</strong>，即通过 exchange 实现并行的执行计划。Exchange 也称为数据 shuffle，用于让数据从一个阶段流向下一个阶段。查询片段由 shuffle 连接，包含在单个 worker 节点内执行的处理逻辑。Shuffle 从一组片段接收输入，并根据数据的某个特征（也就是分区键）将输入行路由到特定的消费者。消费者从 shuffle 读取数据；无论数据来自哪个生产者，只要这些行的分区键与该消费者负责的分区匹配，就会由它接收。</p>
 <p>以下面的查询为例：</p>
 <pre><code class="language-sql">SELECT key, count(*) FROM T GROUP BY key</code></pre>
 <p>假设有 <strong>n</strong> 个叶子片段分别扫描表 <strong>T</strong> 的不同部分，也就是图中阶段 1 的绿色圆圈。假设叶子片段的末端有一个 shuffle，按 <strong>key</strong> 对数据行进行分区。接下来有 <strong>m</strong> 个消费者片段，即阶段 2 的黄色圆圈；每个消费者根据 <strong>key</strong> 列接收互不重叠的一部分数据行。随后，每个消费者构建一张以 <strong>key</strong> 为键的哈希表，记录每个 <strong>key</strong> 值已经出现了多少次。</p>
@@ -232,7 +232,7 @@ article.post .primer-translation .tbl-wrap > table { display:table; width:100%; 
 <span class="primer-legacy-anchor" id="splits" aria-hidden="true"></span>
 <h3 id="part1-tasks-and-splits">Task 与 Split</h3>
 <p>在一个 worker 节点内部，查询片段在 Velox 中的表示称为 <strong>Task</strong>（<code>velox::exec::Task</code>）。决定 Task 行为的主要有两类信息：</p>
-<ul><li><strong>Plan</strong>——<code>velox::core::PlanNode</code>：规定 Task 要做什么。</li><li><strong>Split</strong>——<code>velox::exec::Split</code>：规定 Task 要处理什么数据。</li></ul>
+<ul><li><strong>Plan</strong>（<code>velox::core::PlanNode</code>）：规定 Task 要做什么。</li><li><strong>Split</strong>（<code>velox::exec::Split</code>）：规定 Task 要处理什么数据。</li></ul>
 <p>Split 与 Task 正在执行的计划相对应。对于第一阶段的 Task，也就是表扫描，Split 指定要扫描的文件片段。对于第二阶段的 Task，也就是 group by，Split 则标识它要从哪些表扫描 Task 读取输入。Split 分为文件 split（<code>velox::connector::ConnectorSplit</code>）和远程 split（<code>velox::exec::RemoteConnectorSplit</code>）：前者标识要读取的数据，后者标识一个正在运行的 Task。</p>
 <p>分布式引擎创建 PlanNode 和 Split。Velox 接收这些信息并创建 Task。Task 再将统计信息、错误以及其他状态信息反馈给分布式引擎。</p>
 <span class="primer-legacy-anchor" id="pipeline、driver-和-operator" aria-hidden="true"></span>
@@ -254,9 +254,9 @@ article.post .primer-translation .tbl-wrap > table { display:table; width:100%; 
 <span class="primer-legacy-anchor" id="第二篇：从计划到-driver-和-operator" aria-hidden="true"></span>
 <h2 id="primer-part-2">第二篇：从计划到 Driver 和 Operator</h2>
 <p class="primer-source"><a target="_blank" rel="noopener" href="https://velox-lib.io/blog/velox-primer-part-2/">原文 Part 2</a> · 2025-03-25 · Orri Erling、Pedro Pedreira</p>
-<p>本文将讨论分布式计算引擎如何执行一个与<a target="_blank" rel="noopener" href="https://velox-lib.io/blog/velox-primer-part-1/">第一篇文章</a>中类似的查询：</p>
+<p>本篇讨论分布式计算引擎如何执行一个与<a target="_blank" rel="noopener" href="https://velox-lib.io/blog/velox-primer-part-1/">第一篇文章</a>中类似的查询：</p>
 <pre><code class="language-sql">SELECT l_partkey, count(*) FROM lineitem GROUP BY l_partkey;</code></pre>
-<p>我们使用 TPC-H 的 schema 来说明这个例子，并使用 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/tree/master/presto-native-execution">Prestissimo</a> 作为编排分布式查询执行的计算引擎。Prestissimo 负责查询引擎的前端工作，包括解析、元数据解析、计划生成与优化，以及分布式执行，包括分配资源和发送查询片段；Velox 则负责在单个 worker 节点内部执行计划片段。本文会逐步说明哪些功能由 Velox 完成，哪些功能由分布式引擎完成——在这个例子中，后者就是 Prestissimo。</p>
+<p>我们使用 TPC-H 的 schema 来说明这个例子，并使用 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/tree/master/presto-native-execution">Prestissimo</a> 作为编排分布式查询执行的计算引擎。Prestissimo 负责查询引擎的前端工作，包括解析、元数据解析、计划生成与优化，以及分布式执行，包括分配资源和发送查询片段；Velox 则负责在单个 worker 节点内部执行计划片段。本篇会逐步说明哪些功能由 Velox 完成，哪些功能由分布式引擎完成（在这个例子中，后者就是 Prestissimo）。</p>
 <span class="primer-legacy-anchor" id="查询初始化" aria-hidden="true"></span>
 <span class="primer-legacy-anchor" id="example" aria-hidden="true"></span>
 <h3 id="part2-query-setup">查询的建立</h3>
@@ -300,7 +300,7 @@ article.post .primer-translation .tbl-wrap > table { display:table; width:100%; 
 <p>在<a target="_blank" rel="noopener" href="https://velox-lib.io/blog/velox-primer-part-2/">上一篇文章</a>结束时，我们已经走过了第一个分布式查询执行过程的一半：</p>
 <pre><code class="language-sql">SELECT l_partkey, count(*) FROM lineitem GROUP BY l_partkey;</code></pre>
 <p>我们讨论了查询如何启动、Task 如何建立，以及计划、Operator 与 Driver 之间如何交互。我们还介绍了查询第一阶段的执行过程：从表扫描到分区输出，也就是 shuffle 的生产者一侧。</p>
-<p>本文将讨论查询的第二阶段，也就是 shuffle 的消费者一侧。</p>
+<p>本篇讨论查询的第二阶段，也就是 shuffle 的消费者一侧。</p>
 <span class="primer-legacy-anchor" id="shuffle-消费者" aria-hidden="true"></span>
 <span class="primer-legacy-anchor" id="remote" aria-hidden="true"></span>
 <h3 id="part3-shuffle-consumer">Shuffle 的消费者</h3>
@@ -342,7 +342,7 @@ article.post .primer-translation .tbl-wrap > table { display:table; width:100%; 
 <span class="primer-legacy-anchor" id="小结-2" aria-hidden="true"></span>
 <h3 id="part3-recap">回顾</h3>
 <p>我们终于完整走过了一个简单查询的分布式执行过程。我们介绍了数据如何先在集群中的 worker 之间分区，然后在每个 worker 内部再分区一次。</p>
-<p>Velox 和 Presto 的设计目标是积极利用并行执行，也就是为每条线程创建彼此不同、互不重叠的数据集合。线程越多，吞吐量越高。同时也要记住，要让 CPU 线程有效工作，任务必须足够大——通常需要超过 100 微秒的 CPU 工作量——并且不能过多地与其他线程通信，也不应该写入其他线程正在写入的内存。Local exchange 正是实现这一点的手段。</p>
+<p>Velox 和 Presto 的设计目标是积极利用并行执行，也就是为每条线程创建彼此不同、互不重叠的数据集合。线程越多，吞吐量越高。同时也要记住，要让 CPU 线程有效工作，任务必须足够大（通常需要超过 100 微秒的 CPU 工作量），并且不能过多地与其他线程通信，也不应该写入其他线程正在写入的内存。Local exchange 正是实现这一点的手段。</p>
 <p>本文另一个值得记住的要点是，列式编码，尤其是 DictionaryVector，可以用零拷贝的方式表示选择、重排和重复。我们还会在过滤、连接以及其他关系运算中再次看到这种模式。</p>
 <p>接下来我们会继续讨论连接、过滤和哈希聚合，敬请期待！</p>
 <span class="primer-legacy-anchor" id="reading" aria-hidden="true"></span>

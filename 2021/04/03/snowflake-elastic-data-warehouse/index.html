@@ -6,16 +6,16 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="HandheldFriendly" content="True">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="What is SnowflakeSnowflake是一个多租户、事务性、安全、高度可扩展和弹性的系统，具有完整的SQL支持和针对半结构化和schema-less数据的内置扩展的云上数据仓库。Snowflake是部署在公有云上（比如，Amazon AWS）按使用付款（pay-as-you-go）的SaaS（Software-as-a-Service）产品。Snowflake有以下关键特性：  Pu">
+    <meta name="description" content="Snowflake 的云原生数仓定位与能力边界这篇 SIGMOD 2016 论文系统阐述了 Snowflake 的架构设计：一款原生构建在公有云（最早为 AWS）之上、按使用量计费（pay-as-you-go）的多租户 SaaS 弹性数据仓库。它直接针对传统本地 Shared-Nothing 数仓在公有云弹性、半结构化数据支持与运维复杂度上的硬伤，以多集群共享数据（Multi-Cluster, S">
 <meta property="og:type" content="article">
 <meta property="og:title" content="The Snowflake Elastic Data Warehouse">
 <meta property="og:url" content="https://duanmeng.github.io/2021/04/03/snowflake-elastic-data-warehouse/index.html">
 <meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="What is SnowflakeSnowflake是一个多租户、事务性、安全、高度可扩展和弹性的系统，具有完整的SQL支持和针对半结构化和schema-less数据的内置扩展的云上数据仓库。Snowflake是部署在公有云上（比如，Amazon AWS）按使用付款（pay-as-you-go）的SaaS（Software-as-a-Service）产品。Snowflake有以下关键特性：  Pu">
+<meta property="og:description" content="Snowflake 的云原生数仓定位与能力边界这篇 SIGMOD 2016 论文系统阐述了 Snowflake 的架构设计：一款原生构建在公有云（最早为 AWS）之上、按使用量计费（pay-as-you-go）的多租户 SaaS 弹性数据仓库。它直接针对传统本地 Shared-Nothing 数仓在公有云弹性、半结构化数据支持与运维复杂度上的硬伤，以多集群共享数据（Multi-Cluster, S">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://live.staticflickr.com/65535/52604660081_892cde5d9e_c.jpg">
 <meta property="article:published_time" content="2021-04-03T14:08:01.000Z">
-<meta property="article:modified_time" content="2026-09-18T06:32:14.366Z">
+<meta property="article:modified_time" content="2027-01-02T09:40:21.982Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="vectorized">
 <meta property="article:tag" content="paper">
@@ -98,7 +98,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#What-is-Snowflake"><span class="toc-number">1.</span> <span class="toc-text">What is Snowflake</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Why-Snowflake"><span class="toc-number">2.</span> <span class="toc-text">Why Snowflake</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Snowflake-Architecture"><span class="toc-number">3.</span> <span class="toc-text">Snowflake Architecture</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Data-Storage"><span class="toc-number">3.1.</span> <span class="toc-text">Data Storage</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Virtual-Warehouse"><span class="toc-number">3.2.</span> <span class="toc-text">Virtual Warehouse</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Cloud-Services"><span class="toc-number">3.3.</span> <span class="toc-text">Cloud Services</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">4.</span> <span class="toc-text">Reference</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Snowflake-%E7%9A%84%E4%BA%91%E5%8E%9F%E7%94%9F%E6%95%B0%E4%BB%93%E5%AE%9A%E4%BD%8D%E4%B8%8E%E8%83%BD%E5%8A%9B%E8%BE%B9%E7%95%8C"><span class="toc-number">1.</span> <span class="toc-text">Snowflake 的云原生数仓定位与能力边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Shared-Nothing-%E6%9E%B6%E6%9E%84%E5%9C%A8%E5%85%AC%E6%9C%89%E4%BA%91%E4%B8%8A%E7%9A%84%E7%BB%93%E6%9E%84%E6%80%A7%E6%91%A9%E6%93%A6"><span class="toc-number">2.</span> <span class="toc-text">Shared-Nothing 架构在公有云上的结构性摩擦</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E5%B1%82%E5%A4%9A%E9%9B%86%E7%BE%A4%E5%85%B1%E4%BA%AB%E6%95%B0%E6%8D%AE%E6%9E%B6%E6%9E%84%EF%BC%88Multi-Cluster-Shared-Data%EF%BC%89"><span class="toc-number">3.</span> <span class="toc-text">三层多集群共享数据架构（Multi-Cluster, Shared-Data）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AD%98%E5%82%A8%E5%B1%82%EF%BC%9AS3-%E4%B8%8A%E7%9A%84%E4%B8%8D%E5%8F%AF%E5%8F%98-PAX-%E6%96%87%E4%BB%B6%E4%B8%8E%E4%B8%89%E7%BA%A7%E6%BA%A2%E5%86%99"><span class="toc-number">3.1.</span> <span class="toc-text">存储层：S3 上的不可变 PAX 文件与三级溢写</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AE%A1%E7%AE%97%E5%B1%82%EF%BC%88Virtual-Warehouse%EF%BC%89%EF%BC%9A%E5%BC%B9%E6%80%A7%E9%9A%94%E7%A6%BB%E3%80%81%E6%83%B0%E6%80%A7%E7%BC%93%E5%AD%98%E4%B8%8E-File-Stealing"><span class="toc-number">3.2.</span> <span class="toc-text">计算层（Virtual Warehouse）：弹性隔离、惰性缓存与 File Stealing</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8E%A7%E5%88%B6%E5%B1%82%EF%BC%88Cloud-Services%EF%BC%89%EF%BC%9ACascades-%E4%BC%98%E5%8C%96%E4%B8%8E-MVCC-%E5%BF%AB%E7%85%A7%E9%9A%94%E7%A6%BB"><span class="toc-number">3.3.</span> <span class="toc-text">控制层（Cloud Services）：Cascades 优化与 MVCC 快照隔离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">4.</span> <span class="toc-text">架构取舍与适用边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">5.</span> <span class="toc-text">Reference</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -189,56 +189,54 @@
   
 
   <div class="content" itemprop="articleBody">
-    <h2 id="What-is-Snowflake"><a href="#What-is-Snowflake" class="headerlink" title="What is Snowflake"></a>What is Snowflake</h2><p>Snowflake是一个多租户、事务性、安全、高度可扩展和弹性的系统，具有完整的SQL支持和针对半结构化和schema-less数据的内置扩展的云上数据仓库。Snowflake是部署在公有云上（比如，Amazon AWS）按使用付款（pay-as-you-go）的SaaS（Software-as-a-Service）产品。Snowflake有以下关键特性：</p>
+    <h2 id="Snowflake-的云原生数仓定位与能力边界"><a href="#Snowflake-的云原生数仓定位与能力边界" class="headerlink" title="Snowflake 的云原生数仓定位与能力边界"></a>Snowflake 的云原生数仓定位与能力边界</h2><p>这篇 SIGMOD 2016 论文系统阐述了 <strong>Snowflake</strong> 的架构设计：一款原生构建在公有云（最早为 AWS）之上、按使用量计费（pay-as-you-go）的多租户 SaaS 弹性数据仓库。它直接针对传统本地 Shared-Nothing 数仓在公有云弹性、半结构化数据支持与运维复杂度上的硬伤，以<strong>多集群共享数据（Multi-Cluster, Shared-Data）</strong>架构实现了存储与计算的彻底解耦，并完整提供 ANSI SQL 与 ACID 事务能力。</p>
+<p>论文概括了 Snowflake 的八项核心产品能力：</p>
 <ul>
-<li><p><strong>Pure Software-as-a-Service (SaaS) Experience</strong>，用户不需要购买机器，雇佣数据库管理员，或者安装软件，也不需要做调优或者物理上的设计，只要用户已有云上数据，或者上传数据到云上就可以使用Snowflake操作和查询他们的数据</p>
-</li>
-<li><p><strong>Relational</strong>，支持ANSI SQL和ACID事务</p>
-</li>
-<li><p><strong>Semi-Structured</strong>，Snowflake提供了内置函数和SQL扩展，用于对半结构化数据的遍历、展平和嵌套，支持JSON和Avro等流行格式。 自动schema发现和列式存储使得对schema-less、半结构化数据的操作几乎与对普通关系数据的操作一样快，而且无需任何用户操作。</p>
-</li>
-<li><p><strong>Elastic</strong>，存储与计算可以独立和无缝地的扩展（因为存储计算分离），且不影响数据可用性或并发查询性能。</p>
-</li>
-<li><p><strong>Highly Available</strong>，高可用，无论是节点，集群，甚至数据中心故障，还是软件与硬件升级</p>
-</li>
-<li><p><strong>Durable</strong>，持久性，跨区域数据备份</p>
-</li>
-<li><p><strong>Cost-efficient</strong>，计算高效，所有数据都是压缩的，用户只需按照实际使用的存储与计算收费</p>
-</li>
-<li><p><strong>Secure</strong>，所有数据，包括临时文件，网络传输都是端到端加密，SQL level的role-based的细粒度access control（RBAC）。</p>
-</li>
+<li><strong>纯 SaaS 体验（Pure SaaS Experience）</strong>：用户无需采购硬件、配置 DBA、安装软件或手动调优物理布局；将数据放入云端即可直接查询。</li>
+<li><strong>关系型事务语义（Relational）</strong>：提供完整的 ANSI SQL 支持与 ACID 事务保障。</li>
+<li><strong>半结构化数据支持（Semi-Structured）</strong>：内置针对 JSON、Avro 等格式的遍历、展平与嵌套 SQL 扩展，结合自动 Schema 发现与列式提取，使半结构化查询性能接近标准关系表且无需手动预处理。</li>
+<li><strong>存算独立弹性（Elastic）</strong>：计算集群与底层存储可彼此独立扩缩容，不中断数据可用性，也不干扰其他并发查询。</li>
+<li><strong>高可用（Highly Available）</strong>：能够容忍单节点、整个集群乃至数据中心故障，支持在线软硬件升级。</li>
+<li><strong>高持久性（Durable）</strong>：依托云对象存储实现跨区域数据冗余备份。</li>
+<li><strong>成本可控（Cost-efficient）</strong>：全量数据压缩存储，计算与存储按实际消耗分别计费。</li>
+<li><strong>端到端安全（Secure）</strong>：静态数据、临时溢写文件与网络传输全链路加密，并提供 SQL 级细粒度角色权限控制（RBAC）。</li>
 </ul>
 <p><a><img src="https://live.staticflickr.com/65535/52604660081_892cde5d9e_c.jpg" width="1024" height="501" alt="snowflake"></a></p>
-<h2 id="Why-Snowflake"><a href="#Why-Snowflake" class="headerlink" title="Why Snowflake"></a>Why Snowflake</h2><p>公有云平台（AWS，Azure，GCP）现在可以按需提供几乎无限的计算和存储资源，软件即服务 (SaaS) 模型为以前因成本和复杂性而无法购买此类系统的用户带来了企业级系统。传统数据仓库为固定资源而设计，需要复杂的ETL管道，物理调优来适配这种新的云环境和越来越多的半结构化数据和极速增长的工作负载。<br>Shared-nothing是高性能数仓领域主导的架构，它的每个节点都有本地盘，既是计算节点也是存储节点，表水平分片在各个节点上，每个节点都是相同的功能和硬件，这种存储计算耦合的架构带来如下缺点：</p>
+<h2 id="Shared-Nothing-架构在公有云上的结构性摩擦"><a href="#Shared-Nothing-架构在公有云上的结构性摩擦" class="headerlink" title="Shared-Nothing 架构在公有云上的结构性摩擦"></a>Shared-Nothing 架构在公有云上的结构性摩擦</h2><p>传统高性能数仓长期由 <strong>Shared-Nothing</strong> 架构主导：每个节点绑定本地磁盘，既是计算节点也是存储节点，表数据水平分片分布在所有节点上，各节点硬件配置保持同构。这种存算紧耦合架构在公有云环境下暴露出三类难以调和的矛盾：</p>
 <ul>
-<li>Heterogeneous Workload，同构的硬件为了适配异构的工作负载需要做硬件配置上的trade-off，I&#x2F;O vs Compute</li>
-<li>Membership Changes，node变更，比如node failures，扩所容，都需要做reshuffle，影响性能和可用性</li>
-<li>Online Upgrade，在不停服的情况下做软硬件升级特别困难</li>
+<li><strong>异构负载与同构硬件的错配（Heterogeneous Workload）</strong>：节点配置必须在 I&#x2F;O 带宽、本地盘容量与 CPU 算力之间折中，无法针对不同业务阶段单独扩展计算或存储。</li>
+<li><strong>成员变更触发重排（Membership Changes）</strong>：一旦发生节点宕机或扩缩容，系统必须对受影响的数据分片做大规模数据重分布（reshuffle），直接拉低查询性能与可用性。</li>
+<li><strong>在线升级困难（Online Upgrade）</strong>：存算绑定使软硬件滚动升级极难在不中断服务的前提下完成。</li>
 </ul>
-<p>以上这些在on-premise环境中，这些可以忍受，节点升级，系统容量调整不频繁。但是在云环境中，比如AWS EC2节点类型各不相同，节点故障，membership change都比较频繁。</p>
-<p>有大量的用户案例与工作负载可以获得公有云带来的弹性，经济性和服务上好处，但是没法被传统的数仓或者大数据平台服务好，所以需要重新设计一个云上，企业级新型数据仓库，也就是Snowflake。</p>
-<h2 id="Snowflake-Architecture"><a href="#Snowflake-Architecture" class="headerlink" title="Snowflake Architecture"></a>Snowflake Architecture</h2><p>Snowflake是存储计算分离，计算是通过Snowflake拥有的share-nothing引擎，存储是由AWS S3（原则上Azure Blob Storage，Google Cloud Storage）提供，每个计算节点上的local disk只用于存储临时数据和缓存数据这样的热数据（建议使用高性能SSD），这种架构就是multi-cluster，shared-data架构。Snowflake 是一种面向服务的架构，由高度容错和可独立扩展的服务组成。 这些服务通过 RESTful 接口进行通信，分为三个架构层</p>
+<p>在本地机房中，硬件采购后长期固定、故障与扩缩容频率较低，上述代价尚可忍受；但到了 AWS EC2 等公有云环境中，实例规格多样、节点故障与弹性伸缩成为常态，存算耦合彻底丧失弹性优势。Snowflake 因此放弃了本地 Shared-Nothing，从零设计面向公有云的弹性数仓架构。</p>
+<h2 id="三层多集群共享数据架构（Multi-Cluster-Shared-Data）"><a href="#三层多集群共享数据架构（Multi-Cluster-Shared-Data）" class="headerlink" title="三层多集群共享数据架构（Multi-Cluster, Shared-Data）"></a>三层多集群共享数据架构（Multi-Cluster, Shared-Data）</h2><p>Snowflake 采用面向服务的分层架构，各服务通过 RESTful 接口交互并可独立容错与扩展，整体分为三层：<strong>Data Storage（数据存储层）</strong>、<strong>Virtual Warehouse（虚拟数仓计算层）</strong>与<strong>Cloud Services（云服务控制层）</strong>。其中计算节点内部仍采用 Shared-Nothing 执行模式，但持久化数据统一落在 AWS S3（原则上亦可对接 Azure Blob Storage、Google Cloud Storage），计算节点的本地高速 SSD 仅保存临时溢写数据与热数据缓存。</p>
+<h3 id="存储层：S3-上的不可变-PAX-文件与三级溢写"><a href="#存储层：S3-上的不可变-PAX-文件与三级溢写" class="headerlink" title="存储层：S3 上的不可变 PAX 文件与三级溢写"></a>存储层：S3 上的不可变 PAX 文件与三级溢写</h3><p>考虑到 AWS 成熟的云生态与潜在客户基数（技术选型往往不只取决于纯技术指标），以及 S3 的高可用、低成本与强持久性，Snowflake 选择 S3 作为唯一持久化存储底座。S3 提供基于 HTTP(S) 的 <code>PUT</code>&#x2F;<code>GET</code>&#x2F;<code>DELETE</code> 接口：对象不可原地追加（更新必须整对象覆写），但支持按 byte range 局部 <code>GET</code>。这一底层存储语义直接塑造了 Snowflake 的文件格式与并发控制：</p>
 <ul>
-<li>Cloud Services</li>
-<li>Virtual Warehouse</li>
-<li>Data Storage</li>
+<li><strong>不可变 PAX 文件</strong>：每张表水平切分为多个不可变的 table file，文件内部采用类似 Parquet 的 <strong>PAX 行列混合布局</strong>，文件头保存各列的偏移量与元数据。查询时只需发一次范围 <code>GET</code> 拉取文件头和目标列数据，无需下载无关列。</li>
+<li><strong>三级溢写存储（Tiered Storage）</strong>：S3 不仅承载持久化表文件，也充当查询算子临时数据的最终溢写层，形成 <code>Memory -&gt; Local Disk -&gt; S3</code> 三级缓冲链路，避免复杂分析查询触发 OOM 或本地磁盘写满（OOD）。</li>
+<li><strong>独立事务型元数据存储</strong>：Catalog 定义、表文件清单、统计信息、锁状态与事务日志并不放在 S3 中，而是托管在 Cloud Services 层的一个可扩展事务型 KV 存储内。</li>
 </ul>
-<h3 id="Data-Storage"><a href="#Data-Storage" class="headerlink" title="Data Storage"></a>Data Storage</h3><p>由于AWS是最成熟的云平台，提供了最大潜在用户池（技术选型有时候不只技术因素），加上S3高可用，低成本，强持久保证，Snowflake选择S3作为其存储服务。S3提供HTTP(S)-based的PUT&#x2F;GET&#x2F;DELETE接口，文件只能被完全重写，不支持append，但是支持按范围GET文件的一部分，这些影响了Snowflake的表文件格式和并发控制的设计。Snowflake的表由水平分区的，immutable的table file组成，使用一种叫PAX的行列混合的文件格式（类似Parquet），每个table file的头部存储包括列偏移等元数据，查询只需要使用GET请求，获取table file头部和需要计算的列即可。Snowflake不仅使用S3存储表数据，还存储算子的临时spill的数据，使用tiered storage即<code>Memory -&gt; Local Disk -&gt; S3</code>，防止OOM或者OOD。</p>
-<p>元数据包括catalog对象，table files列表，统计数据，锁，事务日志等存储在Cloud Services层的一个可伸缩的事务性KV存储中。</p>
-<h3 id="Virtual-Warehouse"><a href="#Virtual-Warehouse" class="headerlink" title="Virtual Warehouse"></a>Virtual Warehouse</h3><p>Virtual Warehouse是有一些AWS EC2的实例组成，每个EC2实例就是一个woker node，用户不直接与worker nodes交互，也不用关心哪些或者多少worker nodes组成一个VW，取而代之的是抽血的“T-Shirt sizes”，从X-Small到XX-large，这种抽象使得Snowflake可以独立于底层云平台来演进服务与定价。</p>
-<p><strong>弹性与隔离性</strong></p>
-<p>VWs只是单纯的计算资源，它们可以在任何时候按需被创建，调整大小或者被销毁，且不影响数据库的状态。这种弹性使得用户独立于数据量动态调整计算资源，甚至在没有查询时关闭所有VWs。每个用户在任何时候可以拥有多个VWs，每个VW可以运行多个并发查询，每个VW都可以访问共享的数据表，而不需要物理复制数据。共享，无限的存储意味着用户可以共享和集成他们所有的数据，这是数据仓库的核心原则之一。同时，用户利用私有计算资源，可以实现不同的工作负载，不同的部门之间的计算的隔离（运行在不同的VWs上）；比较常见的是用户有若干个持续运行的VWs（比如，交互查询），和周期性拉起的VWs用于批量加载。</p>
-<p><strong>缓存和File Stealing</strong></p>
-<p>每个Worker node维护了一个在本地盘的表数据缓存，准确的说是缓存的文件头和列。缓存的生命周期与Worker node一致，可以被同节点上的查询共享，使用LRU（least-recently-used）替换策略。为了提高cache命中率，查询优化器使用基于表名的一致性哈希分配输入文件集给worker nodes。Snowflake使用惰性一致性哈希，发生节点数量变化时不做数据迁移（虽然一致性哈希本身会减少数据迁移），通过LRU替换策略最终替换缓存内容（需要迁移的部分不会被命中，最终被淘汰），均摊替换成本到多个查询上，这样相对于eager cache或者纯shared-nothing系统没有降级模式，可用性更好。</p>
-<p>除了缓存，倾斜处理在云数据仓库中也特别重要，一些节点可能由于网络等原因处理速度比其它节点慢很多，当快节点处理完分配给它的文件集后，它可以从对等节点（特别是慢节点）中请求更多文件，也就是file stealing技术。File stealing只是获取文件的ownership，然后直接从S3中下载，而不是从对等节点获取，这样不会给本来就慢的节点增加更多压力。</p>
-<p><strong>执行引擎</strong></p>
-<p>单节点执行性能也非常重要，为了提升单节点性能，Snowflake使用了自研的，高性能的，列式向量化，push-based（pipeline model）执行引擎（参考MonetDB&#x2F;X100），对于分析型工作负载，列式存储与向量化更有优势，能更高效的利用CPU cache，SIMD指令，更高的压缩率，push-based执行比code-gen的紧凑循环的cache效率更高。</p>
-<p><em>本论文没有对Snowflake向量化引擎做过多介绍，包括表达式，算子实现，pipeline模型，SIMD，adaptive等技术</em></p>
-<h3 id="Cloud-Services"><a href="#Cloud-Services" class="headerlink" title="Cloud Services"></a>Cloud Services</h3><p>Cloud services层是整个Snowflake的”大脑“，由于一组long-lived的多租户服务组成，包括访问控制，查询优化器，事务管理器等，所有的服务都是高可用，可伸缩的。</p>
-<p><strong>Query Management and Optimization</strong></p>
-<p>所有用户发起的查询都是通过Cloud services层，这里处理了一次查询生命周期的早期阶段：解析，对象解析，访问控制和计划优化。Snowflake的查询优化遵循了典型的Cascades-style方法，自顶向下cost-based优化，所有用于优化的统计数据都是在数据加载和更新时自动维护。Snowflake把许多决定推迟到执行阶段，比如join类型选择，也减少了优化器错误决定的次数，以牺牲少量的峰值性能的代价提升了鲁棒性。优化完成之后将生成的执行计划（物理计划）分发到所有查询使用的工作节点上，查询执行的过程中，Cloud services层持续追踪和收集性能指标，统计数据，节点失败等信息，并将这些信息用于审计，性能分析，用户可以通过一个可视化界面监控和分析正在进行和完成的查询。</p>
-<p><strong>Concurrency Control</strong></p>
-<p>Snowflake是为分析型工作负载设计的，主要是大数据量读，批量插入或者更新，所以通过<a target="_blank" rel="noopener" href="https://courses.cs.washington.edu/courses/cse444/08au/544M/READING-LIST/fekete-sigmod2008.pdf">Snapshot Isolation</a>来实现ACID事务。按惯例，SI是在MVCC（multi-version concurrency control）的基础上实现的，这意味着每次数据库对象变更的副本都会被保留一段时间。MVCC也是自然的选择，考虑到表文件都是不可变的，写操作（insert，update，delete，merge）是增加和删除整个与先前表版本相关的表文件。此外，Snowflake还可以利用SI实现Time Travel和高效的数据库clone。</p>
+<h3 id="计算层（Virtual-Warehouse）：弹性隔离、惰性缓存与-File-Stealing"><a href="#计算层（Virtual-Warehouse）：弹性隔离、惰性缓存与-File-Stealing" class="headerlink" title="计算层（Virtual Warehouse）：弹性隔离、惰性缓存与 File Stealing"></a>计算层（Virtual Warehouse）：弹性隔离、惰性缓存与 File Stealing</h3><p>Virtual Warehouse（VW）是由若干 AWS EC2 实例组成的计算集群，每个实例即一个 worker node。Snowflake 对外隐藏底层实例型号与节点数量，只暴露抽象的“T-Shirt sizes”（从 <code>X-Small</code> 到 <code>XX-Large</code>），使平台可以独立于云厂商机型持续演进硬件配置与定价策略。</p>
+<p><strong>弹性伸缩与负载隔离</strong></p>
+<p>VW 是纯粹的计算池，可随时按需创建、扩缩规格或彻底关停，且丝毫不影响持久化数据状态；无查询时段用户甚至可以关闭全部 VW 停止计算计费。同一租户可同时挂载多个不同规格的 VW 共享同一份底层数据表，无需复制数据；常见实践是维持若干常驻 VW 服务交互式 BI，同时按需拉起临时 VW 执行批量数据加载，彼此实现严格的算力隔离。</p>
+<p><strong>本地缓存、惰性一致性哈希与 File Stealing</strong></p>
+<p>每个 worker node 的本地 SSD 维护表数据缓存（具体缓存 PAX 文件头与热点列），生命周期与节点绑定，由节点上运行的查询共享，采用 LRU 淘汰策略。为了提升跨查询的缓存命中率，调度器按表文件元数据执行一致性哈希，将相同文件稳定路由到同一节点。</p>
+<p>面临节点扩缩容或故障时，Snowflake 采用<strong>惰性一致性哈希（Lazy Consistent Hashing）</strong>：节点数变化后并不立即主动迁移本地缓存数据，而是任由未命中的旧缓存随后续查询通过 LRU 自然淘汰，将缓存重构成本均摊到多次查询中。相比激进重平衡缓存或纯 Shared-Nothing 架构，这种方式消除了成员变更时的全局性能抖动。</p>
+<p>云环境下节点间因网络或底层宿主机抖动常出现处理倾斜。当某个快节点完成分配给自己的文件集后，会通过 <strong>File Stealing</strong> 向较慢的对等节点“窃取”剩余待处理文件的所有权，随后直接从 S3 下载该文件进行计算，避免从本就繁忙的慢节点拉取数据加重其负载。</p>
+<p><strong>列式向量化 Push-Based 执行引擎</strong></p>
+<p>单节点执行效率同样决定了查询延迟上限。Snowflake 自研了基于列式内存布局、向量化且采用 push-based（pipeline）模型的执行引擎（借鉴 MonetDB&#x2F;X100）：相比按行迭代的火山模型，列式向量化能更好地利用 CPU 缓存局部性、SIMD 指令与压缩率；push-based 流水线在缓存利用上则兼顾了高吞吐与工程可控性。</p>
+<p><em>注：本论文未深入展开 Snowflake 向量化执行引擎内部实现细节（包括表达式求值、算子结构、Pipeline 调度、SIMD 与自适应执行等）。</em></p>
+<h3 id="控制层（Cloud-Services）：Cascades-优化与-MVCC-快照隔离"><a href="#控制层（Cloud-Services）：Cascades-优化与-MVCC-快照隔离" class="headerlink" title="控制层（Cloud Services）：Cascades 优化与 MVCC 快照隔离"></a>控制层（Cloud Services）：Cascades 优化与 MVCC 快照隔离</h3><p>Cloud Services 层是整个系统的“大脑”，由一组跨租户常驻、高可用、可水平扩展的无状态与状态服务构成，统一负责访问控制、查询编译优化、事务管理与集群监控。</p>
+<p><strong>查询管理与优化</strong></p>
+<p>所有客户端查询均先进入 Cloud Services 层完成解析、对象绑定、权限校验与查询优化。优化器遵循经典的 <strong>Cascades 风格自顶向下基于成本优化（CBO）</strong>，所需列统计信息在数据加载与更新路径上自动维护。面对基数估计偏差，Snowflake 将部分执行决策（如 Join 算法选择）推迟到运行时动态确定，以略微放弃极端峰值性能的代价换取跨复杂查询的稳定执行表现。物理执行计划生成后下发至目标 VW 的 worker 节点执行；执行期间 Cloud Services 持续收集运行指标、统计数据与节点故障事件，汇总至审计与可视化监控界面。</p>
+<p><strong>MVCC 与快照隔离</strong></p>
+<p>面向“大量读 + 批量写”的分析负载，Snowflake 通过基于 MVCC 的<a target="_blank" rel="noopener" href="https://courses.cs.washington.edu/courses/cse444/08au/544M/READING-LIST/fekete-sigmod2008.pdf">快照隔离（Snapshot Isolation）</a>实现 ACID 事务。由于底层 S3 上的 PAX 表文件全部不可变，任何 <code>INSERT</code>、<code>UPDATE</code>、<code>DELETE</code> 或 <code>MERGE</code> 本质上都是在 Cloud Services 元数据层原子地新增一批文件引用并逻辑移除旧文件引用，旧版本文件保留一段时间后再清理。这套不可变文件 + 多版本元数据的组合也直接支撑了零拷贝数据库克隆（Clone）与历史时间旅行（Time Travel）。</p>
+<h2 id="架构取舍与适用边界"><a href="#架构取舍与适用边界" class="headerlink" title="架构取舍与适用边界"></a>架构取舍与适用边界</h2><p>用模块接缝的视角拆解 Snowflake 的三层设计，可以看出它刻意画出了两条清晰的系统边界：</p>
+<ol>
+<li><strong>计算与持久存储接缝（Virtual Warehouse ↔ S3）</strong>：把计算节点彻底变成无状态（本地 SSD 仅作可随时丢失的 LRU 缓存），通过惰性一致性哈希与 S3 侧 File Stealing 消化节点变更与长尾倾斜。这一切分换来了分钟级弹性与多租户计算隔离，代价则是冷启动或缓存失效时必须承受 S3 网络拉取延迟，因此极其依赖本地 SSD 缓存命中率与按列局部范围读取。</li>
+<li><strong>封闭存储格式 + 中心化事务型元数据接缝（Cloud Services ↔ Data Storage）</strong>：与后续 Iceberg&#x2F;Delta Lake 把开放 Parquet 与元数据一起放进对象存储不同，Snowflake 选择了私有的不可变 PAX 格式和独立的高可用事务型 KV 元数据服务。放弃格式开放性换来了极快的查询规划速度、自动统计信息维护、零拷贝克隆与端到端 SaaS 免运维体验，但代价是数据与元数据深度绑定在 Snowflake 生态内，外部非 SQL 引擎（如 PyTorch、Spark）难以零拷贝直读底层文件。</li>
+<li><strong>适用边界</strong>：这套架构高度契合多租户企业 BI、并发弹性的云端分析数仓与半结构化 SQL 分析负载；对于高并发低延迟行级 OLTP 写入（每次小更新都会放大为不可变微分区重写与元数据提交）或要求多引擎直连开放数据湖文件的场景，则存在明显边界。</li>
+</ol>
 <h2 id="Reference"><a href="#Reference" class="headerlink" title="Reference"></a>Reference</h2><ul>
 <li><a target="_blank" rel="noopener" href="https://event.cwi.nl/lsde/papers/p215-dageville-snowflake.pdf">https://event.cwi.nl/lsde/papers/p215-dageville-snowflake.pdf</a></li>
 <li><a target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=xnuv6vr8USE&amp;t=1527s">https://www.youtube.com/watch?v=xnuv6vr8USE&amp;t=1527s</a></li>
@@ -273,7 +271,7 @@
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#What-is-Snowflake"><span class="toc-number">1.</span> <span class="toc-text">What is Snowflake</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Why-Snowflake"><span class="toc-number">2.</span> <span class="toc-text">Why Snowflake</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Snowflake-Architecture"><span class="toc-number">3.</span> <span class="toc-text">Snowflake Architecture</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Data-Storage"><span class="toc-number">3.1.</span> <span class="toc-text">Data Storage</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Virtual-Warehouse"><span class="toc-number">3.2.</span> <span class="toc-text">Virtual Warehouse</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Cloud-Services"><span class="toc-number">3.3.</span> <span class="toc-text">Cloud Services</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">4.</span> <span class="toc-text">Reference</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Snowflake-%E7%9A%84%E4%BA%91%E5%8E%9F%E7%94%9F%E6%95%B0%E4%BB%93%E5%AE%9A%E4%BD%8D%E4%B8%8E%E8%83%BD%E5%8A%9B%E8%BE%B9%E7%95%8C"><span class="toc-number">1.</span> <span class="toc-text">Snowflake 的云原生数仓定位与能力边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Shared-Nothing-%E6%9E%B6%E6%9E%84%E5%9C%A8%E5%85%AC%E6%9C%89%E4%BA%91%E4%B8%8A%E7%9A%84%E7%BB%93%E6%9E%84%E6%80%A7%E6%91%A9%E6%93%A6"><span class="toc-number">2.</span> <span class="toc-text">Shared-Nothing 架构在公有云上的结构性摩擦</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E5%B1%82%E5%A4%9A%E9%9B%86%E7%BE%A4%E5%85%B1%E4%BA%AB%E6%95%B0%E6%8D%AE%E6%9E%B6%E6%9E%84%EF%BC%88Multi-Cluster-Shared-Data%EF%BC%89"><span class="toc-number">3.</span> <span class="toc-text">三层多集群共享数据架构（Multi-Cluster, Shared-Data）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AD%98%E5%82%A8%E5%B1%82%EF%BC%9AS3-%E4%B8%8A%E7%9A%84%E4%B8%8D%E5%8F%AF%E5%8F%98-PAX-%E6%96%87%E4%BB%B6%E4%B8%8E%E4%B8%89%E7%BA%A7%E6%BA%A2%E5%86%99"><span class="toc-number">3.1.</span> <span class="toc-text">存储层：S3 上的不可变 PAX 文件与三级溢写</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AE%A1%E7%AE%97%E5%B1%82%EF%BC%88Virtual-Warehouse%EF%BC%89%EF%BC%9A%E5%BC%B9%E6%80%A7%E9%9A%94%E7%A6%BB%E3%80%81%E6%83%B0%E6%80%A7%E7%BC%93%E5%AD%98%E4%B8%8E-File-Stealing"><span class="toc-number">3.2.</span> <span class="toc-text">计算层（Virtual Warehouse）：弹性隔离、惰性缓存与 File Stealing</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8E%A7%E5%88%B6%E5%B1%82%EF%BC%88Cloud-Services%EF%BC%89%EF%BC%9ACascades-%E4%BC%98%E5%8C%96%E4%B8%8E-MVCC-%E5%BF%AB%E7%85%A7%E9%9A%94%E7%A6%BB"><span class="toc-number">3.3.</span> <span class="toc-text">控制层（Cloud Services）：Cascades 优化与 MVCC 快照隔离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">4.</span> <span class="toc-text">架构取舍与适用边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">5.</span> <span class="toc-text">Reference</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">

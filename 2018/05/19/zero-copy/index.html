@@ -100,7 +100,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#running-example"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E4%BC%A0%E8%BE%93-%E5%B8%B8%E8%A7%84%E5%81%9A%E6%B3%95"><span class="toc-number">2.</span> <span class="toc-text">2. 数据传输-常规做法：read() + write() 的四次拷贝账单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#mmap-and-write"><span class="toc-number">3.</span> <span class="toc-text">3. 路径二：mmap() + write() 与缺页 &#x2F; SIGBUS 陷阱</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E5%88%9D%E6%AD%A5"><span class="toc-number">4.</span> <span class="toc-text">4. Zero Copy 初步：sendfile() 消除用户态中转</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E6%9C%80%E7%BB%88%E5%BD%A2%E6%80%81"><span class="toc-number">5.</span> <span class="toc-text">5. Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#splice-and-pipe"><span class="toc-number">6.</span> <span class="toc-text">6. 路径四：splice() 管道零拷贝 —— 打破 fd 类型限制</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#comparison-and-boundaries"><span class="toc-number">7.</span> <span class="toc-text">7. 全景算账对照与真实工程边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#engineering-boundaries"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 生产系统的真实选型：Page Cache 零拷贝 vs O_DIRECT vs 现代延伸</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">8.</span> <span class="toc-text">8. References</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#running-example"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E4%BC%A0%E8%BE%93-%E5%B8%B8%E8%A7%84%E5%81%9A%E6%B3%95"><span class="toc-number">2.</span> <span class="toc-text">2. 数据传输-常规做法：read() + write() 的四次拷贝账单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#mmap-and-write"><span class="toc-number">3.</span> <span class="toc-text">3. 路径二：mmap() + write() 与缺页 &#x2F; SIGBUS 陷阱</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E5%88%9D%E6%AD%A5"><span class="toc-number">4.</span> <span class="toc-text">4. Zero Copy 初步：sendfile() 消除用户态中转</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E6%9C%80%E7%BB%88%E5%BD%A2%E6%80%81"><span class="toc-number">5.</span> <span class="toc-text">5. Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#splice-and-pipe"><span class="toc-number">6.</span> <span class="toc-text">6. 路径四：splice() 管道零拷贝：打破 fd 类型限制</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#comparison-and-boundaries"><span class="toc-number">7.</span> <span class="toc-text">7. 全景算账对照与真实工程边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#engineering-boundaries"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 生产系统的真实选型：Page Cache 零拷贝 vs O_DIRECT vs 现代延伸</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">8.</span> <span class="toc-text">8. References</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -222,11 +222,11 @@ body:has(.zerocopy-article) #toc-footer .toc-level-2::before { display: none; }
 
 <div class="post-body zerocopy-article">
 
-<p>在现代 Linux 服务器上，把磁盘文件通过网卡发给远端客户端，真正昂贵的往往不是磁盘读取或网络协议栈本身，而是两项常被隐身在标准 POSIX 接口背后的物理开销：其一是 <strong>Ring 3（用户态）与 Ring 0（内核态）的特权级切换</strong>——在开启 KPTI 页表隔离与 Spectre/Meltdown 缓解的现代 CPU 上，单次系统调用往返耗掉 <strong>0.5–3 µs（数千时钟周期）</strong>，高 IOPS 下频繁的 TLB 刷新与内核栈切换会直接吃掉可观的核时；其二是 <strong>CPU 亲手搬运字节的内存总线浪费</strong>——传统路径要求 CPU 用 <code>memcpy</code> 把同一份有效载荷在 <code>Page Cache ↔ User Buffer ↔ Socket Buffer</code> 之间来回搬运两次，既把 L1/L2/L3 缓存彻底洗掉，又让 DRAM 内存总线承受数倍于有效载荷的冗余读写流量。</p>
+<p>在现代 Linux 服务器上，把磁盘文件通过网卡发给远端客户端，真正昂贵的往往不是磁盘读取或网络协议栈本身，而是两项常被隐身在标准 POSIX 接口背后的物理开销：其一是 <strong>Ring 3（用户态）与 Ring 0（内核态）的特权级切换</strong>（在开启 KPTI 页表隔离与 Spectre/Meltdown 缓解的现代 CPU 上，单次系统调用往返耗掉 <strong>0.5–3 µs</strong>，即数千时钟周期，高 IOPS 下频繁的 TLB 刷新与内核栈切换会直接吃掉可观的核时）；其二是 <strong>CPU 亲手搬运字节的内存总线浪费</strong>（传统路径要求 CPU 用 <code>memcpy</code> 把同一份有效载荷在 <code>Page Cache ↔ User Buffer ↔ Socket Buffer</code> 之间来回搬运两次，既把 L1/L2/L3 缓存彻底洗掉，又让 DRAM 内存总线承受数倍于有效载荷的冗余读写流量）。</p>
 
-<p>所谓 <strong>Zero-Copy（零拷贝）</strong>，并不是字面意义上的“整条硬件链路零字节搬运”——数据从 NVMe 落到内存、再从内存送进 NIC 发送队列，物理上必然要经过两次由外设硬件完成的 <strong>DMA（Direct Memory Access）传输</strong>。Zero-Copy 的精确工程定义是：<strong>在整条 I/O 数据通路上，将 CPU 参与的冗余内存拷贝（<code>CPU memcpy</code>）压降到 0 次，并尽可能压缩 Ring 3 ↔ Ring 0 的特权级切换次数</strong>。</p>
+<p><strong>Zero-Copy（零拷贝）</strong>并非字面意义上的“整条硬件链路零字节搬运”：数据从 NVMe 落到内存、再从内存送进 NIC 发送队列，物理上必然要经过两次由外设硬件完成的 <strong>DMA（Direct Memory Access）传输</strong>。Zero-Copy 的精确工程定义是：<strong>在整条 I/O 数据通路上，将 CPU 参与的冗余内存拷贝（<code>CPU memcpy</code>）压降到 0 次，并尽可能压缩 Ring 3 ↔ Ring 0 的特权级切换次数</strong>。</p>
 
-<p class="detail-reading-note"><strong>阅读说明与沙漏结构</strong>：本文采用<strong>沙漏结构</strong>，以“压缩特权级切换 + 消除 CPU 内存总线拷贝”为唯一物理主轴。第 1 章锁定一条<strong>64 MiB 静态数据块 / Kafka Segment 文件</strong>的贯穿追踪样例；第 2–5 章依次追踪传统 <code>read()+write()</code>、<code>mmap()+write()</code>、<code>sendfile()</code>（引入前与 Linux 2.4+ Scatter-Gather DMA 最终形态）以及 <code>splice()</code> 管道零拷贝四条演进路径，逐一算清系统调用、模式切换、CPU/DMA 拷贝与 DRAM 流量账；第 6 章给出全景对比表，并厘清 <code>O_DIRECT</code>、用户态 TLS 与 <code>kTLS</code>、并发写脏页以及 Kafka / Netty <code>FileRegion</code> 的真实工程边界。</p>
+<p class="detail-reading-note"><strong>阅读说明与沙漏结构</strong>：本文采用<strong>沙漏结构</strong>，以“压缩特权级切换 + 消除 CPU 内存总线拷贝”为唯一物理主轴。第 1 章锁定一条<strong>64 MiB 静态数据块 / Kafka Segment 文件</strong>的贯穿追踪样例；第 2–6 章依次追踪传统 <code>read()+write()</code>、<code>mmap()+write()</code>、<code>sendfile()</code>（引入前与 Linux 2.4+ Scatter-Gather DMA 最终形态）以及 <code>splice()</code> 管道零拷贝四条演进路径，逐一算清系统调用、模式切换、CPU/DMA 拷贝与 DRAM 流量账；第 7 章给出全景对比表，并厘清 <code>O_DIRECT</code>、用户态 TLS 与 <code>kTLS</code>、并发写脏页以及 Kafka / Netty <code>FileRegion</code> 的真实工程边界。</p>
 
 <nav class="zc-toc" aria-label="文章目录">
   <div class="zc-toc-title">目录</div>
@@ -234,9 +234,9 @@ body:has(.zerocopy-article) #toc-footer .toc-level-2::before { display: none; }
     <li><a href="#running-example">沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</a></li>
     <li><a href="#数据传输-常规做法">路径一：传统 read() + write() 的四次拷贝账单</a></li>
     <li><a href="#mmap-and-write">路径二：mmap() + write() 与缺页 / SIGBUS 陷阱</a></li>
-    <li><a href="#zero-copy初步">路径三（上）：Zero Copy 初步 —— sendfile() 消除用户态中转</a></li>
-    <li><a href="#zero-copy最终形态">路径三（下）：Zero Copy 最终形态 —— Scatter-Gather DMA 消除全部 CPU 拷贝</a></li>
-    <li><a href="#splice-and-pipe">路径四：splice() 管道零拷贝 —— 打破 fd 类型限制</a></li>
+    <li><a href="#zero-copy初步">路径三（上）：Zero Copy 初步：sendfile() 消除用户态中转</a></li>
+    <li><a href="#zero-copy最终形态">路径三（下）：Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</a></li>
+    <li><a href="#splice-and-pipe">路径四：splice() 管道零拷贝：打破 fd 类型限制</a></li>
     <li><a href="#comparison-and-boundaries">全景算账对照与真实工程边界（O_DIRECT / kTLS / Kafka / Netty）</a></li>
     <li><a href="#references">References</a></li>
   </ol>
@@ -251,7 +251,7 @@ body:has(.zerocopy-article) #toc-footer .toc-level-2::before { display: none; }
   <ul style="margin-bottom:0;">
     <li><strong>传输载荷</strong>：一份 <strong>64 MiB</strong>（<code>67,108,864 B</code> = <strong>16,384 个 4 KiB 内存页</strong>）的不可变静态文件或 <strong>Kafka Segment 日志段</strong>，初始位于 NVMe SSD，目标是经由已建立的 TCP Socket 通过网卡（NIC）发送给下游消费者。</li>
     <li><strong>传统缓冲粒度</strong>：用户态应用分配 <code>64 KiB</code> 中转缓冲（<code>16</code> 页/次），传完整个 64 MiB 文件需循环 <strong>1,024 轮</strong>。</li>
-    <li><strong>核心衡量指标</strong>：每条路径统一核算五项硬指标——① <strong>系统调用次数</strong>；② <strong>Ring 3 ↔ Ring 0 特权级切换次数</strong>；③ <strong>CPU <code>memcpy</code> 次数与字节量</strong>；④ <strong>DMA 传输次数与字节量</strong>；⑤ <strong>DRAM 内存总线总读写流量（MiB）与内存常驻副本数</strong>。</li>
+    <li><strong>核心衡量指标</strong>：每条路径统一核算五项硬指标：① <strong>系统调用次数</strong>；② <strong>Ring 3 ↔ Ring 0 特权级切换次数</strong>；③ <strong>CPU <code>memcpy</code> 次数与字节量</strong>；④ <strong>DMA 传输次数与字节量</strong>；⑤ <strong>DRAM 内存总线总读写流量（MiB）与内存常驻副本数</strong>。</li>
   </ul>
 </div>
 
@@ -343,7 +343,7 @@ public abstract long transferTo(long position, long count, WritableByteChannel t
 
 <h2 id="zero-copy最终形态">5. Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</h2>
 
-<p><strong>问题场景</strong>：Page Cache 里的物理页和 Socket Buffer 都在内核态物理内存中，CPU 仅仅为了“把离散的 Page Cache 页拼成连续字节流喂给网卡”，就把 64 MiB 数据从内存读出来再写回内存一次——这笔 128 MiB 的总线流量能否彻底砍掉？</p>
+<p><strong>问题场景</strong>：Page Cache 里的物理页和 Socket Buffer 都在内核态物理内存中，CPU 仅仅为了“把离散的 Page Cache 页拼成连续字节流喂给网卡”，就把 64 MiB 数据从内存读出来再写回内存一次。这笔 128 MiB 的总线流量能否彻底砍掉？</p>
 
 <p><strong>真实解法（Linux 2.4+ Scatter-Gather DMA）</strong>：只要底层网卡硬件支持 <strong>Scatter-Gather（分散/聚集）DMA（内核特性位 <code>NETIF_F_SG</code>）</strong> 及硬件校验和卸载（<code>NETIF_F_HW_CSUM</code> / <code>NETIF_F_IP_CSUM</code>），网卡 DMA 引擎就不再要求发送数据位于一块物理连续的缓冲区，而是能够按一张“内存段描述符列表”从多个分散的物理页直接抓取字节并拼成网络帧。Linux 2.4 及以上内核改造了套接字缓冲区结构 <code>sk_buff</code>（在其尾部的 <code>skb_shared_info::frags[]</code> 数组中保存最多 <code>MAX_SKB_FRAGS</code> 个 <code>(page*, page_offset, size)</code> 描述符，典型为 17 项），用户态 API <strong>完全不变</strong>，内部通路彻底质变：</p>
 
@@ -366,10 +366,10 @@ public abstract long transferTo(long position, long count, WritableByteChannel t
 <ul>
 <li><strong>不可修改载荷与 TLS 加密失效</strong>：因为用户态全程拿不到数据字节，只要业务需要在发包前做内容改写、压缩或<strong>传统用户态 TLS 加密</strong>（如普通 OpenSSL <code>SSL_write</code>），数据就必须重新拷回用户态，<code>sendfile()</code> 失效。现代 Linux 通过 <strong>kTLS（Kernel TLS，<code>setsockopt(fd, SOL_TCP, TCP_ULP, "tls", ...)</code>）</strong> 把对称加密下沉至内核或网卡硬件卸载，使加密连接也能继续复用 <code>sendfile()</code> 零拷贝。</li>
 <li><strong>并发写覆盖（Torn Read）风险</strong>：<code>sendfile()</code> 返回时，数据可能仍停留在 TCP 发送队列等待网卡异步 DMA 读取或重传。如果此时其他进程/线程原地修改同一文件页，Page Cache 内容被覆盖，网卡发出的就是新旧混杂的脏数据。因此 Kafka Segment、对象存储分片与静态 Web 资源都依赖<strong>不可变（immutable）或仅追加（append-only）</strong>语义来兜底正确性。</li>
-<li><strong>描述符类型限制</strong>：早期内核要求 <code>out_fd</code> 必须是 Socket（Linux 2.6.33 起放宽到普通文件），且 <code>in_fd</code> 必须支持类 <code>mmap</code> 的 Page Cache 访问——<strong><code>in_fd</code> 不能是 Socket 或 Pipe</strong>。因此“网卡收包直接零拷贝落盘”（Socket → File）无法靠 <code>sendfile()</code> 完成。</li>
+<li><strong>描述符类型限制</strong>：早期内核要求 <code>out_fd</code> 必须是 Socket（Linux 2.6.33 起放宽到普通文件），且 <code>in_fd</code> 必须支持类 <code>mmap</code> 的 Page Cache 访问，因此 <strong><code>in_fd</code> 不能是 Socket 或 Pipe</strong>，“网卡收包直接零拷贝落盘”（Socket → File）无法靠 <code>sendfile()</code> 完成。</li>
 </ul>
 
-<h2 id="splice-and-pipe">6. 路径四：splice() 管道零拷贝 —— 打破 fd 类型限制</h2>
+<h2 id="splice-and-pipe">6. 路径四：splice() 管道零拷贝：打破 fd 类型限制</h2>
 
 <p><strong>问题场景</strong>：反向代理转发（Socket → Socket）、数据接收落盘（Socket → File）或本地文件对拷（File → File）无法满足 <code>sendfile()</code> 对输入描述符的限制，难道只能退回 <code>read() + write()</code> 吗？</p>
 
@@ -470,6 +470,8 @@ public abstract long transferTo(long position, long count, WritableByteChannel t
 <li><strong>超越文件传输的现代零拷贝演进</strong>：当数据并非来自磁盘文件，而是应用程序在用户态动态拼装的 RPC / 序列化缓冲时，<code>sendfile()</code> 无能为力。现代 Linux 内核为此补齐了两条通路：其一是 <strong><code>send(..., MSG_ZEROCOPY)</code></strong>（Linux 4.14+），通过固定（pin）用户态页并由网卡直接 DMA 发送，发送完成后经错误队列 <code>SO_EE_ORIGIN_ZEROCOPY</code> 异步通知用户态安全回收缓冲（仅在单次载荷 ≥ 10 KiB 时能覆盖页固定与完成通知的固定开销）；其二是 <strong><code>io_uring</code>（<code>IORING_OP_READ_FIXED</code> / <code>IORING_OP_SEND_ZC</code>）</strong>，通过用户态与内核共享的 Submission / Completion 环形队列，把 <code>read/write/send</code> 的特权级切换本身进一步批量摊销到接近零。</li>
 </ul>
 
+<p><strong>从内核接缝看零拷贝演进的架构取舍</strong>：用深模块与接缝标尺审视，Linux 零拷贝把页引用计数与硬件分散聚集逻辑藏在极窄的系统调用之后，而非把底层 DMA 描述符暴露给用户态。<code>sendfile(out_fd, in_fd, offset, count)</code> 从 Linux 2.1 到 2.4+ 保持 4 个参数签名完全不变，内部却把 <code>Page Cache → Socket Buffer</code> 的 CPU 拷贝替换为 <code>skb_shared_info::frags[]</code> 的页片段引用，调用方零改动即获得 Scatter-Gather DMA 收益；而 VFS 层的 <code>splice_read</code> / <code>splice_write</code> 与内核 <code>pipe_buffer</code> 环形队列构成了一条真实接缝，背后同时承接 Page Cache 普通文件、TCP Socket、匿名管道与 <code>kTLS</code> 卸载等多种异构适配器。做一次删除测试即可看清它的成本收益：若删掉内核侧的 <code>pipe_buffer</code> 与 <code>frags[]</code> 页所有权移交层，所有代理、消息 Broker 和文件服务器都不得不退回用户态拷贝或自己维护易触发 <code>SIGBUS</code> 的 <code>mmap</code> 信号恢复逻辑。这套设计把 <code>struct page</code> 生命周期与 DMA 完成回收全部封死在内核局部作用域内，同时也划清了诚实边界：一旦业务必须在用户态改写载荷、走未卸载的用户态 TLS，或对文件执行并发原地写，Page Cache 不可变前提立即失效，必须主动切向 <code>O_DIRECT</code>、<code>MSG_ZEROCOPY</code> 或 <code>io_uring</code>。</p>
+
 <h2 id="references">8. References</h2>
 
 <ul>
@@ -506,7 +508,7 @@ public abstract long transferTo(long position, long count, WritableByteChannel t
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#running-example"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E4%BC%A0%E8%BE%93-%E5%B8%B8%E8%A7%84%E5%81%9A%E6%B3%95"><span class="toc-number">2.</span> <span class="toc-text">2. 数据传输-常规做法：read() + write() 的四次拷贝账单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#mmap-and-write"><span class="toc-number">3.</span> <span class="toc-text">3. 路径二：mmap() + write() 与缺页 &#x2F; SIGBUS 陷阱</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E5%88%9D%E6%AD%A5"><span class="toc-number">4.</span> <span class="toc-text">4. Zero Copy 初步：sendfile() 消除用户态中转</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E6%9C%80%E7%BB%88%E5%BD%A2%E6%80%81"><span class="toc-number">5.</span> <span class="toc-text">5. Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#splice-and-pipe"><span class="toc-number">6.</span> <span class="toc-text">6. 路径四：splice() 管道零拷贝 —— 打破 fd 类型限制</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#comparison-and-boundaries"><span class="toc-number">7.</span> <span class="toc-text">7. 全景算账对照与真实工程边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#engineering-boundaries"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 生产系统的真实选型：Page Cache 零拷贝 vs O_DIRECT vs 现代延伸</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">8.</span> <span class="toc-text">8. References</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#running-example"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E4%BC%A0%E8%BE%93-%E5%B8%B8%E8%A7%84%E5%81%9A%E6%B3%95"><span class="toc-number">2.</span> <span class="toc-text">2. 数据传输-常规做法：read() + write() 的四次拷贝账单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#mmap-and-write"><span class="toc-number">3.</span> <span class="toc-text">3. 路径二：mmap() + write() 与缺页 &#x2F; SIGBUS 陷阱</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E5%88%9D%E6%AD%A5"><span class="toc-number">4.</span> <span class="toc-text">4. Zero Copy 初步：sendfile() 消除用户态中转</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E6%9C%80%E7%BB%88%E5%BD%A2%E6%80%81"><span class="toc-number">5.</span> <span class="toc-text">5. Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#splice-and-pipe"><span class="toc-number">6.</span> <span class="toc-text">6. 路径四：splice() 管道零拷贝：打破 fd 类型限制</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#comparison-and-boundaries"><span class="toc-number">7.</span> <span class="toc-text">7. 全景算账对照与真实工程边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#engineering-boundaries"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 生产系统的真实选型：Page Cache 零拷贝 vs O_DIRECT vs 现代延伸</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">8.</span> <span class="toc-text">8. References</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">

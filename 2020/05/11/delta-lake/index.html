@@ -6,18 +6,18 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="HandheldFriendly" content="True">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="What id Delta Lake Delta Lake是一个基于云对象存储的开源的，ACID表存储层（表格式），它最初是由Databricks开发。Delta Lake表可以被Spark，Hive，Presto，Redshift，Trino等计算引擎读写，它每天处理Databricks客户们的EB级的数据，数十亿个对象（对象存储系统）。Delta Lake使用WAL，以ACID的方式维护哪些对">
+    <meta name="description" content="对象存储上的 ACID 表存储层 Delta Lake 是 Databricks 开源的云对象存储 ACID 表存储层（Table Format），位于底层的对象存储（S3、Azure Storage 等）与上层计算引擎（Spark、Hive、Presto、Redshift、Trino 等）之间。它在 Databricks 生产环境中每天处理 EB 级数据与数十亿个对象，核心解决的是云对象存储缺乏">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Delta Lake: HighPerformance ACID Table Storage over Cloud Object Stores">
 <meta property="og:url" content="https://duanmeng.github.io/2020/05/11/delta-lake/index.html">
 <meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="What id Delta Lake Delta Lake是一个基于云对象存储的开源的，ACID表存储层（表格式），它最初是由Databricks开发。Delta Lake表可以被Spark，Hive，Presto，Redshift，Trino等计算引擎读写，它每天处理Databricks客户们的EB级的数据，数十亿个对象（对象存储系统）。Delta Lake使用WAL，以ACID的方式维护哪些对">
+<meta property="og:description" content="对象存储上的 ACID 表存储层 Delta Lake 是 Databricks 开源的云对象存储 ACID 表存储层（Table Format），位于底层的对象存储（S3、Azure Storage 等）与上层计算引擎（Spark、Hive、Presto、Redshift、Trino 等）之间。它在 Databricks 生产环境中每天处理 EB 级数据与数十亿个对象，核心解决的是云对象存储缺乏">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://delta.io/static/delta-hp-hero-bottom-46084c40468376aaecdedc066291e2d8.png">
 <meta property="og:image" content="https://www.databricks.com/wp-content/uploads/2019/08/image6-1.png">
 <meta property="og:image" content="https://www.databricks.com/wp-content/uploads/2019/08/image3-6.png">
 <meta property="article:published_time" content="2020-05-11T13:09:24.000Z">
-<meta property="article:modified_time" content="2026-09-18T06:32:14.362Z">
+<meta property="article:modified_time" content="2027-01-02T09:31:23.025Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="data">
 <meta property="article:tag" content="paper">
@@ -101,7 +101,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#What-id-Delta-Lake"><span class="toc-number">1.</span> <span class="toc-text">What id Delta Lake</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Why-Delta-Lake"><span class="toc-number">2.</span> <span class="toc-text">Why Delta Lake</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Delta-Lake-Design-Consideration"><span class="toc-number">3.</span> <span class="toc-text">Delta Lake Design Consideration</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E7%9A%84%E7%89%B9%E5%BE%81%E4%B8%8E%E6%8C%91%E6%88%98"><span class="toc-number">3.1.</span> <span class="toc-text">对象存储的特征与挑战</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A1%A8%E5%AD%98%E5%82%A8%E7%9A%84%E4%B8%9A%E7%95%8C%E6%96%B9%E6%A1%88"><span class="toc-number">3.2.</span> <span class="toc-text">表存储的业界方案</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Delta-Lake-Deep-Dive"><span class="toc-number">4.</span> <span class="toc-text">Delta Lake Deep Dive</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Storage-Format"><span class="toc-number">4.1.</span> <span class="toc-text">Storage Format</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Access-Protocols"><span class="toc-number">4.2.</span> <span class="toc-text">Access Protocols</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">5.</span> <span class="toc-text">Reference</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E4%B8%8A%E7%9A%84-ACID-%E8%A1%A8%E5%AD%98%E5%82%A8%E5%B1%82"><span class="toc-number">1.</span> <span class="toc-text">对象存储上的 ACID 表存储层</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E7%9B%AE%E5%BD%95%E5%BC%8F%E6%95%B0%E6%8D%AE%E6%B9%96%E5%9C%A8%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E4%B8%8A%E6%92%91%E4%B8%8D%E4%BD%8F"><span class="toc-number">2.</span> <span class="toc-text">为什么目录式数据湖在对象存储上撑不住</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%91%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E7%9A%84%E7%89%A9%E7%90%86%E7%BA%A6%E6%9D%9F%E4%B8%8E%E4%B8%89%E7%B1%BB%E8%A1%A8%E7%AE%A1%E7%90%86%E6%96%B9%E6%A1%88"><span class="toc-number">3.</span> <span class="toc-text">云对象存储的物理约束与三类表管理方案</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E7%9A%84-API%E3%80%81%E4%B8%80%E8%87%B4%E6%80%A7%E4%B8%8E%E6%80%A7%E8%83%BD%E8%BE%B9%E7%95%8C"><span class="toc-number">3.1.</span> <span class="toc-text">对象存储的 API、一致性与性能边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%9A%E7%95%8C%E4%B8%89%E7%B1%BB%E8%A1%A8%E5%AD%98%E5%82%A8%E6%96%B9%E6%A1%88%E7%9A%84%E5%AF%B9%E6%AF%94"><span class="toc-number">3.2.</span> <span class="toc-text">业界三类表存储方案的对比</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8B%E5%8A%A1%E6%97%A5%E5%BF%97%E3%80%81Action-%E6%A8%A1%E5%9E%8B%E4%B8%8E-Checkpoint-%E5%8E%8B%E7%BC%A9"><span class="toc-number">4.</span> <span class="toc-text">事务日志、Action 模型与 Checkpoint 压缩</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%8B%E5%8A%A1%E6%97%A5%E5%BF%97%EF%BC%88DeltaLog%EF%BC%89%E4%B8%8E-Action-%E8%AF%AD%E4%B9%89"><span class="toc-number">4.1.</span> <span class="toc-text">事务日志（DeltaLog）与 Action 语义</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Log-Checkpoint-%E5%90%88%E5%B9%B6%E8%A7%84%E5%88%99"><span class="toc-number">4.2.</span> <span class="toc-text">Log Checkpoint 合并规则</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%90%E8%A7%82%E5%B9%B6%E5%8F%91%E8%AF%BB%E5%86%99%E5%8D%8F%E8%AE%AE"><span class="toc-number">5.</span> <span class="toc-text">乐观并发读写协议</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%BB%E6%B5%81%E7%A8%8B"><span class="toc-number">5.1.</span> <span class="toc-text">读流程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%99%E6%B5%81%E7%A8%8B"><span class="toc-number">5.2.</span> <span class="toc-text">写流程</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">6.</span> <span class="toc-text">架构取舍与适用边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">7.</span> <span class="toc-text">Reference</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -192,112 +192,104 @@
   
 
   <div class="content" itemprop="articleBody">
-    <h2 id="What-id-Delta-Lake"><a href="#What-id-Delta-Lake" class="headerlink" title="What id Delta Lake"></a>What id Delta Lake</h2><p><a><img src="https://delta.io/static/delta-hp-hero-bottom-46084c40468376aaecdedc066291e2d8.png" width="1024" height="912" alt="lakehouse-detail"></a></p>
-<p><a target="_blank" rel="noopener" href="https://delta.io/">Delta Lake</a>是一个基于云对象存储的开源的，ACID表存储层（表格式），它最初是由Databricks开发。Delta Lake表可以被Spark，Hive，Presto，Redshift，Trino等计算引擎读写，它每天处理Databricks客户们的EB级的数据，数十亿个对象（对象存储系统）。Delta Lake使用<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Write-ahead_logging">WAL</a>，以<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/ACID">ACID</a>的方式维护哪些对象是Delta表的一部分的信息，表数据使用Parquet编码存储在对象存储中，其元数据以transaction log的形式存储在底层的对象存储中，并借助对象存储系统实现了<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Optimistic_concurrency_control">OCC</a>，这样就不需要一个服务（比如，HiveMetaStore）来维护Delta表的状态，用户只需在运行查询时拉起服务实例，即可享受单独扩展计算和存储的好处。</p>
-<p>除了ACID事务，Delta Lake还提供了如下传统数据湖没有的特性：</p>
+    <h2 id="对象存储上的-ACID-表存储层"><a href="#对象存储上的-ACID-表存储层" class="headerlink" title="对象存储上的 ACID 表存储层"></a>对象存储上的 ACID 表存储层</h2><p><a><img src="https://delta.io/static/delta-hp-hero-bottom-46084c40468376aaecdedc066291e2d8.png" width="1024" height="912" alt="lakehouse-detail"></a></p>
+<p><a target="_blank" rel="noopener" href="https://delta.io/">Delta Lake</a> 是 Databricks 开源的云对象存储 ACID 表存储层（Table Format），位于底层的对象存储（S3、Azure Storage 等）与上层计算引擎（Spark、Hive、Presto、Redshift、Trino 等）之间。它在 Databricks 生产环境中每天处理 EB 级数据与数十亿个对象，核心解决的是<strong>云对象存储缺乏跨对象原子性、LIST 延迟高以及弱一致性导致表数据难以安全并发更新</strong>的问题。</p>
+<p>Delta Lake 的设计核心并不依赖常驻元数据服务（如 Hive Metastore）维护表状态：表数据以不可变 Parquet 文件存放在对象存储中，表元数据则以 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Write-ahead_logging">WAL</a> 形式的事务日志（Transaction Log）直接落在同一个对象存储里，并借助对象存储原语实现 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Optimistic_concurrency_control">OCC</a>（乐观并发控制）与 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/ACID">ACID</a> 语义。计算节点按需拉起即可直接读取日志重构表快照，保持存算分离的弹性。</p>
+<p>在 ACID 事务之外，Delta Lake 还补齐了传统目录式数据湖缺失的几项表级能力：</p>
 <ul>
-<li><strong>ACID</strong> 读写Delta表时提供ACID事务保障</li>
-<li><strong>Time travel</strong> 用户可以查询某个时间点的快照，或者回滚对齐数据错误的更新</li>
-<li><strong>UPSERT, DELETE and MERGE operations</strong> 有效地更新相关对象以实现更新归档数据和合规工作流（比如，<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/General_Data_Protection_Regulation">GDPR</a>）</li>
-<li><strong>Efficient streaming I&#x2F;O</strong> 流式作业低延迟地写入小对象到表中，然后事务性合并它们为更大的对象来提供性能。快速“tailing”新读入表中新增数据，这样作业可以将一个Delta表作为一个消息队列</li>
-<li><strong>Caching</strong> Delta表的数据和log都是immutable的，可以缓存在计算节点的local SSD Cache中</li>
-<li><strong>Data layout optimization</strong> 自动优化服务做compaction，clustering（比如，<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Z-order_curve">Z-order</a>）提升查询性能</li>
-<li><strong>Schema evolution</strong> 当Schema发送变更时，依然可以读取老的Parquet文件</li>
-<li><strong>Audit logging</strong> 基于其transaction log来实现审计日志</li>
+<li><strong>ACID 事务</strong>：并发读写 Delta 表时保证隔离性与原子提交。</li>
+<li><strong>Time Travel（时间旅行）</strong>：支持按版本或时间戳读取历史快照，或将表状态回滚到错误更新之前。</li>
+<li><strong>UPSERT、DELETE 与 MERGE</strong>：通过重写受影响的数据对象实现行级变更，支撑归档更新与 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/General_Data_Protection_Regulation">GDPR</a> 等合规删数流程。</li>
+<li><strong>流批一体 I&#x2F;O</strong>：流式作业可以低延迟写入小对象，再由后台事务性 Compaction 合并为大文件以维持查询吞吐；下游作业通过快速 tail 事务日志捕获增量数据，将 Delta 表直接当作流式数据源使用。</li>
+<li><strong>本地缓存</strong>：数据文件与事务日志均不可变（immutable），可直接缓存在计算节点的本地 SSD Cache 中，无需复杂的缓存失效协议。</li>
+<li><strong>数据布局优化</strong>：支持后台自动 Compaction 与多维聚类（如 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Z-order_curve">Z-order</a>），配合列统计信息提升文件级裁剪率。</li>
+<li><strong>Schema Evolution</strong>：Schema 演进后仍可兼容读取历史 Parquet 文件。</li>
+<li><strong>Audit Logging</strong>：基于事务日志天然记录每次提交的操作人、时间与变更明细。</li>
 </ul>
-<h2 id="Why-Delta-Lake"><a href="#Why-Delta-Lake" class="headerlink" title="Why Delta Lake"></a>Why Delta Lake</h2><p>云对象存储系统，比如AWS S3和Azure Storage，除了具有云服务的传统优势，如按需付费、规模经济、专家管理等，还让用户可以单独扩展存储与计算资源；所以现在越来越多的组织使用云对象存储系统，存储和管理在其数据仓库和数据湖中的大量结构化数据集。一些开源和商业的大数据系统（Apache Spark，Presto，Redshift，BigQuery）支持读写在云对象存储系统中的这样的开放，列式数据格式文件（比如，Parquet，ORC），在云对象存储上存储关系型数据集最常见的形式也是Parquet&#x2F;ORC这样的列式文件，每一个表都是被存储为一个Parquet&#x2F;ORC文件集合（大量，甚至海量的对象）。虽然可以通过分区保证性能，但是对于大的数据集和复杂的workload，也带来了正确性和性能上的挑战：</p>
+<h2 id="为什么目录式数据湖在对象存储上撑不住"><a href="#为什么目录式数据湖在对象存储上撑不住" class="headerlink" title="为什么目录式数据湖在对象存储上撑不住"></a>为什么目录式数据湖在对象存储上撑不住</h2><p>AWS S3、Azure Storage 等云对象存储具备按需付费、高可用、低单价与存算独立扩展的优势，已成为企业数据仓库与数据湖的默认底座。Spark、Presto、Redshift、BigQuery 等主流引擎也普遍支持直接读写对象存储上的 Parquet&#x2F;ORC 列式文件。然而，将一张关系表直接建模为对象存储上的文件集合（哪怕按分区目录切分），面对大规模数据集与高频更新负载时会暴露出四类硬伤：</p>
 <ul>
-<li>多对象的更新是非原子的，查询之间没有隔离，一个query正在更新多个对象，它只能单独更新每个对象，让另一个query可能会读到部分更新，而且回滚困难，因为如果更新query崩溃，表将处于损坏状态。</li>
-<li>对有大量对象的大表的元数据操作开销大，读取对象存储系统中每个Parquet文件到footer到统计数据（比如，min&#x2F;max）造成在查询规划阶段data skipping check的时间比实际的查询时间执行的时间还长</li>
-<li>大部分企业的数据集会持续更新，还要满足<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/General_Data_Protection_Regulation">GPDR</a>合规需求，以及内部错误数据修正，所以需要支持原子写和全表更新</li>
-<li>对象存储是基于KV Store，cross key一致性没有保证，其性能特征也与传统的分布式文件系统不同</li>
+<li><strong>无跨对象原子性与隔离性</strong>：一条更新多对象的查询只能逐个写入对象，其他并发读取可能看到半写状态；写入中途崩溃时难以回滚，表会直接陷入损坏状态。</li>
+<li><strong>大表元数据规划开销反超执行本身</strong>：对象数量膨胀后，查询规划阶段必须逐目录 LIST 并读取大量 Parquet 文件的 footer 统计信息（如 min&#x2F;max），导致 data skipping 检查耗时甚至超过实际查询执行时间。</li>
+<li><strong>持续变更与合规删数需求</strong>：企业生产数据集需要频繁执行数据订正与 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/General_Data_Protection_Regulation">GDPR</a> 删除，纯追加或整分区覆写无法满足原子更新要求。</li>
+<li><strong>对象存储本质是 KV 存储</strong>：缺乏跨 key 一致性保障，其延迟、吞吐和目录列举特性与传统分布式文件系统差异显著。</li>
 </ul>
-<p><font color='red'><b>所以Databricks开发了Delta Lake，在享受云对象存储的弹性，高可用和低价的同时，提供统一的Table语义，ACID支持，支持多种计算引擎读写，比如，Spark，Presto，BigQuery</b></font></p>
-<h2 id="Delta-Lake-Design-Consideration"><a href="#Delta-Lake-Design-Consideration" class="headerlink" title="Delta Lake Design Consideration"></a>Delta Lake Design Consideration</h2><h3 id="对象存储的特征与挑战"><a href="#对象存储的特征与挑战" class="headerlink" title="对象存储的特征与挑战"></a>对象存储的特征与挑战</h3><p><strong>对象存储API</strong></p>
-<p>对象存储系统让用户创建若干个桶（bucket）来存储数据，每个桶可以存多个对象，最大可以存储TB级的数据（S3是5TB），每个对象都是用一个字符串key来标识。对象存储API有如下特征：</p>
+<p>Delta Lake 的目标正是在保留云对象存储弹性、高可用与低成本的前提下，向上层 Spark、Presto、BigQuery 等多引擎暴露统一且具备 ACID 语义的表接口。</p>
+<h2 id="云对象存储的物理约束与三类表管理方案"><a href="#云对象存储的物理约束与三类表管理方案" class="headerlink" title="云对象存储的物理约束与三类表管理方案"></a>云对象存储的物理约束与三类表管理方案</h2><h3 id="对象存储的-API、一致性与性能边界"><a href="#对象存储的-API、一致性与性能边界" class="headerlink" title="对象存储的 API、一致性与性能边界"></a>对象存储的 API、一致性与性能边界</h3><p><strong>API 语义</strong></p>
+<p>云对象存储通过 bucket 管理对象（S3 单对象上限 5TB），每个对象由字符串 key 唯一标识。这套接口与 POSIX&#x2F;HDFS 文件系统存在本质差异：</p>
 <ul>
-<li>key通常使用文件系统路径来建模（比如，warehouse&#x2F;table1&#x2F;part1.parquet），但是与文件系统不同的是云对象存储的rename操作要重很多</li>
-<li>云对象存储也提供元数据API，以S3的LIST为例，它会按照字典序list一个bucket中的对象，进而可以list某个字符串前缀，比如warehouse&#x2F;table1&#x2F;，来list某个“目录”的对象，但是每次调用只能返回1000个keys，且需要几十到几百毫秒</li>
-<li>支持按照byte范围读取数据，比如读取一个大对象的10,000 - 20,000的数据</li>
-<li>更新一个对象需要立即rewrite整个对象，不过是原子的</li>
+<li>逻辑上常用路径风格命名 key（例如 <code>warehouse/table1/part1.parquet</code>），但对象存储没有真实目录结构，<code>rename</code> 操作代价极高（通常退化为拷贝加删除）。</li>
+<li>元数据列举 API 按字典序遍历 bucket 中的 key，例如 S3 <code>LIST</code> 按前缀 <code>warehouse/table1/</code> 模拟列目录，但单次请求最多返回 1000 个 key，耗时在几十到几百毫秒量级。</li>
+<li>支持按 byte range 读取大对象的局部区间（例如读取偏移量 <code>10,000</code> 至 <code>20,000</code> 的字节）。</li>
+<li>更新对象必须整对象覆写，但单对象覆写本身是原子的。</li>
 </ul>
-<p><strong>对象存储一致性特点</strong></p>
-<p>对象存储没有across-keys一致性保证，以最流行的对象存储S3为例，S3只保证最终一致性，客户端在写操作时上传一个对象，其它客户端不保证立即能list或者读到该对象，更新一个对象亦如此，甚至这个客户端本身不保证能看到新的对象。S3的客户端提供read-after-write一致性保证，PUT之后的GET会返回新的对象，但是如果在PUT某个新key之前发起过对该key的GET请求，那后续的GET请求会在一段时间内无法读取到新的对象。S3的PUT之后的LIST也无法保证能返回新的对象。虽然Azure Storage，GCS有强一致性保证，但是也缺乏across-keys原子操作。</p>
-<p><strong>对象存储的性能特征</strong></p>
-<p>每次读需要少5-10ms的基础延迟，然后读取速率约为50-100MB&#x2F;s，所以每次最好读取250KB到1MB来获得峰值到吞吐（5ms * 50MB&#x2F;s，10ms * 100MB&#x2F;s），同时可以增加读的并行获充分利用网络带宽，比如10Gbps的带宽，并行可以为8-10。对象存储的性能特征给表存储带来了一些启示：</p>
+<p><strong>一致性模型</strong></p>
+<p>传统对象存储普遍缺乏跨 key 原子性与一致性保证。以论文写作时期的 S3 为例，其仅提供最终一致性：客户端上传或覆盖一个对象后，其他客户端（甚至同一客户端）未必能立刻 LIST 或 GET 到最新结果。S3 对新 key 的 PUT 虽提供 read-after-write 一致性，但若在 PUT 之前曾对该 key 发起过 GET，后续短时间内仍可能读到不存在；PUT 之后的 LIST 也不保证立即可见。即便 Azure Storage 和 GCS 提供强一致性，依然缺少跨 key 的原子多对象操作。</p>
+<p><strong>延迟与吞吐特征</strong></p>
+<p>云对象存储单次读取通常有 5–10 ms 的基础首包延迟，单流读取速率约 50–100 MB&#x2F;s。要让单次请求接近峰值吞吐，单次读取块大小应达到 250 KB 至 1 MB（对应 <code>5 ms * 50 MB/s</code> 到 <code>10 ms * 100 MB/s</code>）；要打满 10 Gbps 网卡带宽，则需要维持 8–10 路并发读取。这些物理参数直接决定了表存储层的设计约束：</p>
 <ol>
-<li>让经常访问的数据按顺序放置在一起，这通常会导致选择列式数据格式</li>
-<li>对象大小要适中，因为对象的更新需要完全重写</li>
-<li>尽量避免LIST操作，让这些操作按照字母序执行</li>
+<li>将高频一起访问的数据顺序聚集存放，这决定了底层优先采用列式格式（Parquet）。</li>
+<li>控制单对象大小适中：过小会放大首包延迟与元数据量，过大则会放大整对象重写的更新代价。</li>
+<li>尽量避免在关键路径执行 <code>LIST</code>，若必须列举则按字典序分段扫描。</li>
 </ol>
-<h3 id="表存储的业界方案"><a href="#表存储的业界方案" class="headerlink" title="表存储的业界方案"></a>表存储的业界方案</h3><ol>
-<li><strong>Directories of Files</strong></li>
+<h3 id="业界三类表存储方案的对比"><a href="#业界三类表存储方案的对比" class="headerlink" title="业界三类表存储方案的对比"></a>业界三类表存储方案的对比</h3><ol>
+<li><strong>文件目录式（Directories of Files）</strong></li>
 </ol>
-<p>按照“目录”（与文件系统不同，对象存储中没有实际的目录，只是通过类似目录路径的字符串keys来建模）存放表数据，对于分区表可以按照分区“目录”存放。比如，mytable&#x2F;date&#x3D;2020-01-01&#x2F;obj1，mytable&#x2F;date&#x3D;2020-01-01&#x2F;obj2是分区2020-01-01的数据，mytable&#x2F;date&#x3D;2020-01-02&#x2F;obj1存放分区2020-01-02的数据。这种将表建模成一堆对象的方案最初源自Apache Hive on HDFS，表可以被多种工具访问不需要额外的数据存储或系统，但是在云对象存储系统上有一致性和性能挑战：</p>
-<ul>
-<li>没有跨多个对象的一致性，需要写或更新多个对象的事务有部分写被其它客户端读到的风险，事务失败数据可能处于损坏状态</li>
-<li>最终一致性，即使事务成功了，有的客户端可能只看到部分更新的对象</li>
-<li>低性能，查询规划时需要LIST相关分区的目录，然后读取每个文件的统计信息（比如，读取Parquet文件的footer）</li>
-<li>没有管理功能，没有表版本，审计日志等数仓管理功能</li>
-</ul>
+<p>沿用 Apache Hive on HDFS 的思路，按分区前缀存放文件，例如 <code>mytable/date=2020-01-01/obj1</code>、<code>mytable/date=2020-01-01/obj2</code> 与 <code>mytable/date=2020-01-02/obj1</code>。优点是不引入额外存储服务、所有工具均可直读；但在对象存储上存在四项短板：无跨对象事务导致部分写可见或故障损表；最终一致性下读端可能只看到部分新文件；规划阶段需反复 <code>LIST</code> 分区前缀并逐文件读取 Parquet footer，延迟极高；缺少表版本与审计日志等数仓治理能力。</p>
 <ol start="2">
-<li><strong>定制存储引擎</strong></li>
+<li><strong>独立强一致元数据服务（定制存储引擎）</strong></li>
 </ol>
-<p>以<a href="/2021/02/03/snowflake-elastic-data-warehouse/">Snowflake</a>为代表的云数据仓库在一个单独的，强一致的服务中管理元数据，实现了元数据高效的元数据存储，搜索，更新等。但是这种方案的缺点时：</p>
-<ul>
-<li>所有的I&#x2F;O操作需要与元数据服务交互，增加了资源开销，降低了性能和可用性</li>
-<li>不是类似Parquet一样开放的数据格式，开发外部引擎connectors时需要更多的工作量</li>
-<li>专有元数据服务将用户与特定vendor绑定，无法像直接访问对象存储的方案一样可以一直使用不同的技术<br>Hive ACID借助HiveMetastore，在HDFS或对象存储上也实现了类似方案，但是也会遇到性能问题。</li>
-</ul>
-<p><em>这里我觉得是Databricks有些夹带私货，元数据放在一个高可用，高性能和可扩展的元数据服务中（比如，Snowflake的cloud service层）性能比放在云对象存储系统中反而有优势，而且S3不支持put-if-absent，也需要外部服务提供lock支持。</em></p>
+<p>以 <a href="/2021/02/03/snowflake-elastic-data-warehouse/">Snowflake</a> 为代表的云数仓将元数据托管在独立、强一致的服务层中，元数据检索与更新速度高。论文指出这类方案的代价在于：所有 I&#x2F;O 均需与中心元数据服务交互，带来额外资源与可用性耦合；底层采用私有格式时外部引擎接入成本高；专有元数据服务容易形成厂商绑定。Hive ACID 依托 Hive Metastore 在 HDFS 或对象存储上也走过类似路线，但在大表高并发场景下同样会遇到服务瓶颈。</p>
+<p><em>注：论文对这一类方案的批评多少带有 Databricks 的立场倾向。将元数据放在高可用、可扩展的独立服务层（如 Snowflake 的 Cloud Services 层）在查询规划延迟上往往比直接放对象存储更有优势；反过来，早期 S3 本身并不支持 <code>put-if-absent</code>，Delta Lake 在 S3 上同样需要引入外部锁服务来保障日志原子提交。</em></p>
 <ol start="3">
-<li><strong>元数据存储在对象存储中</strong></li>
+<li><strong>事务日志直接下沉到对象存储</strong></li>
 </ol>
-<p>Delta Lake直接在云对象存储中存储一个事物日志和元数据，使用对象存储上的一组协议来实现串行化，表中的数据用Parquet格式存储，与之类似的还有Apache Iceberg和Apache Hudi。</p>
-<h2 id="Delta-Lake-Deep-Dive"><a href="#Delta-Lake-Deep-Dive" class="headerlink" title="Delta Lake Deep Dive"></a>Delta Lake Deep Dive</h2><h3 id="Storage-Format"><a href="#Storage-Format" class="headerlink" title="Storage Format"></a>Storage Format</h3><p><a><img src="https://www.databricks.com/wp-content/uploads/2019/08/image6-1.png" width="1024" height="912" alt="lakehouse-detail"></a></p>
-<p>从上图可以看出，一个Delta Lake表主要由三部分组成：数据文件，事物日志，Checkpoint文件。</p>
+<p>Delta Lake 选择将事务日志与元数据直接存在对象存储内，依靠一组提交协议保证串行化，表数据保持开放的 Parquet 格式。同属这一设计路线的还有 Apache Iceberg 与 Apache Hudi。</p>
+<h2 id="事务日志、Action-模型与-Checkpoint-压缩"><a href="#事务日志、Action-模型与-Checkpoint-压缩" class="headerlink" title="事务日志、Action 模型与 Checkpoint 压缩"></a>事务日志、Action 模型与 Checkpoint 压缩</h2><p><a><img src="https://www.databricks.com/wp-content/uploads/2019/08/image6-1.png" width="1024" height="912" alt="lakehouse-detail"></a></p>
+<p>一张 Delta Lake 表由三类存储在对象存储上的文件组成：</p>
 <ul>
-<li>数据文件，可以按照分区存储在不同的分区目录中，Parquet格式</li>
-<li>事物日志，在_delta_log目录中json文件</li>
-<li>Checkpoint文件，也在日志目录中，parquet格式</li>
+<li><strong>数据文件</strong>：按分区目录组织的不可变 Parquet 文件。</li>
+<li><strong>事务日志</strong>：位于 <code>_delta_log/</code> 目录下的有序 JSON 文件。</li>
+<li><strong>Checkpoint 文件</strong>：同样位于 <code>_delta_log/</code> 目录下，以 Parquet 格式保存聚合后的快照状态。</li>
 </ul>
-<p><strong>事务日志</strong></p>
-<p>Delta Lake事务日志（aka DeltaLog）是从Delta Lake表创建以来在其上执行的每次事务操作的有序记录，作为single source of truth跟踪所有对表的变更对用户始终提供正确的数据视图。<a target="_blank" rel="noopener" href="https://www.databricks.com/blog/2019/08/21/diving-into-delta-lake-unpacking-the-transaction-log.html">事务日志是Delta Lake的关键，是最重要功能的基础，包括 ACID 事务、可扩展的元数据处理、时间旅行等</a>。如上图所示，在_delta_log目录中的一系列的JSON对象，每次事务提交都会创建一个JSON文件，按照递增的zero-padded的数字IDs的命名规范，从<code>000000.json</code>开始，下一次提交为<code>000001.json</code>，随后为<code>000002.json</code>，依此类推。</p>
+<h3 id="事务日志（DeltaLog）与-Action-语义"><a href="#事务日志（DeltaLog）与-Action-语义" class="headerlink" title="事务日志（DeltaLog）与 Action 语义"></a>事务日志（DeltaLog）与 Action 语义</h3><p>DeltaLog 按时间顺序记录表自创建以来的每一次提交，作为表状态的唯一事实来源（single source of truth），也是<a target="_blank" rel="noopener" href="https://www.databricks.com/blog/2019/08/21/diving-into-delta-lake-unpacking-the-transaction-log.html">ACID 事务、可扩展元数据处理与时间旅行的底层支撑</a>。每次提交在 <code>_delta_log/</code> 下生成一个定长补零递增编号的 JSON 对象，从 <code>000000.json</code> 起依次递增至 <code>000001.json</code>、<code>000002.json</code>。</p>
 <p><a><img src="https://www.databricks.com/wp-content/uploads/2019/08/image3-6.png" width="1024" height="912" alt="lakehouse-detail"></a></p>
-<p>当用户对表执行一个修改操作（比如，INSERT，UPDATE，或DELETE），Delta Lake把这个操作拆分成若干个应用到之前版本的<strong>action</strong>，写入日志中，如上图所示。这些action包括：</p>
+<p>针对表的每一次 <code>INSERT</code>、<code>UPDATE</code> 或 <code>DELETE</code>，Delta Lake 都会将其拆解为作用于上一版本快照的一组原子 <strong>action</strong> 写入对应 JSON 文件：</p>
 <ul>
-<li><strong>Change Metadata</strong>，<em>metaAction</em>是更改表的metadata，包括schema，分区，存储格式（Parquet等），是否append-only</li>
-<li><strong>Add or Remove Files</strong>，<em>add action</em>除了为数据对象增加的records，还包括统计数据，比如records count，每列的min&#x2F;max和null数量，remove action包含一个时间戳标示remove什么时候发生的，真正物理删除数据是发生超过用户指定的阈值（retention configuration）之后，在这之前remove action作为一个墓碑（tombstone）保留在log中</li>
-<li><strong>dataChange flag</strong>，标示数据是否发生变更（add&#x2F;remove action时），比如流式查询会tailing事务日志，这个flag可以用来忽略不会影响结果的action（比如，改变之前的数据文件的排序）</li>
-<li><strong>Protocol Evolution</strong>，<em>protocol action</em>增加读写Delta表的协议版本，在增加新功能的同时标示哪个版本的client会兼容</li>
-<li><strong>Add Provenance Information</strong>，每个log条目也可以包含治理信息在一个commitInfo action中，比如，某个commit是哪个用户在什么时间做了什么操作</li>
-<li><strong>Update Application Transaction IDs</strong>，Delta Lake为applications提供了方法在log条目中写入<em>txn action</em>，携带appId和version字段，记录application-specific信息（比如，输入流的offset），这些信息与其相关的add&#x2F;remove action在同一条log record中，它们用来辅助实现端到端的事务应用</li>
+<li><strong>Change Metadata（<code>metaAction</code>）</strong>：记录 schema、分区列、存储格式（如 Parquet）以及是否 <code>append-only</code> 等表级元信息变更。</li>
+<li><strong>Add &#x2F; Remove Files</strong>：<code>add</code> action 除记录新增数据对象路径外，还内联写入文件级统计信息（记录数、各列 min&#x2F;max 与 null 计数），省去规划阶段打开 Parquet footer 的 I&#x2F;O；<code>remove</code> action 携带删除时间戳，在超过保留阈值（retention configuration）执行物理清理前，作为墓碑（tombstone）留在日志中以支撑时间旅行与并发读隔离。</li>
+<li><strong>dataChange flag</strong>：标记该次 <code>add</code>&#x2F;<code>remove</code> 是否改变了逻辑数据内容。流式消费者 tail 日志时，可通过 <code>dataChange=false</code> 跳过仅重排或合并文件的 Compaction 提交，避免重复消费。</li>
+<li><strong>Protocol Evolution（<code>protocol</code> action）</strong>：声明当前表所需的最低读写协议版本，防止旧版本客户端误读引入新特性的表。</li>
+<li><strong>Add Provenance Information（<code>commitInfo</code> action）</strong>：记录本次提交的用户身份、时间戳与操作类型，用于审计追踪。</li>
+<li><strong>Update Application Transaction IDs（<code>txn</code> action）</strong>：携带 <code>appId</code> 与 <code>version</code> 字段，将外部应用的幂等位点（例如流式输入源的 offset）与对应的 <code>add</code>&#x2F;<code>remove</code> action 绑定在同一次原子提交中，实现端到端精确一次语义。</li>
 </ul>
-<p><strong>Log Checkpoint</strong></p>
-<p>为了提升性能，需要周期性的合并日志，去除冗余actions，通过checkpoint将到某个日志记录ID的所有的non-redundant actions记录到一个Parquet文件中，包括：</p>
+<h3 id="Log-Checkpoint-合并规则"><a href="#Log-Checkpoint-合并规则" class="headerlink" title="Log Checkpoint 合并规则"></a>Log Checkpoint 合并规则</h3><p>若每次查询都从 <code>000000.json</code> 重放到最新提交，日志回放成本会随提交次数线性增长。Delta Lake 周期性执行 Checkpoint，将截至某个版本号的全部有效 action 压实为一个 Parquet 文件（例如 <code>000003.parquet</code> 汇总截至并包含 <code>000003.json</code> 的表状态），压实规则如下：</p>
 <ul>
-<li>对相同数据对象的add action之后的remove action合并成一个remove action的tombstone</li>
-<li>对同一对象的多次add action可以被替换成最近一个</li>
-<li>相同的appId的txn action可以被替换最近一个，它包含最近的版本字段</li>
-<li>changeMetadata和protocol actions可以被coalesce，只保留最新的metadata</li>
+<li>对同一数据对象先 <code>add</code> 后 <code>remove</code> 的记录，折叠为单条 <code>remove</code> 墓碑。</li>
+<li>对同一数据对象的重复 <code>add</code> 记录，仅保留最新一条。</li>
+<li>相同 <code>appId</code> 的多条 <code>txn</code> 记录，仅保留最新版本。</li>
+<li>多条 <code>changeMetadata</code> 与 <code>protocol</code> 记录合并，只保留最新状态。</li>
 </ul>
-<p>Checkpoint的最终结果就是生成一个Parquet文件，比如<code>000003.parquet</code>，这个checkpoint文件代表到<code>000003.json</code>（包含它自己）的log文件的合并。客户端默认是10次事务做一次checkpoint，并且更新其checkpoint ID到<code>_delta_log/_last_checkpoint</code> 对象中，客户端每次从<code>_delta_log/_last_checkpoint</code>中的ID开始LIST<code>_delta_log</code>目录，找到最新的checkpoint文件和后续的log文件，所以即使<code>_delta_log/_last_checkpoint</code>由于对象存储（AWS S3）最终一致性造成读到的ID落后也不会有影响。</p>
-<h3 id="Access-Protocols"><a href="#Access-Protocols" class="headerlink" title="Access Protocols"></a>Access Protocols</h3><p><strong>读流程</strong></p>
-<ol>
-<li>从<code>_last_checkpoint</code>对象中获取last checkpoint ID，默认为0</li>
-<li>用last checkpoint ID作为start key去做LIST操作，找出最新的checkpoint的parquet文件与其之后所有新的json log文件，用这些文件重新构造出表的状态（aka 快照），即数据对象（COW）与相关统计数据，可以通过一个Spark Job来并行执行</li>
-<li>使用统计数据在查询规划时（在Driver侧）识别出与查询相关的数据对象集（比如Predicate Filters）</li>
-<li>读取相关的数据对象（发生在Executor上的task执行阶段）</li>
+<p>默认每 10 次提交触发一次 Checkpoint，并将最新 Checkpoint 版本号写入 <code>_delta_log/_last_checkpoint</code>。客户端启动读流程时先读 <code>_last_checkpoint</code> 拿到起始版本号，再以此为起始 key 向后 <code>LIST</code> <code>_delta_log/</code> 目录定位最新的 Checkpoint Parquet 文件与后续增量 JSON 文件。即便在最终一致的对象存储（如早期 S3）上读到略微落后的 <code>_last_checkpoint</code>，向后 <code>LIST</code> 依然能发现更新的 Checkpoint 与日志文件，不会破坏正确性。</p>
+<h2 id="乐观并发读写协议"><a href="#乐观并发读写协议" class="headerlink" title="乐观并发读写协议"></a>乐观并发读写协议</h2><h3 id="读流程"><a href="#读流程" class="headerlink" title="读流程"></a>读流程</h3><ol>
+<li>读取 <code>_delta_log/_last_checkpoint</code> 获取已知的最近 Checkpoint 版本号（不存在则默认为 0）。</li>
+<li>以该版本号作为 <code>startAfter</code> 起始 key 对 <code>_delta_log/</code> 执行 <code>LIST</code>，找出最新的 Checkpoint Parquet 文件及其后的全部增量 JSON 日志，并行重构出当前表快照（活跃数据文件集合与内联列统计信息）；当元数据规模庞大时，该步骤可直接作为 Spark Job 分布式执行。</li>
+<li>查询规划阶段（Driver 侧）基于快照中的列统计信息执行谓词下推与文件级裁剪（data skipping），确定待扫描的数据对象集合。</li>
+<li>执行阶段（Executor 上的 Task）并行读取筛选出的 Parquet 数据对象。</li>
 </ol>
-<p><em>步骤2与4会因为最终一致性遇到某些log文件缺失（比如，000004.json与000006.json之间的000005.json暂时缺失）或者某个步骤3中规划出的数据对象找不到，只需简单的等待或者重试即可</em></p>
-<p><strong>写流程</strong></p>
-<ol>
-<li>使用读流程的步骤1与2找出最新的log ID，比如说r，这次事务读版本r（快照版本）的表数据，并会尝试写入log记录r+1</li>
-<li>在正确的目录写入新的数据对象，使用GUIDs生成对象名，最后这些对象会被新的日志记录引用</li>
-<li>原子地尝试写入日志对象r+1.json，如果失败事务将会重试，根据查询的语义，客户端可能可以复用步骤2中写入的新数据对象，然后只需要简单的更新log版本号比如r+2.json即可</li>
-<li>每隔10次（默认）会做一次checkpoint，写入checkpoint parquet文件和更新<code>_last_checkpoint</code></li>
+<p><em>在最终一致对象存储上，步骤 2 可能临时遇到日志序号空洞（例如看到了 <code>000004.json</code> 和 <code>000006.json</code> 却暂未看到 <code>000005.json</code>），步骤 4 也可能临时找不到步骤 3 规划出的数据对象；协议层的处理策略是等待并重试，直到缺失对象可见。</em></p>
+<h3 id="写流程"><a href="#写流程" class="headerlink" title="写流程"></a>写流程</h3><ol>
+<li>按读流程的步骤 1–2 确定当前最新日志版本 <code>r</code>，本次事务基于快照 <code>r</code> 读取表数据，目标提交版本为 <code>r+1</code>。</li>
+<li>在目标分区路径下写出新的 Parquet 数据对象，文件名携带 GUID 避免冲突；这些文件在日志提交前对其他读者不可见。</li>
+<li>原子尝试创建日志文件 <code>(r+1).json</code>（依赖底层存储的 <code>put-if-absent</code> 或外部锁协调服务）。若因并发写冲突提交失败，事务读取新版本并校验语义冲突；若不冲突，可直接复用步骤 2 已写出的新数据对象，仅更新目标版本号重新尝试提交（如写入 <code>(r+2).json</code>）。</li>
+<li>若当前版本满足 Checkpoint 间隔（默认每 10 次提交），写出对应 Parquet Checkpoint 文件并更新 <code>_last_checkpoint</code>。</li>
 </ol>
-<p><em>步骤4只会影响性能，失败或者部分失败不会影响正确性，所以如果第3步成功，这次写事务将自动提交。</em></p>
+<p><em>步骤 4 只影响后续读取性能，失败或部分失败不影响事务正确性；步骤 3 的日志文件一旦原子落盘，写事务即宣告提交完成。</em></p>
+<h2 id="架构取舍与适用边界"><a href="#架构取舍与适用边界" class="headerlink" title="架构取舍与适用边界"></a>架构取舍与适用边界</h2><p>从模块边界来看，Delta Lake 做的核心切分是把<strong>表状态协议（<code>_delta_log</code> 日志 + Parquet Checkpoint + 乐观并发提交协议）</strong>设为对象存储与上层计算引擎之间的窄接缝：</p>
+<ul>
+<li><strong>接缝带来的杠杆与代价</strong>：所有计算引擎（Spark、Presto、Trino、Redshift 等）只需实现同一套日志回放与提交协议即可共享表数据，免去了独立元数据服务的部署运维与单点瓶颈，同时把文件统计信息从分散的 Parquet footer 上提至日志内联，用写入路径的少量元数据冗余换取读取规划阶段免扫描数据文件。</li>
+<li><strong>放弃的替代方案与真实代价</strong>：Delta Lake 放弃了独立强一致内存&#x2F;事务型元数据服务（Snowflake 路线），也因此必须直面对象存储的物理天花板：每次提交至少需要一次对象存储原子日志写入，高频小事务的提交吞吐受对象存储延迟和 OCC 冲突重试限制；在不支持原子 <code>put-if-absent</code> 的对象存储（如早期 S3）上，仍需借助外部锁或协调服务补齐原子性；此外，所有跨表事务并不在单表 <code>_delta_log</code> 协议覆盖范围内。</li>
+<li><strong>适用边界</strong>：该架构契合批处理、近实时微批流写入与大规模分析查询（EB 级对象、多引擎共享、允许秒级到分钟级提交粒度），但不适合高并发 OLTP 点更新或需要跨多表强一致 ACID 的交易负载。</li>
+</ul>
 <h2 id="Reference"><a href="#Reference" class="headerlink" title="Reference"></a>Reference</h2><ul>
 <li><a target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=nWwQMlrjhy0">https://www.youtube.com/watch?v=nWwQMlrjhy0</a></li>
 <li><a target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=LJtShrQqYZY&amp;list=RDCMUC3q8O3Bh2Le8Rj1-Q-_UUbA&amp;index=2">https://www.youtube.com/watch?v=LJtShrQqYZY&amp;list=RDCMUC3q8O3Bh2Le8Rj1-Q-_UUbA&amp;index=2</a></li>
@@ -337,7 +329,7 @@
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#What-id-Delta-Lake"><span class="toc-number">1.</span> <span class="toc-text">What id Delta Lake</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Why-Delta-Lake"><span class="toc-number">2.</span> <span class="toc-text">Why Delta Lake</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Delta-Lake-Design-Consideration"><span class="toc-number">3.</span> <span class="toc-text">Delta Lake Design Consideration</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E7%9A%84%E7%89%B9%E5%BE%81%E4%B8%8E%E6%8C%91%E6%88%98"><span class="toc-number">3.1.</span> <span class="toc-text">对象存储的特征与挑战</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A1%A8%E5%AD%98%E5%82%A8%E7%9A%84%E4%B8%9A%E7%95%8C%E6%96%B9%E6%A1%88"><span class="toc-number">3.2.</span> <span class="toc-text">表存储的业界方案</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Delta-Lake-Deep-Dive"><span class="toc-number">4.</span> <span class="toc-text">Delta Lake Deep Dive</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Storage-Format"><span class="toc-number">4.1.</span> <span class="toc-text">Storage Format</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Access-Protocols"><span class="toc-number">4.2.</span> <span class="toc-text">Access Protocols</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">5.</span> <span class="toc-text">Reference</span></a></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E4%B8%8A%E7%9A%84-ACID-%E8%A1%A8%E5%AD%98%E5%82%A8%E5%B1%82"><span class="toc-number">1.</span> <span class="toc-text">对象存储上的 ACID 表存储层</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E7%9B%AE%E5%BD%95%E5%BC%8F%E6%95%B0%E6%8D%AE%E6%B9%96%E5%9C%A8%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E4%B8%8A%E6%92%91%E4%B8%8D%E4%BD%8F"><span class="toc-number">2.</span> <span class="toc-text">为什么目录式数据湖在对象存储上撑不住</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%91%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E7%9A%84%E7%89%A9%E7%90%86%E7%BA%A6%E6%9D%9F%E4%B8%8E%E4%B8%89%E7%B1%BB%E8%A1%A8%E7%AE%A1%E7%90%86%E6%96%B9%E6%A1%88"><span class="toc-number">3.</span> <span class="toc-text">云对象存储的物理约束与三类表管理方案</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E7%9A%84-API%E3%80%81%E4%B8%80%E8%87%B4%E6%80%A7%E4%B8%8E%E6%80%A7%E8%83%BD%E8%BE%B9%E7%95%8C"><span class="toc-number">3.1.</span> <span class="toc-text">对象存储的 API、一致性与性能边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%9A%E7%95%8C%E4%B8%89%E7%B1%BB%E8%A1%A8%E5%AD%98%E5%82%A8%E6%96%B9%E6%A1%88%E7%9A%84%E5%AF%B9%E6%AF%94"><span class="toc-number">3.2.</span> <span class="toc-text">业界三类表存储方案的对比</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8B%E5%8A%A1%E6%97%A5%E5%BF%97%E3%80%81Action-%E6%A8%A1%E5%9E%8B%E4%B8%8E-Checkpoint-%E5%8E%8B%E7%BC%A9"><span class="toc-number">4.</span> <span class="toc-text">事务日志、Action 模型与 Checkpoint 压缩</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%8B%E5%8A%A1%E6%97%A5%E5%BF%97%EF%BC%88DeltaLog%EF%BC%89%E4%B8%8E-Action-%E8%AF%AD%E4%B9%89"><span class="toc-number">4.1.</span> <span class="toc-text">事务日志（DeltaLog）与 Action 语义</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Log-Checkpoint-%E5%90%88%E5%B9%B6%E8%A7%84%E5%88%99"><span class="toc-number">4.2.</span> <span class="toc-text">Log Checkpoint 合并规则</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%90%E8%A7%82%E5%B9%B6%E5%8F%91%E8%AF%BB%E5%86%99%E5%8D%8F%E8%AE%AE"><span class="toc-number">5.</span> <span class="toc-text">乐观并发读写协议</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%BB%E6%B5%81%E7%A8%8B"><span class="toc-number">5.1.</span> <span class="toc-text">读流程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%99%E6%B5%81%E7%A8%8B"><span class="toc-number">5.2.</span> <span class="toc-text">写流程</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">6.</span> <span class="toc-text">架构取舍与适用边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Reference"><span class="toc-number">7.</span> <span class="toc-text">Reference</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">

@@ -246,7 +246,7 @@ article.post .pretraining-article .doc-table > table { display: table; width: 10
 
 <div class="post-body pretraining-article">
 
-<p>大模型预训练系统建立在两套协同运转的机制之上：上层是 <strong>PyTorch</strong> 用张量（<code>Tensor</code>）、自动求导（Autograd）、模型容器（<code>nn.Module</code>）与优化器（Optimizer）组织的参数更新闭环；下层是 <strong>NVIDIA GPU / CUDA</strong> 通过流式多处理器（SM）、线程束（Warp）与分层显存（HBM / L2 / Shared Memory / Register）执行的并行计算与数据搬运。</p>
+<p>现代 GPU 训练面对两道并行的硬件约束：一方面，<strong>Tensor Core 峰值算力（数百 TFLOPS）与 HBM 显存带宽（数 TB/s）之间存在百倍级的算术强度落差</strong>，决定了算子究竟卡在计算还是卡在数据搬运；另一方面，<strong>CPU Host 与 GPU Device 之间的异步 CUDA Stream 发射与显存分配器延迟</strong>决定了小算子与同步点如何拖慢端到端步时。上层 <strong>PyTorch</strong> 用张量（<code>Tensor</code>）、自动求导（Autograd）、模型容器（<code>nn.Module</code>）与优化器（Optimizer）组织参数更新闭环，下层 <strong>NVIDIA GPU / CUDA</strong> 通过流式多处理器（SM）、线程束（Warp）与分层显存（HBM / L2 / Shared Memory / Register）承接并行计算与搬运。</p>
 <p>本文把预训练中最容易混淆的基础对象收拢到单一主线：先讲清张量布局与矩阵运算语义，再沿线性回归与两层 MLP 走完一次完整的参数更新与梯度回传，接着拆开 PyTorch 运行时分派链路与 GPU 硬件执行层次，最后建立混合精度（AMP）、显存生命周期账本与 Roofline 算力/访存定量模型。全文环境基线统一为 <strong>Python 3.12</strong> 与 <strong>PyTorch 2.9.x</strong>，所有独立验证脚本已整理进配套压缩包。</p>
 
 <div class="series-nav">
@@ -405,7 +405,7 @@ for step in range(200):
 </figure>
 
 <p>当一个参数在单张计算图中被多条路径复用时，各路径传回的偏导数在节点处相加；若先后建立多张图连续调用 <code>backward()</code> 而不清梯度，梯度则会在叶子张量的 <code>.grad</code> 上跨图累积（这正是梯度累积的基础）。直接创建且 <code>requires_grad=True</code> 的参数属于<strong>叶子张量（leaf）</strong>，其 <code>grad_fn</code> 为 <code>None</code> 且默认保留 <code>.grad</code>；中间非叶子张量带有指向反向节点的 <code>grad_fn</code>，默认反传后不保留自己的 <code>.grad</code>，仅在显式调用 <code>retain_grad()</code> 时保留。</p>
-<p>此外，对非标量输出 <span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><mn>4</mn><mo>×</mo><mn>2</mn></mrow></msup></mrow><annotation encoding="application/x-tex">Y\in\mathbb{R}^{4\times2}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathbb">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">4</span><span class="mbin mtight">×</span><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span></span> 调用 <code>backward(grad_tensors=G)</code> 时，必须传入与 <code>Y</code> 同形状的上游梯度 <code>G</code>，Autograd 计算的是向量—雅可比积（VJP）而非展开完整雅可比矩阵——这正是流水线并行（PP）在跨 stage 边界传递激活梯度时的底层机制。用 40 行纯 Python 拓扑排序实现同一标量反传引擎的完整代码见脚本包 <code>labs/basics/scalar_autograd.py</code>。</p>
+<p>此外，对非标量输出 <span class="doc-inline-math"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>∈</mo><msup><mi mathvariant="double-struck">R</mi><mrow><mn>4</mn><mo>×</mo><mn>2</mn></mrow></msup></mrow><annotation encoding="application/x-tex">Y\in\mathbb{R}^{4\times2}</annotation></semantics></math></span><span aria-hidden="true" class="katex-html"><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathbb">R</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">4</span><span class="mbin mtight">×</span><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span></span> 调用 <code>backward(grad_tensors=G)</code> 时，必须传入与 <code>Y</code> 同形状的上游梯度 <code>G</code>，Autograd 计算的是向量—雅可比积（VJP）而非展开完整雅可比矩阵，这正是流水线并行（PP）在跨 stage 边界传递激活梯度时的底层机制。用 40 行纯 Python 拓扑排序实现同一标量反传引擎的完整代码见脚本包 <code>labs/basics/scalar_autograd.py</code>。</p>
 
 <h3 id="two-layer-mlp-and-building-blocks">2.3 两层 MLP 解析反向与核心网络组件</h3>
 <p>如果多层线性层之间没有非线性激活函数，<code>(X @ W1 + b1) @ W2 + b2</code> 可以等价折叠为单次仿射变换 <code>X @ (W1 @ W2) + (b1 @ W2 + b2)</code>，堆叠深度无法带来额外非线性表达能力。引入两层 MLP <code>Linear(3, 2) -&gt; ReLU -&gt; Linear(2, 1)</code>（<code>B=2</code> 样本，共 11 个参数元素），前向与解析反向的每一项形状和数值都可精确追踪：</p>
@@ -550,7 +550,7 @@ M834 80h400000v40h-400000z"></path></svg></span></span></span><span class="vlist
 <span class="comment">// 启动配置：int threads = 256; int blocks = (n + threads - 1) / threads;</span>
 <span class="comment">// vec_add&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(a, b, out, n);</span></code></pre>
 
-<p><strong>Occupancy（占用率）</strong>指单个 SM 上当前活跃驻留的 warp 数与该架构允许上限之比，受每线程寄存器用量、每 block 共享内存用量与硬件线程上限共同约束。提高 occupancy 有助于 SM 在某 warp 等待显存返回时切换其他就绪 warp 掩盖延迟，但 occupancy 既不是 <code>nvidia-smi</code> 面板上的“GPU 利用率”，也不代表越高就必然越快——过高的寄存器压榨反而可能引发溢出到慢速设备内存。</p>
+<p><strong>Occupancy（占用率）</strong>指单个 SM 上当前活跃驻留的 warp 数与该架构允许上限之比，受每线程寄存器用量、每 block 共享内存用量与硬件线程上限共同约束。提高 occupancy 有助于 SM 在某 warp 等待显存返回时切换其他就绪 warp 掩盖延迟，但 occupancy 既不是 <code>nvidia-smi</code> 面板上的“GPU 利用率”，也不代表越高就必然越快：过度压榨寄存器反而可能引发溢出到慢速设备内存。</p>
 
 <h3 id="gpu-memory-hierarchy">4.3 GPU 存储层次与作用域</h3>
 <p>显存性能必须把<strong>容量</strong>（装不装得下）、<strong>带宽</strong>（单位时间搬多少字节）与<strong>算力</strong>（单位时间做多少次乘加）拆开看。典型独立 GPU 的存储层级按距离计算单元由远及近、容量由大到小、带宽由低到高排列如下：</p>
@@ -680,6 +680,8 @@ torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
 optimizer.step()
 scheduler.step()                           # 按参数更新步（而非 micro-step）推进</code></pre>
 
+<p><strong>单卡运行时接缝的工程取舍</strong>：回看第 1–5 节，PyTorch 单卡执行栈之所以既保留简洁的 Python 编码接口又能压榨硬件吞吐，靠的是三条真实的深模块接缝。第一是 <strong><code>Tensor</code>（View/Storage）+ Dispatcher</strong>：Python 侧只面对统一张量算子接口，C++ Dispatcher 按 dispatch key 在 CPU/ATen、CUDA/cuBLAS、Autograd、<code>meta</code> 设备乃至分布式 <code>DTensor</code> 等多套后端适配器间路由，<code>F.scaled_dot_product_attention</code> 也在同一调用点后方按形状与硬件切换 FlashAttention、Memory-Efficient 与 Math 内核。第二是 <strong>CUDA Caching Allocator 与异步 Stream</strong>：把高频临时张量复用和主机发射延迟藏在内存池与流队列背后；做一次删除测试就能量化其意义：若移除缓存分配器或异步发射，每次迭代都会退化为昂贵的同步 <code>cudaMalloc</code>/<code>cudaFree</code> 与主机阻塞等待。第三是<strong>局部性与诚实边界</strong>：异步流把延迟隐藏在运行时局部，但也让未经 <code>torch.cuda.synchronize()</code> 的计时彻底失真，并把非法访存报错推迟到后续同步点；同时，一旦模型常驻状态（权重 + 梯度 + AdamW 状态）撞上单卡 HBM 上限，单卡 AMP 与重计算便触及边界，需要沿主篇进入 DDP 与 FSDP2。</p>
+
 
 <h2 id="troubleshooting-and-labs">6. 常见故障定位、API 迁移速查与实验脚本索引</h2>
 
@@ -726,7 +728,7 @@ scheduler.step()                           # 按参数更新步（而非 micro-s
   </tbody>
 </table></div>
 
-<p>掌握本篇的张量布局、Autograd 生命周期、GPU 硬件执行与显存/算力账本后，即可无缝进入主篇 <a href="/2026/10/20/llm-pretraining-nanogpt/">《大模型预训练入门与 nanoGPT 源码详解》</a>，从真实 GPT 源码出发推进到单机 DDP、FSDP2 状态分片与多机扩展。</p>
+<p>掌握本篇的张量布局、Autograd 生命周期、GPU 硬件执行与显存/算力账本后，即可直接进入主篇 <a href="/2026/10/20/llm-pretraining-nanogpt/">《大模型预训练入门与 nanoGPT 源码详解》</a>，从真实 GPT 源码出发推进到单机 DDP、FSDP2 状态分片与多机扩展。</p>
 
 
 <div class="series-nav">

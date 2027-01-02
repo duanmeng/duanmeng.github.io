@@ -14,7 +14,7 @@
 <meta property="og:description" content="Apache Spark 监听器架构与原理 · Listener Architecture       :root{     --paper:#f5f0e8;     --paper-2:#ede8df;     --ink:#0c0e1a;     --border:#d4cdc0;     --muted:#7a7060;     --code-bg:#f0ece0;      -">
 <meta property="og:locale" content="en_US">
 <meta property="article:published_time" content="2021-06-10T07:47:25.000Z">
-<meta property="article:modified_time" content="2026-09-19T13:10:10.552Z">
+<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="spark">
 <meta name="twitter:card" content="summary">
@@ -93,7 +93,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">Spark 监听器架构与原理</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#s0"><span class="toc-number">1.1.</span> <span class="toc-text">Spark 监听器是什么，为什么需要它</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s1"><span class="toc-number">1.2.</span> <span class="toc-text">自顶向下：运行时架构与类图</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.1.</span> <span class="toc-text">1.1　运行时架构图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.2.</span> <span class="toc-text">1.2　三层职责</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.3.</span> <span class="toc-text">1.3　类图</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s2"><span class="toc-number">1.3.</span> <span class="toc-text">逐个拆开：协调、派发、队列与流转</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.1.</span> <span class="toc-text">2.1　LiveListenerBus —— 协调层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.2.</span> <span class="toc-text">2.2　AsyncEventQueue —— 队列 + 单线程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.3.</span> <span class="toc-text">2.3　SparkListenerBus —— 派发 trait（名字辨析）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.4.</span> <span class="toc-text">2.4　SparkListener 与事件体系 —— 回调契约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.5.</span> <span class="toc-text">2.5　端到端流转与线程模型</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.5.1.</span> <span class="toc-text">线程模型 · 串行的范围</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.</span> <span class="toc-text">2.6　装配与喂数据：在 SparkContext 中如何接线</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.1.</span> <span class="toc-text">如何获取事件 · push 模型</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.2.</span> <span class="toc-text">内部架构 · 队列与线程</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.3.</span> <span class="toc-text">在 SparkContext 中的装配顺序</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.4.</span> <span class="toc-text">extra listener 注册流程</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.5.</span> <span class="toc-text">start &#x2F; stop 生命周期</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s3"><span class="toc-number">1.4.</span> <span class="toc-text">SQL 监听：架在 Core 总线之上的一层</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.1.</span> <span class="toc-text">3.1　QueryExecutionListener 接口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.2.</span> <span class="toc-text">3.2　与 Core 的关系：同一条总线上的分层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.3.</span> <span class="toc-text">3.3　Core 监听器能监听 SQL 事件吗？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s4"><span class="toc-number">1.5.</span> <span class="toc-text">如何扩展 Spark 监听器</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.1.</span> <span class="toc-text">4.1　自定义 SparkListener（Core）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.2.</span> <span class="toc-text">4.2　自定义 QueryExecutionListener（SQL）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.3.</span> <span class="toc-text">4.3　自定义事件（onOtherEvent 扩展点）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.4.</span> <span class="toc-text">4.4　实践注意事项</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s5"><span class="toc-number">1.6.</span> <span class="toc-text">用 Core Listener 提取血缘：源&#x2F;汇表与读写路径</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.1.</span> <span class="toc-text">5.1　思路 · on 哪个 event</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.2.</span> <span class="toc-text">5.2　提取架构图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.3.</span> <span class="toc-text">5.3　方式 A：解析 sparkPlanInfo（自包含，物理计划）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.4.</span> <span class="toc-text">5.4　方式 B（推荐）：三阶段 union + End 缓存</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.5.</span> <span class="toc-text">5.5　计划节点 → source &#x2F; sink 映射</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.6.</span> <span class="toc-text">5.6　注意事项</span></a></li></ol></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">Spark 监听器架构与原理</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#s0"><span class="toc-number">1.1.</span> <span class="toc-text">微秒级调度循环如何隔离毫秒级可观测 I&#x2F;O</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s1"><span class="toc-number">1.2.</span> <span class="toc-text">沙漏上口：运行时广播架构与三层类图</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.1.</span> <span class="toc-text">1.1　运行时架构图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.2.</span> <span class="toc-text">1.2　三层职责</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.3.</span> <span class="toc-text">1.3　类图</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s2"><span class="toc-number">1.3.</span> <span class="toc-text">沙漏腰身：协调层、有界队列、派发 Trait与接线生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.1.</span> <span class="toc-text">2.1　LiveListenerBus：多队列广播与懒创建协调层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.2.</span> <span class="toc-text">2.2　AsyncEventQueue：有界缓冲、非阻塞丢弃与单线程派发</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.3.</span> <span class="toc-text">2.3　SparkListenerBus：事件类型到回调方法的派发 Trait（命名辨析）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.4.</span> <span class="toc-text">2.4　SparkListener 与事件体系：回调契约与 onOtherEvent 扩展点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.5.</span> <span class="toc-text">2.5　端到端流转与线程模型</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.5.1.</span> <span class="toc-text">线程模型 · 串行的范围</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.</span> <span class="toc-text">2.6　装配与喂数据：在 SparkContext 中如何接线</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.1.</span> <span class="toc-text">如何获取事件 · push 模型</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.2.</span> <span class="toc-text">内部架构 · 队列与线程</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.3.</span> <span class="toc-text">在 SparkContext 中的装配顺序</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.4.</span> <span class="toc-text">extra listener 注册流程</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.5.</span> <span class="toc-text">start &#x2F; stop 生命周期</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s3"><span class="toc-number">1.4.</span> <span class="toc-text">SQL 监听分层：QueryExecutionListener 如何架在 Core 总线之上</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.1.</span> <span class="toc-text">3.1　QueryExecutionListener 接口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.2.</span> <span class="toc-text">3.2　与 Core 的关系：同一条总线上的分层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.3.</span> <span class="toc-text">3.3　Core 监听器能监听 SQL 事件吗？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s4"><span class="toc-number">1.5.</span> <span class="toc-text">扩展实践与沙漏下口：深模块接缝评析</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.1.</span> <span class="toc-text">4.1　自定义 SparkListener（Core）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.2.</span> <span class="toc-text">4.2　自定义 QueryExecutionListener（SQL）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.3.</span> <span class="toc-text">4.3　自定义事件（onOtherEvent 扩展点）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.4.</span> <span class="toc-text">4.4　实践注意事项</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.5.</span> <span class="toc-text">4.5　架构取舍：用深模块与接缝四把标尺检验 ListenerBus</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s5"><span class="toc-number">1.6.</span> <span class="toc-text">用 Core Listener 提取血缘：源&#x2F;汇表与读写路径</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.1.</span> <span class="toc-text">5.1　思路 · on 哪个 event</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.2.</span> <span class="toc-text">5.2　提取架构图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.3.</span> <span class="toc-text">5.3　方式 A：解析 sparkPlanInfo（自包含，物理计划）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.4.</span> <span class="toc-text">5.4　方式 B（推荐）：三阶段 union + End 缓存</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.5.</span> <span class="toc-text">5.5　计划节点 → source &#x2F; sink 映射</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.6.</span> <span class="toc-text">5.6　注意事项</span></a></li></ol></li></ol></li></ol>
     </div>
   </span>
 </div>
@@ -399,9 +399,7 @@
     </div>
     <h1 class="masthead-title">Spark 监听器架构与<em>原理</em></h1>
     <p class="masthead-sub">
-      自顶向下读懂 Spark 的可观测性机制：先看<strong>整体架构与类图</strong>，再逐个 drill-down 到 <code>LiveListenerBus</code>、
-      <code>SparkListenerBus</code>、<code>AsyncEventQueue</code> 三个模块；随后是 SQL 层的 <strong>QueryExecutionListener</strong> 体系、
-      它与 Core 监听器的关系，以及一个常被问到的问题——<em>Core 监听器能不能监听 SQL 事件</em>；最后讲如何扩展，并实战：用 Core 监听器提取血缘（源/汇表与读写路径）。
+      沿<strong>调度热路径 vs 慢速可观测 I/O</strong> 的物理时延剪刀差自顶向下拆解 Spark 监听体系：先立住运行时广播架构、类图与贯穿全文的追踪样例，再逐层剖析 <code>LiveListenerBus</code>、<code>AsyncEventQueue</code> 与 <code>SparkListenerBus</code> 的有界缓冲、丢弃熔断与线程模型；随后拆解 SQL 层的 <strong>QueryExecutionListener</strong> 分层以及 <em>Core 监听器如何经 onOtherEvent 捕获 SQL 事件</em>；最后用深模块与接缝四把标尺检验设计取舍，并落地一个生产级 Core Listener 血缘提取实战。
     </p>
     <div class="deck-rule">
       <span>00 是什么 / 为什么</span>
@@ -451,21 +449,30 @@
   <section class="section s-search" id="s0">
     <div class="section-head">
       <div class="section-num">00</div>
-      <span class="eyebrow">导言 · What &amp; Why</span>
-      <h2>Spark 监听器是什么，<em>为什么</em>需要它</h2>
+      <span class="eyebrow">导言 · 核心物理矛盾与追踪样例</span>
+      <h2>微秒级调度循环如何隔离<em>毫秒级可观测 I/O</em></h2>
     </div>
 
     <p class="lead">
-      Spark 的调度器（Driver 端）在运行过程中持续产生大量内部事件：一个 Job 被提交、一个 Stage 完成、一个 Task 失败重试、一个 Executor 上线下线……
-      这些事件是调度逻辑的副产物，却对监控、审计、UI 展示、动态资源分配至关重要。
+      在一个驱动 200 台 Executor、单 Stage 动辄包含上万个 Task 的 Spark Driver 上，事件生产端与消费端之间存在<strong>三个数量级以上的时延剪刀差</strong>：单线程的 <code class="inl">dag-scheduler-event-loop</code> 与 <code class="inl">heartbeat-receiver</code> 在 Task 密集完成时会瞬间爆发每秒数千条 <code class="inl">SparkListenerEvent</code>，单次调度预算在<strong>微秒至亚毫秒级</strong>；而下游消费端中，<code class="inl">EventLoggingListener</code> 需要把事件序列化为 JSON 并刷盘到 HDFS/S3（单次同步 <strong>10–200 ms</strong>），<code class="inl">AppStatusListener</code> 要持续写入 WebUI 的 KVStore/LevelDB，用户自定义审计或血缘监听器更可能访问外部数据库或 HTTP 服务。
     </p>
     <p>
-      若让每个需要这些信息的组件都去侵入调度器代码，耦合会失控。Spark 的解法是经典的<em class="term">观察者模式（发布—订阅）</em>：
-      调度核心只负责把事件<strong>投递</strong>到一条总线上，谁来消费、消费后做什么，由订阅者——<strong>监听器（Listener）</strong>——各自决定。
-      生产者与消费者彻底解耦，这就是整套机制的设计基石。
+      两种朴素方案都会在生产峰值下崩溃：如果让 <code class="inl">DAGScheduler</code> 在回调里同步执行监听器，任意一次 100 ms 的 HDFS 刷盘抖动或慢速用户代码都会直接锁死单线程调度循环，导致全部 200 台 Executor 空转等待；反过来，如果改用无界异步队列承接突发流量，慢速消费者积压数百万个携带 <code class="inl">TaskMetrics</code> 的事件对象后，Driver JVM 会迅速陷入 Full GC 与 OOM。
     </p>
     <p>
-      先用一个动图直观感受<strong>一个事件的旅程</strong>——它如何从调度器流入总线、被广播分发进队列、再由队列线程交给注册的监听器处理（下面各节会把每一步拆开细讲）：
+      Spark 的真实解法是在调度核心与观测消费之间切出一道<strong>有界异步隔离接缝</strong>：通过观察者模式把事件生产与消费单向解耦，调度器只调用非阻塞的 <code class="inl">LiveListenerBus.post(event)</code>，由总线广播到多条相互隔离的 <code class="inl">AsyncEventQueue</code>（每条默认持有一个容量为 <code class="inl">spark.scheduler.listenerbus.eventqueue.capacity = 10000</code> 的有界 <code class="inl">LinkedBlockingQueue</code>、独立守护线程 <code class="inl">spark-listener-group-&#123;name&#125;</code>，以及队列满时的原子丢弃计数与 <code class="inl">onDropEvent</code> 限速熔断）。这套设计明确选择<strong>在极端过载时容忍有界丢事件，换取调度主链路零反压、零阻塞</strong>。
+    </p>
+
+    <div class="note">
+      <span class="tag">贯穿全文的追踪样例 · Running Example</span>
+      后文所有模块与状态机围绕同一组具体事件展开追踪：
+      <strong>（1）Core 调度突发流</strong>：<code class="inl">dag-scheduler-event-loop</code> 先后投递 <code class="inl">SparkListenerStageSubmitted(stageId=12, numTasks=2000)</code> 与第 4081 号任务结束事件 <code class="inl">SparkListenerTaskEnd(stageId=12, taskId=4081, executorRunTime=340ms, shuffleWriteBytes=4MiB)</code>，经 <code class="inl">LiveListenerBus.post()</code> 同步广播进 <code class="inl">shared</code> / <code class="inl">appStatus</code> / <code class="inl">executorManagement</code> / <code class="inl">eventLog</code> 四条 10000 容量的有界队列，再由各自线程分别派发给 <code class="inl">AppStatusListener</code>、<code class="inl">EventLoggingListener</code> 与用户监听器。<br>
+      <strong>（2）队列满载丢弃边界</strong>：假设 HDFS 抖动导致 <code class="inl">eventLog</code> 队列积压满 10000 条，新到的 <code class="inl">taskId=4081</code> 在该队列执行 <code class="inl">eventQueue.offer()</code> 立即返回 <code class="inl">false</code> 并触发 <code class="inl">onDropEvent()</code> 累加丢弃计数，但 <code class="inl">dag-scheduler-event-loop</code> 与其余三条队列不受任何拖累。<br>
+      <strong>（3）SQL 与血缘续跑</strong>：第 03、05 节将同一条总线接到一条真实 SQL 写入动作（<code class="inl">INSERT OVERWRITE TABLE dwd.orders SELECT ... FROM ods.orders_raw</code>），追踪 <code class="inl">SparkListenerSQLExecutionStart(executionId=42)</code> 与 <code class="inl">End(executionId=42, errorMessage=None)</code> 如何穿过 <code class="inl">shared</code> 队列的 <code class="inl">onOtherEvent</code> 完成 SQL 回调与三阶段血缘提取。
+    </div>
+
+    <p>
+      下面的循环动图给出单条事件穿越总线、队列与监听器的端到端骨架（后文各节逐拍拆解每一步的并发与容错细节）：
     </p>
 
     <div class="fig">
@@ -577,7 +584,7 @@
     <p>
       整套体系分两层：<strong>Core 层</strong>的 <code class="inl">SparkListener</code> 观测调度全生命周期（作业 / 阶段 / 任务 / 执行器 / 存储），
       <strong>SQL 层</strong>的 <code class="inl">QueryExecutionListener</code> 观测查询级别（每一次 Dataset 动作的计划与耗时）。
-      关键是：两层<em class="term">共享同一条事件总线</em>——后文会看到，SQL 监听只是架设在 Core 总线之上的一层。下面从全局架构开始。
+      关键是：两层<em class="term">共享同一条事件总线</em>：SQL 监听是直接架设在 Core 总线之上的一层消费适配。
     </p>
   </section>
 
@@ -586,7 +593,7 @@
     <div class="section-head">
       <div class="section-num">01</div>
       <span class="eyebrow">总体架构 · Architecture</span>
-      <h2>自顶向下：<em>运行时架构</em>与类图</h2>
+      <h2>沙漏上口：<em>运行时广播架构</em>与三层类图</h2>
     </div>
 
     <p class="lead">
@@ -693,7 +700,7 @@
 
     <h3>1.2　三层职责</h3>
     <p>
-      把上图的角色按职责归类，正好是三层——后面的模块详解就沿着这三层展开：
+      按图 1 中的职责分工，整个监听体系收口为三层：
     </p>
     <div class="card-grid tri">
       <div class="card">
@@ -800,7 +807,7 @@
         <text x="270" y="360" font-size="10" fill="#7a7060">组合 / 关联</text>
 
         <rect x="20" y="378" width="840" height="44" rx="3" fill="#1c4fa00f" stroke="#1c4fa0" stroke-width="1.1"/>
-        <text x="440" y="400" font-size="10.5" fill="#0c0e1a" text-anchor="middle">桥接点：ExecutionListenerBus 既是一个 SparkListener（右侧），又被注册进 shared 队列（左侧）——</text>
+        <text x="440" y="400" font-size="10.5" fill="#0c0e1a" text-anchor="middle">桥接点：ExecutionListenerBus 既是一个 SparkListener（右侧），又被注册进 shared 队列（左侧），</text>
         <text x="440" y="415" font-size="10.5" fill="#7a7060" text-anchor="middle">它在两条线之间架桥，把 SQL 事件转成 QueryExecutionListener 回调（见第 03 节）。</text>
       </svg>
       <div class="fig-cap"><b>图 2</b> — 类图：左侧 LiveListenerBus 组合持有 AsyncEventQueue（继承自 SparkListenerBus / ListenerBus）；右侧监听器继承链；二者由“listeners 列表”关联</div>
@@ -812,7 +819,7 @@
     <div class="section-head">
       <div class="section-num">02</div>
       <span class="eyebrow">核心模块 · Drill-down</span>
-      <h2>逐个拆开：<em>协调、派发、队列</em>与流转</h2>
+      <h2>沙漏腰身：<em>协调层、有界队列、派发 Trait</em>与接线生命周期</h2>
     </div>
 
     <p class="lead">
@@ -820,14 +827,14 @@
       接着辨析容易混淆的 <code class="inl">SparkListenerBus</code> 与回调契约，最后把它们串成一条端到端链路并讲清线程模型。
     </p>
 
-    <h3>2.1　LiveListenerBus —— 协调层</h3>
+    <h3>2.1　LiveListenerBus：多队列广播与懒创建协调层</h3>
     <p>
       <code class="inl">LiveListenerBus</code> 是个<em class="term">协调者 / 门面</em>，本身<strong>不</strong>是监听器、也<strong>不</strong>实现任何回调。它做三件事：
       持有一个 <code class="inl">CopyOnWriteArrayList[AsyncEventQueue]</code>；把 <code class="inl">post(event)</code> 广播到列表里的每一条队列；管理队列的 start / stop。
     </p>
     <p>
-      注册监听器时（<code class="inl">addToSharedQueue</code> / <code class="inl">addToStatusQueue</code> / …）它按 name 查找队列，找不到就 <code class="inl">new</code> 一个——
-      所以队列是<strong>按需懒创建</strong>的，实际存在哪几条取决于注册了什么。
+      注册监听器时（<code class="inl">addToSharedQueue</code> / <code class="inl">addToStatusQueue</code> / …）它按 name 查找队列，找不到就 <code class="inl">new</code> 一个；
+      因此队列是<strong>按需懒创建</strong>的，实际存在哪几条取决于注册了什么。
     </p>
 <pre><span class="cm">// 队列名只是常量, 不是类型</span>
 <span class="kw">val</span> SHARED_QUEUE = <span class="st">"shared"</span>; <span class="kw">val</span> APP_STATUS_QUEUE = <span class="st">"appStatus"</span>
@@ -849,7 +856,7 @@
   }
 }</pre>
 
-    <h3>2.2　AsyncEventQueue —— 队列 + 单线程</h3>
+    <h3>2.2　AsyncEventQueue：有界缓冲、非阻塞丢弃与单线程派发</h3>
     <p>
       这是<strong>真正干活</strong>的类，本质就是「一个有界事件队列 + 一个处理线程」的封装，再叠加从父 trait 继承来的「事件→回调」派发能力。
       它持有一个有界 <code class="inl">LinkedBlockingQueue</code>（容量默认 10000，由 <code class="inl">spark.scheduler.listenerbus.eventqueue.capacity</code> 控制），
@@ -873,15 +880,15 @@
   }
 }</pre>
 
-    <h3>2.3　SparkListenerBus —— 派发 trait（名字辨析）</h3>
+    <h3>2.3　SparkListenerBus：事件类型到回调方法的派发 Trait（命名辨析）</h3>
     <div class="note">
       <span class="tag">命名陷阱</span>
-      <code class="inl">SparkListenerBus</code> 这名字容易让人以为它就是那个「总线门面」。其实<strong>不是</strong>——它是 <code class="inl">AsyncEventQueue</code> 的<em class="term">父 trait</em>，
+      <code class="inl">SparkListenerBus</code> 这名字容易让人以为它就是「总线门面」，实际上它是 <code class="inl">AsyncEventQueue</code> 的<em class="term">父 trait</em>，
       封装的是「把事件按类型分发到具体回调」这件事。真正的门面/协调者是 <code class="inl">LiveListenerBus</code>。
     </div>
     <p>
       它的父 <code class="inl">ListenerBus</code> 持有监听器列表、提供 <code class="inl">postToAll</code>（遍历本实例的 listeners，逐个 <code class="inl">doPostEvent</code>，并 try/catch 隔离、单独计时）。
-      <code class="inl">SparkListenerBus</code> 实现的 <code class="inl">doPostEvent</code> 就是那段<strong>按事件类型的模式匹配</strong>——这是「事件→具体回调」的转换核心。
+      <code class="inl">SparkListenerBus</code> 实现的 <code class="inl">doPostEvent</code> 通过<strong>按事件类型的模式匹配</strong>完成「事件对象 → 具体回调方法」的分派。
       另外，History Server 回放日志用的 <code class="inl">ReplayListenerBus</code> 也继承它，只是同步重放、没有线程。
     </p>
 <pre><span class="cm">// SparkListenerBus：事件类型 → 调具体回调</span>
@@ -893,7 +900,7 @@
   <span class="kw">case</span> _                       =&gt; listener.<span class="fn">onOtherEvent</span>(e)   <span class="cm">// 扩展/SQL 事件走这里</span>
 }</pre>
 
-    <h3>2.4　SparkListener 与事件体系 —— 回调契约</h3>
+    <h3>2.4　SparkListener 与事件体系：回调契约与 onOtherEvent 扩展点</h3>
     <p>
       回调契约由 <code class="inl">SparkListenerInterface</code> 声明（<code class="inl">onJobStart</code> / <code class="inl">onTaskEnd</code> / … / <code class="inl">onOtherEvent</code>），
       抽象类 <code class="inl">SparkListener</code> 给它们空实现供继承，具体监听器只重写自己关心的。其中 <code class="inl">onOtherEvent</code> 是<em class="term">扩展点</em>：
@@ -945,7 +952,7 @@
         <path d="M440,140 L440,154" fill="none" stroke="#1a6b3c" stroke-width="1.3" marker-end="url(#arrE2)"/>
 
         <rect x="24" y="156" width="832" height="44" rx="3" fill="#1a6b3c14" stroke="#1a6b3c" stroke-width="1.3"/>
-        <text x="440" y="177" font-size="11" fill="#0c0e1a" text-anchor="middle">★ 关键：同一事件被复制投递到每一条队列 —— 队列按 listener 分组隔离，不按事件类型路由。</text>
+        <text x="440" y="177" font-size="11" fill="#0c0e1a" text-anchor="middle">★ 关键：同一事件被广播投递到每一条队列，队列按 listener 分组隔离而非按事件类型路由。</text>
         <text x="440" y="193" font-size="10.5" fill="#7a7060" text-anchor="middle">TaskEnd 会同时进入 shared / appStatus / executorManagement / eventLog 四条队列的缓冲。</text>
 
         <path d="M440,200 L122,218" fill="none" stroke="#1a6b3c" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#arrE2)"/>
@@ -1005,8 +1012,8 @@
 
     <h4>线程模型 · 串行的范围</h4>
     <p>
-      串行，但范围是<strong>「单条队列内」</strong>：队列里那个线程一次只处理一个事件（FIFO），且对一个事件会按注册顺序<strong>逐个</strong>同步调用本队列的 listeners——
-      上一个回调返回了才调下一个。所以「事件之间」和「同一事件的多个 listener 之间」在一条队列里都是串行。
+      串行，但范围是<strong>「单条队列内」</strong>：队列里那个线程一次只处理一个事件（FIFO），且对一个事件会按注册顺序<strong>逐个</strong>同步调用本队列的 listeners，
+      上一个回调返回后才调下一个。所以「事件之间」和「同一事件的多个 listener 之间」在一条队列里都是串行。
       但<strong>队列之间是并行</strong>的：各跑各的线程，互不等待。副作用是：一个慢 listener 会同时拖住本队列其他 listener 与后续事件（head-of-line 阻塞）。
     </p>
 
@@ -1064,8 +1071,8 @@
         <text x="654" y="124" font-size="10" fill="#1a6b3c" text-anchor="middle">2</text>
         <text x="654" y="182" font-size="10" fill="#1a6b3c" text-anchor="middle">3</text>
         <rect x="24" y="248" width="832" height="56" rx="3" fill="#ede8df" stroke="#d4cdc0" stroke-width="1.1"/>
-        <text x="440" y="272" font-size="11.5" fill="#0c0e1a" text-anchor="middle">其余队列 appStatus · executorManagement · eventLog 各持独立分发线程，与上图并行运行、互不阻塞。</text>
-        <text x="440" y="291" font-size="11" fill="#7a7060" text-anchor="middle">一条队列被慢监听器拖住时，其他队列不受影响 —— 这就是多队列隔离的价值。</text>
+        <text x="440" y="272" font-size="11.5" fill="#0c0e1a" text-anchor="middle">其余队列 appStatus · executorManagement · eventLog 各持独立分发线程，与 shared 队列并行运行、互不阻塞。</text>
+        <text x="440" y="291" font-size="11" fill="#7a7060" text-anchor="middle">一条队列被慢监听器拖住时，其他队列不受影响，这正是多队列隔离的核心收益。</text>
       </svg>
       <div class="fig-cap"><b>图 4</b> — 单队列线程模型：队列内单线程串行 FIFO（事件之间、监听器之间都串行）；队列之间各持线程，并行隔离</div>
     </div>
@@ -1075,7 +1082,7 @@
         <thead><tr><th>关注点</th><th>线程行为</th></tr></thead>
         <tbody>
           <tr><td><span class="first">生产者线程</span></td><td>多个（调度 / 心跳 / 主线程），并发 post，线程安全</td></tr>
-          <tr><td><span class="first">post() 是否阻塞</span></td><td>否 —— 仅入队；队列满则丢弃，不阻塞生产者</td></tr>
+          <tr><td><span class="first">post() 是否阻塞</span></td><td>否（仅非阻塞 offer 入队；队列满则丢弃，不阻塞生产者）</td></tr>
           <tr><td><span class="first">每队列分发线程</span></td><td>1 个专属守护线程（spark-listener-group-*）</td></tr>
           <tr><td><span class="first">队列内执行顺序</span></td><td>FIFO，监听器串行调用，不并发</td></tr>
           <tr><td><span class="first">队列之间关系</span></td><td>并行，各持线程，互相隔离</td></tr>
@@ -1092,9 +1099,9 @@
 
     <h4>如何获取事件 · push 模型</h4>
     <p>
-      <code class="inl">LiveListenerBus</code> 是个<strong>被动的 sink</strong>，只暴露一个 <code class="inl">post()</code>——它不订阅、不轮询任何东西。
+      <code class="inl">LiveListenerBus</code> 是个<strong>被动的 sink</strong>，只暴露 <code class="inl">post()</code>，不主动订阅或轮询任何组件。
       各生产者组件在创建时被注入<em class="term">同一个 bus 引用</em>，事件发生时各自构造对应的 <code class="inl">SparkListenerXxx</code> 并调用 <code class="inl">post()</code>。
-      也就是说：是组件主动 <strong>push</strong>，不是总线主动 pull。下表是「谁 post 什么」。
+      事件流采用组件主动 <strong>push</strong> 而非总线 pull，各生产者组件与投递事件的映射关系按模块归纳如下：
     </p>
     <div class="tbl-wrap">
       <table>
@@ -1217,12 +1224,12 @@
       <table>
         <thead><tr><th>步骤</th><th>动作</th></tr></thead>
         <tbody>
-          <tr><td><span class="first">①</span></td><td>new LiveListenerBus(conf) —— 创建总线（未启动）</td></tr>
+          <tr><td><span class="first">①</span></td><td>new LiveListenerBus(conf)：创建总线实例（尚未启动线程）</td></tr>
           <tr><td><span class="first">②</span></td><td>注册 AppStatusListener 到 appStatus 队列（早于 env，确保拿到全部事件）</td></tr>
-          <tr><td><span class="first">③</span></td><td>createSparkEnv(conf, isLocal, listenerBus) —— bus 引用注入 env，内部组件从此可 post</td></tr>
+          <tr><td><span class="first">③</span></td><td>createSparkEnv(conf, isLocal, listenerBus)：将 bus 引用注入 SparkEnv，内部组件从此可 post</td></tr>
           <tr><td><span class="first">④</span></td><td>创建 TaskScheduler、DAGScheduler（持有 bus 引用，后续 post 调度事件）</td></tr>
           <tr><td><span class="first">⑤</span></td><td>按需注册 EventLoggingListener(eventLog) / HeartbeatReceiver · ExecutorAllocation(executorManagement)</td></tr>
-          <tr><td><span class="first">⑥</span></td><td>setupAndStartListenerBus() —— 注册 extra listeners 到 shared，然后 start()</td></tr>
+          <tr><td><span class="first">⑥</span></td><td>setupAndStartListenerBus()：注册 extra listeners 到 shared 队列，随后调用 start()</td></tr>
           <tr><td><span class="first">⑦</span></td><td>start() 之后：postEnvironmentUpdate()、postApplicationStart() 投出最早的事件</td></tr>
         </tbody>
       </table>
@@ -1255,13 +1262,13 @@
 
     <h4>start / stop 生命周期</h4>
     <p>
-      <code class="inl">start()</code> 拉起每条队列的 <code class="inl">dispatchThread</code>，并把 <code class="inl">queuedEvents</code> 里启动前缓冲的事件 flush 进各队列——
-      早注册的监听器因此不漏早期事件。<code class="inl">stop()</code> 向每条队列投递哨兵（poison pill），等队列排空后 join 线程，确保 UI 状态与事件日志完整落盘。
+      <code class="inl">start()</code> 拉起每条队列的 <code class="inl">dispatchThread</code>，并把 <code class="inl">queuedEvents</code> 里启动前缓冲的事件 flush 进各队列，
+      确保早注册的监听器不漏早期事件。<code class="inl">stop()</code> 向每条队列投递哨兵（poison pill），等队列排空后 join 线程，确保 UI 状态与事件日志完整落盘。
     </p>
     <div class="note">
       <span class="tag">时序要点</span>
-      extra listener 在 <code class="inl">start()</code> <strong>之前</strong>注册，而 <code class="inl">ApplicationStart</code> 在 <code class="inl">start()</code> <strong>之后</strong>才 post——
-      所以 extra listener 一定能收到 <code class="inl">ApplicationStart</code>。但若你在应用运行<em class="term">中途</em>用 <code class="inl">addSparkListener</code> 注册，则只能收到注册之后的事件。
+      extra listener 在 <code class="inl">start()</code> <strong>之前</strong>注册，而 <code class="inl">ApplicationStart</code> 在 <code class="inl">start()</code> <strong>之后</strong>才 post，
+      因此 extra listener 必然能收到 <code class="inl">ApplicationStart</code>。但若你在应用运行<em class="term">中途</em>用 <code class="inl">addSparkListener</code> 注册，则只能收到注册之后的事件。
     </div>
   </section>
 
@@ -1270,11 +1277,11 @@
     <div class="section-head">
       <div class="section-num">03</div>
       <span class="eyebrow">SQL 体系 · QueryExecutionListener</span>
-      <h2>SQL 监听：<em>架在 Core 总线之上</em>的一层</h2>
+      <h2>SQL 监听分层：<em>QueryExecutionListener</em> 如何架在 Core 总线之上</h2>
     </div>
 
     <p class="lead">
-      SQL 层提供 <code class="inl">QueryExecutionListener</code>，观测查询级别——每一次 Dataset 动作完成时拿到执行计划与耗时。
+      SQL 层提供 <code class="inl">QueryExecutionListener</code>，以单次 Dataset 动作为观测粒度，在查询完成时拿到执行计划与耗时。
       它<strong>不是</strong>独立系统，而是<em class="term">分层架设</em>在第 02 节那条 Core 总线之上。
     </p>
 
@@ -1355,9 +1362,9 @@
       任何注册到 shared 队列的 <code class="inl">SparkListener</code>（比如你用 <code class="inl">addSparkListener</code> 注册的）都会收到它们。
     </p>
     <p>
-      只是——这些 SQL 事件<strong>不在</strong> <code class="inl">doPostEvent</code> 的 core 类型匹配里（它们是 SQL 模块的类型），所以会落到
+      由于这些 SQL 事件<strong>不在</strong> <code class="inl">doPostEvent</code> 的 core 类型匹配里（它们定义在 <code class="inl">spark-sql</code> 模块中），会自然落到
       <code class="inl">case _ =&gt; onOtherEvent(event)</code>。因此：在你的 <code class="inl">SparkListener</code> 的 <code class="inl">onOtherEvent</code> 里对这些事件做模式匹配，就能监听 SQL 执行。
-      框架自己的 <code class="inl">SQLAppStatusListener</code>、<code class="inl">ExecutionListenerBus</code> 正是这么干的——它们都是 SparkListener，靠 <code class="inl">onOtherEvent</code> 处理 SQL 事件。
+      框架内置的 <code class="inl">SQLAppStatusListener</code> 与 <code class="inl">ExecutionListenerBus</code> 本身也是 <code class="inl">SparkListener</code>，同样靠 <code class="inl">onOtherEvent</code> 捕获 SQL 事件。
     </p>
 <pre><span class="kw">import</span> org.apache.spark.scheduler._
 <span class="kw">import</span> org.apache.spark.sql.execution.ui.{SparkListenerSQLExecutionStart, SparkListenerSQLExecutionEnd}
@@ -1377,7 +1384,7 @@ spark.sparkContext.<span class="fn">addSparkListener</span>(<span class="kw">new
     <div class="note">
       <span class="tag">不对称性</span>
       反过来不成立：<code class="inl">QueryExecutionListener</code> 只能看到查询级的 <code class="inl">onSuccess</code> / <code class="inl">onFailure</code>，看不到 Job / Stage / Task 等 core 事件。
-      所以——<strong>要细粒度调度信息 + 顺带 SQL 事件，用 Core SparkListener；只要查询级计划与耗时，用 QueryExecutionListener。</strong>
+      选型边界因此非常清晰：<strong>需要细粒度调度指标并顺带捕获 SQL 事件时用 Core <code class="inl">SparkListener</code>；只需查询级逻辑/物理计划与耗时则直接用 <code class="inl">QueryExecutionListener</code>。</strong>
     </div>
 
     <div class="tbl-wrap">
@@ -1400,7 +1407,7 @@ spark.sparkContext.<span class="fn">addSparkListener</span>(<span class="kw">new
     <div class="section-head">
       <div class="section-num">04</div>
       <span class="eyebrow">扩展 · Extending</span>
-      <h2>如何<em>扩展</em> Spark 监听器</h2>
+      <h2>扩展实践与<em>沙漏下口</em>：深模块接缝评析</h2>
     </div>
 
     <p class="lead">
@@ -1440,8 +1447,8 @@ spark.listenerManager.<span class="fn">register</span>(<span class="kw">new</spa
 
     <h3>4.3　自定义事件（onOtherEvent 扩展点）</h3>
     <p>
-      需要在框架内传播自有信号时，定义一个实现 <code class="inl">SparkListenerEvent</code> 的事件并 <code class="inl">post</code> 到总线，由各监听器经 <code class="inl">onOtherEvent</code> 接收——
-      这与 SQL 事件走的是<em class="term">完全相同</em>的机制。
+      需要在框架内传播自有信号时，定义一个实现 <code class="inl">SparkListenerEvent</code> 的事件并 <code class="inl">post</code> 到总线，由各监听器经 <code class="inl">onOtherEvent</code> 接收，
+      其流转路径与 SQL 事件<em class="term">完全一致</em>。
     </p>
 <pre><span class="kw">case class</span> <span class="fn">MyMetricEvent</span>(name: String, value: Long) <span class="kw">extends</span> SparkListenerEvent
 
@@ -1478,6 +1485,40 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
       </div>
     </div>
 
+    <h3>4.5　架构取舍：用深模块与接缝四把标尺检验 ListenerBus</h3>
+    <p>
+      回到开篇的物理主轴（微秒级单线程调度 vs 毫秒级阻塞 I/O），用<strong>深模块与接缝四把工程标尺</strong>重新审视 Spark Listener 体系，可以清楚看到它为何经受住了十余年演进，以及哪些边界不可逾越：
+    </p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>评析标尺</th><th>Spark Listener 体系中的具体落点</th><th>换来的杠杆与必须支付的代价</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="first">窄接口与深实现<br>(Depth &amp; Leverage)</span></td>
+            <td>生产者侧只暴露一个非阻塞方法 <code class="inl">LiveListenerBus.post(event)</code>；消费者侧继承 <code class="inl">SparkListener</code> 只需覆写 1–2 个回调。</td>
+            <td>窄表面背后集中消化了启动前 <code class="inl">queuedEvents</code> 暂存、CopyOnWrite 队列广播、10000 容量有界缓冲、<code class="inl">POISON_PILL</code> 优雅排空、单回调 <code class="inl">try/catch</code> 异常隔离与耗时打点。调用方无需感知任何异步线程与队列生命周期细节。</td>
+          </tr>
+          <tr>
+            <td><span class="first">接缝真实性<br>(Real Seam &gt;= 2 Adapters)</span></td>
+            <td>派发 trait <code class="inl">SparkListenerBus</code> 背后存在两个行为迥异的真实实现：<code class="inl">AsyncEventQueue</code>（在线多线程有界异步）与 <code class="inl">ReplayListenerBus</code>（History Server 读事件日志单线程同步回放）；<code class="inl">SparkListenerInterface</code> 背后隔离了 UI、事件日志、动态扩缩容与 SQL 桥接四类消费者；<code class="inl">onOtherEvent</code> 接缝承载了 SQL 与 Streaming 扩展事件，避免 <code class="inl">spark-core</code> 反向依赖上层模块。</td>
+            <td>每条抽象接缝都由多个差异显著的真实适配器支撑，而非只包一层的浅透传；在线执行与离线 History 回放得以共享同一套事件匹配与 UI 状态重建代码（<code class="inl">AppStatusListener</code>）。</td>
+          </tr>
+          <tr>
+            <td><span class="first">删除测试<br>(Deletion Test)</span></td>
+            <td>设想删掉 <code class="inl">LiveListenerBus</code> + <code class="inl">AsyncEventQueue</code>，或删掉 SQL 桥接层 <code class="inl">ExecutionListenerBus</code>。</td>
+            <td>删掉总线与异步队列后，<code class="inl">DAGScheduler</code>、<code class="inl">TaskScheduler</code>、<code class="inl">BlockManagerMaster</code>、<code class="inl">HeartbeatReceiver</code> 与 <code class="inl">SQLExecution</code> 六个生产者都要各自维护线程池、有界缓冲、丢弃熔断与停机排空；删掉 <code class="inl">ExecutionListenerBus</code> 后，用户要么被迫在 <code class="inl">onOtherEvent</code> 里手解内部事件，要么在 SQL 层另起一套总线。这证明中间层赚回了全部复杂度。</td>
+          </tr>
+          <tr>
+            <td><span class="first">修改局部性与诚实边界<br>(Locality &amp; Honest Limitations)</span></td>
+            <td>新增监听器或独立命名队列完全不改任何调度器代码；慢消费者故障局限在所属队列内部。</td>
+            <td><strong>四条诚实边界</strong>：① 非阻塞 <code class="inl">offer()</code> 意味着事件投递是 <strong>best-effort 最多一次</strong>，绝不能用 Listener 做强一致计费或事务提交依据；② 单队列内单线程串行存在 <strong>head-of-line 阻塞</strong>，注册在 <code class="inl">shared</code> 的慢用户监听器会连带拖慢 <code class="inl">ExecutionListenerBus</code> 与其他自定义监听器；③ <code class="inl">SQLExecution</code> 在 post End 后立刻移除 <code class="inl">QueryExecution</code>，造成异步回查竞态（需在 Start 缓存缓解）；④ 纯 RDD 作业不经过 <code class="inl">SQLExecution</code>，不会产生 SQL 事件。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
     <div class="note">
       <span class="tag">全文一句话</span>
       <code class="inl">LiveListenerBus</code> 管「事件进哪条队列」（广播给每条），<code class="inl">doPostEvent</code> 管「调监听器的哪个方法」（按类型分发），
@@ -1500,10 +1541,10 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
 
     <h3>5.1　思路 · on 哪个 event</h3>
     <p>
-      血缘信息藏在 SQL 的<strong>执行计划</strong>里。production 做法是在 <code class="inl">onOtherEvent</code> 里 hook <strong><code class="inl">SparkListenerSQLExecutionEnd</code></strong>——它带 <code class="inl">errorMessage</code>，能据此只上报成功的执行；再用 <code class="inl">executionId</code> 回查本次的 <code class="inl">QueryExecution</code>。
+      血缘信息藏在 SQL 的<strong>执行计划</strong>里。生产实践通常在 <code class="inl">onOtherEvent</code> 里订阅 <strong><code class="inl">SparkListenerSQLExecutionEnd</code></strong>（携带 <code class="inl">errorMessage</code>，可据此只上报成功执行），再用 <code class="inl">executionId</code> 回查本次的 <code class="inl">QueryExecution</code>。
     </p>
     <p>
-      但有个坑：<code class="inl">SQLExecution.getQueryExecution(id)</code> 在执行结束后会被移除，End 上直接取常拿到 null（见 §5.6）。稳妥姿势是——<strong>Start 时缓存 QE，End 时按 id 回查</strong>。拿到 QE 后，对它的 <code class="inl">logical</code> / <code class="inl">analyzed</code> / <code class="inl">optimizedPlan</code> 三个逻辑计划阶段做 <em class="term">best-effort</em> 遍历：只看单一阶段语义简单但容易漏（写端目标与读端 relation 暴露在不同阶段），三阶段 union 覆盖面更广。两种取数路线：
+      但有个坑：<code class="inl">SQLExecution.getQueryExecution(id)</code> 在执行结束后会被移除，End 上直接取常拿到 null（见 §5.6）。稳妥做法是<strong>在 Start 事件时缓存 QE，在 End 事件时按 <code class="inl">executionId</code> 回查并移除</strong>。拿到 QE 后，对它的 <code class="inl">logical</code> / <code class="inl">analyzed</code> / <code class="inl">optimizedPlan</code> 三个逻辑计划阶段做 <em class="term">best-effort</em> 遍历：只看单一阶段语义简单但容易漏（写端目标与读端 relation 暴露在不同阶段），三阶段 union 覆盖面更广。两种取数路线：
     </p>
     <div class="card-grid">
       <div class="card">
@@ -1588,7 +1629,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
 
     <h3>5.3　方式 A：解析 sparkPlanInfo（自包含，物理计划）</h3>
     <p>
-      只用事件自带的 <code class="inl">sparkPlanInfo</code> 递归遍历，无需别的依赖。读节点的输入路径在 <code class="inl">metadata("Location")</code>，写节点信息在 <code class="inl">simpleString</code> 里——胜在简单稳定，弱在表名要靠字符串解析。
+      只用事件自带的 <code class="inl">sparkPlanInfo</code> 递归遍历，无需别的依赖。读节点的输入路径在 <code class="inl">metadata("Location")</code>，写节点信息在 <code class="inl">simpleString</code> 里，优点是简单自包含，缺点是表名只能靠字符串解析提取。
     </p>
 <pre><span class="kw">import</span> org.apache.spark.scheduler._
 <span class="kw">import</span> org.apache.spark.sql.execution.SparkPlanInfo
@@ -1618,7 +1659,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
     <h3>5.4　方式 B（推荐）：三阶段 union + End 缓存</h3>
     <p>
       End 触发提取；Start 时把 QE 缓存进自己的 map、End 时按 <code class="inl">executionId</code> 回查（规避注册表移除竞态），并用 <code class="inl">errorMessage</code> 门控只上报成功的执行。
-      拿到 QE 后，对 <code class="inl">logical</code> / <code class="inl">analyzed</code> / <code class="inl">optimizedPlan</code> 三个阶段各遍历一次——写端目标与读端 relation 分布在不同阶段，并扫覆盖更全；同一节点跨阶段重复，靠 <code class="inl">LineageDataset</code> 的集合天然去重。
+      拿到 QE 后，对 <code class="inl">logical</code> / <code class="inl">analyzed</code> / <code class="inl">optimizedPlan</code> 三个阶段各遍历一次（写端目标与读端 relation 分布在不同阶段，合并扫描覆盖更全）；同一节点跨阶段重复，靠 <code class="inl">LineageDataset</code> 的集合天然去重。
     </p>
 <pre><span class="kw">import</span> org.apache.spark.scheduler._
 <span class="kw">import</span> org.apache.spark.sql.execution.{SQLExecution, QueryExecution}
@@ -1653,11 +1694,11 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
   <span class="cm">// 单阶段提取：读端 relation → sources，写端 command/target → dests</span>
   <span class="kw">private def</span> <span class="fn">scan</span>(plan: LogicalPlan, sources: mutable.Set[LineageDataset],
                    dests: mutable.Set[LineageDataset]): Unit = plan.foreach {
-    <span class="cm">// —— 读端 relation → source ——</span>
+    <span class="cm">// [读端] relation -> source</span>
     <span class="kw">case</span> LogicalRelation(h: HadoopFsRelation, _, cat, _) =&gt; sources ++= <span class="fn">asDataset</span>(h, cat)
     <span class="kw">case</span> r: HiveTableRelation    =&gt; sources += <span class="fn">asTable</span>(r.tableMeta)
     <span class="kw">case</span> r: DataSourceV2Relation =&gt; sources += <span class="fn">asV2</span>(r.table)
-    <span class="cm">// —— 写端 command / target → destination ——</span>
+    <span class="cm">// [写端] command / target -> destination</span>
     <span class="kw">case</span> c: InsertIntoHadoopFsRelationCommand =&gt; dests ++= <span class="fn">asDataset</span>(c)
     <span class="kw">case</span> c: InsertIntoHiveTable               =&gt; dests += <span class="fn">asTable</span>(c.table)
     <span class="kw">case</span> i: InsertIntoStatement               =&gt; dests ++= <span class="fn">asTarget</span>(i.table)   <span class="cm">// 未 resolve 的写</span>
@@ -1707,15 +1748,15 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
       <div class="card">
         <div class="k">去重归一化</div>
         <div class="v">最容易出脏数据的地方</div>
-        <p>三阶段 union 后，<code class="inl">LineageDataset</code> 的归一化是关键：表↔底层 path 是否同源、fully-qualified vs 相对路径、结尾斜杠、<code class="inl">hdfs://nn</code> vs <code class="inl">hdfs://nn:8020</code>、库表名大小写——键不归一化会“看着像两个其实是一个”。</p>
+        <p>三阶段 union 后，<code class="inl">LineageDataset</code> 的归一化是关键：表↔底层 path 是否同源、fully-qualified vs 相对路径、结尾斜杠、<code class="inl">hdfs://nn</code> vs <code class="inl">hdfs://nn:8020</code>、库表名大小写；键不归一化会导致同一张表被重复记成两个实体。</p>
       </div>
     </div>
 
     <div class="note">
       <span class="tag">生产建议</span>
-      路径还有两个细节：<code class="inl">rootPaths</code> 是数据源根路径（分区裁剪后实际读取的不一定都在此），写出常先落 staging/临时目录再 rename——按需归一。
+      路径还有两个细节：<code class="inl">rootPaths</code> 是数据源根路径（分区裁剪后实际读取的不一定都在此），写出常先落 staging/临时目录再 rename，需按目标表或最终路径归一。
       要稳，优先用成熟方案（<strong>OpenLineage spark-listener · Spline · Atlas Spark connector</strong>），它们已处理好各版本与各数据源的差异。
-      另外：若不强求走 Core 监听器这条路，<code class="inl">QueryExecutionListener</code> 会被<em class="term">直接</em>递交 <code class="inl">QueryExecution</code>（无注册表竞态），提取血缘更省心——本节坚持用 <code class="inl">SQLExecutionEnd</code> + 缓存回查 <code class="inl">QueryExecution</code>，是因为命题就是「用 Core Listener 扩展」。
+      另外：若不强求走 Core 监听器这条路，<code class="inl">QueryExecutionListener</code> 会被<em class="term">直接</em>递交 <code class="inl">QueryExecution</code>（无注册表竞态），提取血缘更省心；本节采用 <code class="inl">SQLExecutionEnd</code> + 缓存回查 <code class="inl">QueryExecution</code>，用于展示如何仅凭 <code class="inl">spark.extraListeners</code> 在 Core 监听层统一接管。
     </div>
   </section>
 
@@ -1757,7 +1798,7 @@ spark.sparkContext.listenerBus.<span class="fn">post</span>(<span class="fn">MyM
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">Spark 监听器架构与原理</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#s0"><span class="toc-number">1.1.</span> <span class="toc-text">Spark 监听器是什么，为什么需要它</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s1"><span class="toc-number">1.2.</span> <span class="toc-text">自顶向下：运行时架构与类图</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.1.</span> <span class="toc-text">1.1　运行时架构图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.2.</span> <span class="toc-text">1.2　三层职责</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.3.</span> <span class="toc-text">1.3　类图</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s2"><span class="toc-number">1.3.</span> <span class="toc-text">逐个拆开：协调、派发、队列与流转</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.1.</span> <span class="toc-text">2.1　LiveListenerBus —— 协调层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.2.</span> <span class="toc-text">2.2　AsyncEventQueue —— 队列 + 单线程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.3.</span> <span class="toc-text">2.3　SparkListenerBus —— 派发 trait（名字辨析）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.4.</span> <span class="toc-text">2.4　SparkListener 与事件体系 —— 回调契约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.5.</span> <span class="toc-text">2.5　端到端流转与线程模型</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.5.1.</span> <span class="toc-text">线程模型 · 串行的范围</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.</span> <span class="toc-text">2.6　装配与喂数据：在 SparkContext 中如何接线</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.1.</span> <span class="toc-text">如何获取事件 · push 模型</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.2.</span> <span class="toc-text">内部架构 · 队列与线程</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.3.</span> <span class="toc-text">在 SparkContext 中的装配顺序</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.4.</span> <span class="toc-text">extra listener 注册流程</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.5.</span> <span class="toc-text">start &#x2F; stop 生命周期</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s3"><span class="toc-number">1.4.</span> <span class="toc-text">SQL 监听：架在 Core 总线之上的一层</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.1.</span> <span class="toc-text">3.1　QueryExecutionListener 接口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.2.</span> <span class="toc-text">3.2　与 Core 的关系：同一条总线上的分层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.3.</span> <span class="toc-text">3.3　Core 监听器能监听 SQL 事件吗？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s4"><span class="toc-number">1.5.</span> <span class="toc-text">如何扩展 Spark 监听器</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.1.</span> <span class="toc-text">4.1　自定义 SparkListener（Core）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.2.</span> <span class="toc-text">4.2　自定义 QueryExecutionListener（SQL）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.3.</span> <span class="toc-text">4.3　自定义事件（onOtherEvent 扩展点）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.4.</span> <span class="toc-text">4.4　实践注意事项</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s5"><span class="toc-number">1.6.</span> <span class="toc-text">用 Core Listener 提取血缘：源&#x2F;汇表与读写路径</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.1.</span> <span class="toc-text">5.1　思路 · on 哪个 event</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.2.</span> <span class="toc-text">5.2　提取架构图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.3.</span> <span class="toc-text">5.3　方式 A：解析 sparkPlanInfo（自包含，物理计划）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.4.</span> <span class="toc-text">5.4　方式 B（推荐）：三阶段 union + End 缓存</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.5.</span> <span class="toc-text">5.5　计划节点 → source &#x2F; sink 映射</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.6.</span> <span class="toc-text">5.6　注意事项</span></a></li></ol></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">Spark 监听器架构与原理</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#s0"><span class="toc-number">1.1.</span> <span class="toc-text">微秒级调度循环如何隔离毫秒级可观测 I&#x2F;O</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s1"><span class="toc-number">1.2.</span> <span class="toc-text">沙漏上口：运行时广播架构与三层类图</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.1.</span> <span class="toc-text">1.1　运行时架构图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.2.</span> <span class="toc-text">1.2　三层职责</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s1"><span class="toc-number">1.2.3.</span> <span class="toc-text">1.3　类图</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s2"><span class="toc-number">1.3.</span> <span class="toc-text">沙漏腰身：协调层、有界队列、派发 Trait与接线生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.1.</span> <span class="toc-text">2.1　LiveListenerBus：多队列广播与懒创建协调层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.2.</span> <span class="toc-text">2.2　AsyncEventQueue：有界缓冲、非阻塞丢弃与单线程派发</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.3.</span> <span class="toc-text">2.3　SparkListenerBus：事件类型到回调方法的派发 Trait（命名辨析）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.4.</span> <span class="toc-text">2.4　SparkListener 与事件体系：回调契约与 onOtherEvent 扩展点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.5.</span> <span class="toc-text">2.5　端到端流转与线程模型</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.5.1.</span> <span class="toc-text">线程模型 · 串行的范围</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.</span> <span class="toc-text">2.6　装配与喂数据：在 SparkContext 中如何接线</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.1.</span> <span class="toc-text">如何获取事件 · push 模型</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.2.</span> <span class="toc-text">内部架构 · 队列与线程</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.3.</span> <span class="toc-text">在 SparkContext 中的装配顺序</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.4.</span> <span class="toc-text">extra listener 注册流程</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#s2"><span class="toc-number">1.3.6.5.</span> <span class="toc-text">start &#x2F; stop 生命周期</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s3"><span class="toc-number">1.4.</span> <span class="toc-text">SQL 监听分层：QueryExecutionListener 如何架在 Core 总线之上</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.1.</span> <span class="toc-text">3.1　QueryExecutionListener 接口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.2.</span> <span class="toc-text">3.2　与 Core 的关系：同一条总线上的分层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s3"><span class="toc-number">1.4.3.</span> <span class="toc-text">3.3　Core 监听器能监听 SQL 事件吗？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s4"><span class="toc-number">1.5.</span> <span class="toc-text">扩展实践与沙漏下口：深模块接缝评析</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.1.</span> <span class="toc-text">4.1　自定义 SparkListener（Core）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.2.</span> <span class="toc-text">4.2　自定义 QueryExecutionListener（SQL）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.3.</span> <span class="toc-text">4.3　自定义事件（onOtherEvent 扩展点）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.4.</span> <span class="toc-text">4.4　实践注意事项</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s4"><span class="toc-number">1.5.5.</span> <span class="toc-text">4.5　架构取舍：用深模块与接缝四把标尺检验 ListenerBus</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s5"><span class="toc-number">1.6.</span> <span class="toc-text">用 Core Listener 提取血缘：源&#x2F;汇表与读写路径</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.1.</span> <span class="toc-text">5.1　思路 · on 哪个 event</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.2.</span> <span class="toc-text">5.2　提取架构图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.3.</span> <span class="toc-text">5.3　方式 A：解析 sparkPlanInfo（自包含，物理计划）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.4.</span> <span class="toc-text">5.4　方式 B（推荐）：三阶段 union + End 缓存</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.5.</span> <span class="toc-text">5.5　计划节点 → source &#x2F; sink 映射</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#s5"><span class="toc-number">1.6.6.</span> <span class="toc-text">5.6　注意事项</span></a></li></ol></li></ol></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">
