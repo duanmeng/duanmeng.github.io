@@ -1,259 +1,312 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.hive-data-source-article) #header-post #toc .toc-level-2::before, body:has(.hive-data-source-article) #toc-footer .toc-level-2::before { display:none; } .hive-data-source-article { font-siz">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Velox HiveDataSource：从查询语义到文件扫描">
-<meta property="og:url" content="https://duanmeng.github.io/2026/09/29/velox-hive-data-source/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.hive-data-source-article) #header-post #toc .toc-level-2::before, body:has(.hive-data-source-article) #toc-footer .toc-level-2::before { display:none; } .hive-data-source-article { font-siz">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-01.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-02.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-03.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-05.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-06.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-07.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-08.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-09.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-10.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-11.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-12.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-13.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-14.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-15.svg">
-<meta property="article:published_time" content="2026-09-29T04:00:00.000Z">
-<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="C++">
-<meta property="article:tag" content="Velox">
-<meta property="article:tag" content="Hive">
-<meta property="article:tag" content="Vectorization">
-<meta property="article:tag" content="Query Engine">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/velox-hive-data-source/figure-01.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Velox HiveDataSource：从查询语义到文件扫描</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="在现代湖仓查询执行中， TableScan 与 HiveDataSource 恰好卡在一条相差 3–4 个数量级 的物理断层之上：远端对象存储或 HDFS 上每打开一个新 Split 并拉取 Parquet/ORC Footer，网络往返延迟（RTT）动辄 10–50 ms ，单表过滤选择率可以在 100% 到 0.01% 之间剧烈摇摆；而在同一进程的另一端">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox HiveDataSource：从查询语义到文件扫描 | Macduan Notes">
+  <meta property="og:description" content="在现代湖仓查询执行中， TableScan 与 HiveDataSource 恰好卡在一条相差 3–4 个数量级 的物理断层之上：远端对象存储或 HDFS 上每打开一个新 Split 并拉取 Parquet/ORC Footer，网络往返延迟（RTT）动辄 10–50 ms ，单表过滤选择率可以在 100% 到 0.01% 之间剧烈摇摆；而在同一进程的另一端">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox HiveDataSource：从查询语义到文件扫描 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2026/10/20/llm-pretraining-nanogpt/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Velox HiveDataSource：从查询语义到文件扫描">Velox HiveDataSource：从查询语义到文件扫描</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2026/09/26/velox-parquet-selective-reader/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&text=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&is_video=false&description=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox HiveDataSource：从查询语义到文件扫描&body=Check out this article: https://duanmeng.github.io/2026/09/29/velox-hive-data-source/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&name=Velox HiveDataSource：从查询语义到文件扫描&description=&lt;style&gt;
-body:has(.hive-data-source-article) #header-post #toc .toc-level-2::before,
-body:has(.hive-data-source-article) #toc-footer .toc-level-2::before { display:none; }
-.hive-data-source-article { font-size:16px; line-height:1.9; overflow-wrap:break-word; }
-.hive-data-source-article h2 { margin-top:2.6rem; scroll-margin-top:84px; }
-.hive-data-source-article h3 { margin-top:1.85rem; scroll-margin-top:84px; }
-.hive-data-source-article p { margin:1rem 0; }
-.hive-data-source-article :not(pre) &gt; code { white-space:normal; overflow-wrap:anywhere; }
-.hive-data-source-article .source-note,.hive-data-source-article .code-caption { color:#657386; font-size:.9em; }
-.hive-data-source-article .hive-note { margin:1.25rem 0 1.55rem; padding:.9rem 1.15rem; background:#f7f3eb; border-left:3px solid #7f95a6; color:#4f4b45; line-height:1.8; }
-.hive-data-source-article .hive-note p { margin:.32rem 0; }
-.hive-data-source-article .hive-example-box { margin:1.25rem 0 1.6rem; padding:1rem 1.2rem; background:#f4f7fa; border-left:3px solid #58758A; line-height:1.8; }
-.hive-data-source-article .hive-example-box p { margin:.32rem 0; }
-.hive-data-source-article .hive-toc { margin:1.5rem 0 2.2rem; padding:1rem 1.35rem; background:#faf7f1; border:1px solid #e6e0d6; border-radius:6px; }
-.hive-data-source-article .hive-toc p { margin:0 0 .55rem; font-weight:600; color:#3a5468; }
-.hive-data-source-article .hive-toc ol { list-style:none; margin:0; padding:0; columns:2; column-gap:2em; line-height:1.85; }
-.hive-data-source-article .hive-toc li { break-inside:avoid; margin:.25rem 0; }
-.hive-data-source-article .doc-figure { margin:1.85rem 0; }
-.hive-data-source-article .doc-diagram { overflow-x:auto; max-width:100%; background:#fff; }
-.hive-data-source-article .doc-diagram img { display:block; width:100%; min-width:960px; max-width:none; height:auto; margin:0; border:none; }
-.hive-data-source-article figcaption { margin:.65rem 0; color:#657386; font-size:.9em; line-height:1.65; }
-.hive-data-source-article .doc-table { width:100%; overflow-x:auto; margin:1.45rem 0; }
-.hive-data-source-article table { width:100%; min-width:740px; border-collapse:collapse; font-size:14px; line-height:1.75; }
-.hive-data-source-article th { background:#f3f7fc; text-align:left; color:#326cae; font-weight:600; }
-.hive-data-source-article th,.hive-data-source-article td { padding:10px 12px; border:1px solid #dce3ea; vertical-align:top; }
-.hive-data-source-article pre { max-width:100%; overflow-x:auto; font-size:14px; line-height:1.7; }
-.hive-data-source-article pre code { font-family:&#34;SFMono-Regular&#34;,Consolas,&#34;Liberation Mono&#34;,Menlo,monospace; white-space:pre; word-break:normal; overflow-wrap:normal; }
-.hive-data-source-article pre.plain-code { padding:1rem 1.15rem; background:#faf7ef; border:1px solid #e6e0d6; border-radius:4px; }
-.hive-data-source-article .hive-legacy-anchor { display:block; height:0; scroll-margin-top:84px; }
-@media(max-width:720px) {
-  .hive-data-source-article { font-size:15px; }
-  .hive-data-source-article .hive-toc ol { columns:1; }
-  .hive-data-source-article table { font-size:13px; }
-}
-@media print {
-  .hive-data-source-article .doc-diagram img,
-  .hive-data-source-article table { min-width:0; }
-}
-&lt;/style&gt;
-&lt;div class=&#34;hive-data-source-article&#34;&gt;
-
-&lt;p&gt;在现代湖仓查询执行中，&lt;code&gt;TableScan&lt;/code&gt; 与 &lt;code&gt;HiveDataSource&lt;/code&gt; 恰好卡在一条相差 &lt;strong&gt;3–4 个数量级&lt;/strong&gt;的物理断层之上：远端对象存储或 HDFS 上每打开一个新 Split 并拉取 Parquet/ORC Footer，网络往返延迟（RTT）动辄 &lt;strong&gt;10–50 ms&lt;/strong&gt;，单表过滤选择率可以在 &lt;strong&gt;100% 到 0.01%&lt;/strong&gt; 之间剧烈摇摆；而在同一进程的另一端，单线程向量化列式流水线在内存里以 &lt;strong&gt;数十 GB/s&lt;/strong&gt; 的吞吐推进，且整个节点上可供并发查询共享的 &lt;code&gt;Driver&lt;/code&gt; CPU 线程槽位与 &lt;code&gt;MemoryPool&lt;/code&gt; 预算都是严格有界的。&lt;/p&gt;
-
-&lt;p&gt;如果把这两端直接硬连（每次切文件都在计算线程里同步等 25 ms Open+Footer RTT、每次过滤为空都在算子内部死循环不让权、每次扫描都按固定行数盲目分配向量），一个 32 核节点扫几千个 8 MB 小文件时，CPU 线程会被白白钉死在元数据等待里，高选择率宽表还会瞬间打爆内存池。全篇所有核心机制都拧在&lt;strong&gt;同一条物理主轴&lt;/strong&gt;上，分别解决三个不可回避的物理约束：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;开文件前消除 RTT（Prune Before Open）&lt;/strong&gt;：用静态与运行期动态过滤维护分桶位图 &lt;code&gt;allowedBuckets_&lt;/code&gt;，在 &lt;code&gt;skipSplit()&lt;/code&gt; 阶段以 0 次远端 I/O、0 字节传输剪掉整块无关分片。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;后台重叠隐藏 RTT（Hide Open/Metadata RTT）&lt;/strong&gt;：把文件打开、Footer 解析与 &lt;code&gt;RowReader&lt;/code&gt; 构造剥离到 &lt;code&gt;ioExecutor&lt;/code&gt;，借 &lt;code&gt;AsyncSource&lt;/code&gt; 后台预加载（Split Preload）与 &lt;code&gt;setFromDataSource()&lt;/code&gt; 原子接管，把数十毫秒的开文件延迟藏在当前分片的向量解码背后。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;保卫有限线程槽位与批次内存稳态（Protect Worker Slots &amp;amp; Memory）&lt;/strong&gt;：用 &lt;code&gt;DataSource::next()&lt;/code&gt; 四态协议区分“分片结束”与“空批次继续”，在 &lt;code&gt;TableScan::getOutput()&lt;/code&gt; 内吸收空批次并以 &lt;code&gt;kYield&lt;/code&gt; 防止饿死同池查询，靠 &lt;code&gt;calculateBatchSize()&lt;/code&gt; 与 &lt;code&gt;ScaledScanController&lt;/code&gt; 兜住内存峰值，并严守 &lt;code&gt;LazyVector&lt;/code&gt;、双 &lt;code&gt;MemoryPool&lt;/code&gt; 与 &lt;code&gt;Extraction&lt;/code&gt; 的生命周期边界。&lt;/li&gt;
-&lt;/ul&gt;
-
-&lt;div class=&#34;hive-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准与四篇专题分工&lt;/strong&gt;：本文全部路径、函数签名与 GitHub 源码链接均核对并固定至 Velox &lt;code&gt;origin/main&lt;/code&gt; commit &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;，同时在对应架构与回调章节同步标注了本地重构提交 &lt;code&gt;7a02a8ddee9d&lt;/code&gt;（抽离零状态 &lt;code&gt;connector::SplitReader&lt;/code&gt; 接口、将 &lt;code&gt;FileDataSource::split_&lt;/code&gt; / &lt;code&gt;splitReader_&lt;/code&gt; 泛化为 &lt;code&gt;ConnectorSplit&lt;/code&gt; / &lt;code&gt;SplitReader&lt;/code&gt;、在 &lt;code&gt;fireScanBatchCallback()&lt;/code&gt; 中通过 &lt;code&gt;currentFileSplit()&lt;/code&gt; 解析活跃文件，以及在 &lt;code&gt;setFromDataSource()&lt;/code&gt; 中重绑 &lt;code&gt;runtimeStats_&lt;/code&gt;）。&lt;/p&gt;
-&lt;p&gt;本文是 Velox 文件扫描&lt;strong&gt;四篇专题的第二篇&lt;/strong&gt;，聚焦 &lt;strong&gt;&lt;code&gt;TableScan ↔ Driver&lt;/code&gt; 驱动循环、Split 生命周期与分桶/动态过滤、&lt;code&gt;AsyncSource&lt;/code&gt; 异步预取状态机，以及 &lt;code&gt;RuntimeMetric&lt;/code&gt; / &lt;code&gt;ScanBatchCallback&lt;/code&gt; 观测排查&lt;/strong&gt;。专题其余三篇分工如下：第一篇 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描&lt;/a&gt; 覆盖多 Connector 五层抽象与跨表格式契约；第三篇 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader&lt;/a&gt; 下钻 RowGroup 预取、&lt;code&gt;ColumnVisitor&lt;/code&gt;、&lt;code&gt;PageReader&lt;/code&gt; 与 &lt;code&gt;DirectCoalescedLoad&lt;/code&gt;；第四篇 &lt;a href=&#34;/2027/01/02/velox-paimon-connector/&#34;&gt;Velox Paimon Connector&lt;/a&gt; 剖析五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描；Driver 调度线程模型可配套参阅 &lt;a href=&#34;/2026/03/13/velox-task-driver/&#34;&gt;Velox Task &amp;amp; Driver&lt;/a&gt;。&lt;/p&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&t=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：HiveDataSource 与 FileDataSource 的职责边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-split-batch-walkthrough"><span class="toc-number">2.</span> <span class="toc-text">2. 贯穿全文的追踪样例、端到端路径与三级生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#lifetimes"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 查询、Split 与 Batch 三级生命周期</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-schema"><span class="toc-number">3.</span> <span class="toc-text">3. 查询契约衔接：Schema 视图、多引用保护与三阶段物化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#alias-identity"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 四种 Schema 视图与条件分支里的 LazyVector 陷阱</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-spec"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 子字段裁剪并集与三阶段物化算账</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#prepare-split"><span class="toc-number">4.</span> <span class="toc-text">4. Split 准备与 Hive 专属语义：0 RTT 剪枝、演进与 4→8 桶转换</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-evolution"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Schema Evolution：字段映射模式与跨 Split 缺失列防污染</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#partition-values"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 分区常量、Synthesized 校验、RowId 与 4→8 桶转换</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#next-protocol"><span class="toc-number">5.</span> <span class="toc-text">5. DataSource::next 四态协议与三层计数口径</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-scheduling"><span class="toc-number">6.</span> <span class="toc-text">6. TableScan 与 Driver 驱动循环：阻塞、Yield、Batch 缩放与并发控制</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#driver-loop"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 TableScan::getOutput 内部循环、kYield 与四种 BlockingReason</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#batch-sizing"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Batch 动态缩放与 Scan Scale-Up 内存防爆机制</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#dynamic-filters"><span class="toc-number">7.</span> <span class="toc-text">7. 动态过滤与运行期更新：锁协议、分桶位图与 Preload 竞态窗</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#preload"><span class="toc-number">8.</span> <span class="toc-text">8. Split Preload：后台 RTT 隐藏、配额与原子接管</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schedule-preload"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 预加载配额、闭包捕获寿命与 SCOPE_FAIL 防环护栏</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#take-prepared"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 前台接管与 setFromDataSource 严格顺序</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-errors"><span class="toc-number">9.</span> <span class="toc-text">9. AsyncSource 状态机：锁外执行、异常传播与取消语义</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#memory-lifetime"><span class="toc-number">10.</span> <span class="toc-text">10. 上下文、双内存池、LazyVector 世代与 Extraction 边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#ctx-pools"><span class="toc-number">10.1.</span> <span class="toc-text">10.1 ConnectorQueryCtx 的双内存池与串行交接约束</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#extractions"><span class="toc-number">10.2.</span> <span class="toc-text">10.2 Extraction、输出后处理与 Parquet 格式边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#io-metrics"><span class="toc-number">11.</span> <span class="toc-text">11. 沙漏下口：RuntimeMetric、ScanBatchCallback 与排障决策</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-callback"><span class="toc-number">11.1.</span> <span class="toc-text">11.1 ScanBatchCallback 全读累计差值与 currentFileSplit() 演进</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting"><span class="toc-number">11.2.</span> <span class="toc-text">11.2 典型扫描性能排障决策表</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design"><span class="toc-number">12.</span> <span class="toc-text">12. 设计取舍、深模块接缝评析与核心不变量汇总</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#source-guide"><span class="toc-number">13.</span> <span class="toc-text">13. 源码阅读路径、测试索引与四篇专题联动</span></a></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 9 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Velox HiveDataSource：从查询语义到文件扫描
-    </h1>
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox HiveDataSource：从查询语义到文件扫描</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2026-09-29T04:00:00.000Z" itemprop="datePublished">2026-09-29</time>
+      <span class="md-sep">·</span>
+      <span>11.5k 字（约 27 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2026-09-29T04:00:00.000Z" itemprop="datePublished">2026-09-29</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/Vectorization/">#Vectorization</a>
+          
+            <a class="md-meta-tag" href="/tags/C/">#C++</a>
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+            <a class="md-meta-tag" href="/tags/Hive/">#Hive</a>
+          
+            <a class="md-meta-tag" href="/tags/Query-Engine/">#Query Engine</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/C/" rel="tag">C++</a>, <a class="tag-link-link" href="/tags/Hive/" rel="tag">Hive</a>, <a class="tag-link-link" href="/tags/Query-Engine/" rel="tag">Query Engine</a>, <a class="tag-link-link" href="/tags/Vectorization/" rel="tag">Vectorization</a>, <a class="tag-link-link" href="/tags/Velox/" rel="tag">Velox</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     
@@ -867,225 +920,64 @@ WHERE ds = '2026-09-01'
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2026/10/21/velox-data-source-main/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2027/01/02/velox-paimon-connector/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#architecture"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：HiveDataSource 与 FileDataSource 的职责边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-split-batch-walkthrough"><span class="toc-number">2.</span> <span class="toc-text">2. 贯穿全文的追踪样例、端到端路径与三级生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#lifetimes"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 查询、Split 与 Batch 三级生命周期</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#query-schema"><span class="toc-number">3.</span> <span class="toc-text">3. 查询契约衔接：Schema 视图、多引用保护与三阶段物化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#alias-identity"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 四种 Schema 视图与条件分支里的 LazyVector 陷阱</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-spec"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 子字段裁剪并集与三阶段物化算账</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#prepare-split"><span class="toc-number">4.</span> <span class="toc-text">4. Split 准备与 Hive 专属语义：0 RTT 剪枝、演进与 4→8 桶转换</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-evolution"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Schema Evolution：字段映射模式与跨 Split 缺失列防污染</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#partition-values"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 分区常量、Synthesized 校验、RowId 与 4→8 桶转换</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#next-protocol"><span class="toc-number">5.</span> <span class="toc-text">5. DataSource::next 四态协议与三层计数口径</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-scheduling"><span class="toc-number">6.</span> <span class="toc-text">6. TableScan 与 Driver 驱动循环：阻塞、Yield、Batch 缩放与并发控制</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#driver-loop"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 TableScan::getOutput 内部循环、kYield 与四种 BlockingReason</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#batch-sizing"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Batch 动态缩放与 Scan Scale-Up 内存防爆机制</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#dynamic-filters"><span class="toc-number">7.</span> <span class="toc-text">7. 动态过滤与运行期更新：锁协议、分桶位图与 Preload 竞态窗</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#preload"><span class="toc-number">8.</span> <span class="toc-text">8. Split Preload：后台 RTT 隐藏、配额与原子接管</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schedule-preload"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 预加载配额、闭包捕获寿命与 SCOPE_FAIL 防环护栏</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#take-prepared"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 前台接管与 setFromDataSource 严格顺序</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-errors"><span class="toc-number">9.</span> <span class="toc-text">9. AsyncSource 状态机：锁外执行、异常传播与取消语义</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#memory-lifetime"><span class="toc-number">10.</span> <span class="toc-text">10. 上下文、双内存池、LazyVector 世代与 Extraction 边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#ctx-pools"><span class="toc-number">10.1.</span> <span class="toc-text">10.1 ConnectorQueryCtx 的双内存池与串行交接约束</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#extractions"><span class="toc-number">10.2.</span> <span class="toc-text">10.2 Extraction、输出后处理与 Parquet 格式边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#io-metrics"><span class="toc-number">11.</span> <span class="toc-text">11. 沙漏下口：RuntimeMetric、ScanBatchCallback 与排障决策</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-callback"><span class="toc-number">11.1.</span> <span class="toc-text">11.1 ScanBatchCallback 全读累计差值与 currentFileSplit() 演进</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting"><span class="toc-number">11.2.</span> <span class="toc-text">11.2 典型扫描性能排障决策表</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design"><span class="toc-number">12.</span> <span class="toc-text">12. 设计取舍、深模块接缝评析与核心不变量汇总</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#source-guide"><span class="toc-number">13.</span> <span class="toc-text">13. 源码阅读路径、测试索引与四篇专题联动</span></a></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&text=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&is_video=false&description=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox HiveDataSource：从查询语义到文件扫描&body=Check out this article: https://duanmeng.github.io/2026/09/29/velox-hive-data-source/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&title=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&name=Velox HiveDataSource：从查询语义到文件扫描&description=&lt;style&gt;
-body:has(.hive-data-source-article) #header-post #toc .toc-level-2::before,
-body:has(.hive-data-source-article) #toc-footer .toc-level-2::before { display:none; }
-.hive-data-source-article { font-size:16px; line-height:1.9; overflow-wrap:break-word; }
-.hive-data-source-article h2 { margin-top:2.6rem; scroll-margin-top:84px; }
-.hive-data-source-article h3 { margin-top:1.85rem; scroll-margin-top:84px; }
-.hive-data-source-article p { margin:1rem 0; }
-.hive-data-source-article :not(pre) &gt; code { white-space:normal; overflow-wrap:anywhere; }
-.hive-data-source-article .source-note,.hive-data-source-article .code-caption { color:#657386; font-size:.9em; }
-.hive-data-source-article .hive-note { margin:1.25rem 0 1.55rem; padding:.9rem 1.15rem; background:#f7f3eb; border-left:3px solid #7f95a6; color:#4f4b45; line-height:1.8; }
-.hive-data-source-article .hive-note p { margin:.32rem 0; }
-.hive-data-source-article .hive-example-box { margin:1.25rem 0 1.6rem; padding:1rem 1.2rem; background:#f4f7fa; border-left:3px solid #58758A; line-height:1.8; }
-.hive-data-source-article .hive-example-box p { margin:.32rem 0; }
-.hive-data-source-article .hive-toc { margin:1.5rem 0 2.2rem; padding:1rem 1.35rem; background:#faf7f1; border:1px solid #e6e0d6; border-radius:6px; }
-.hive-data-source-article .hive-toc p { margin:0 0 .55rem; font-weight:600; color:#3a5468; }
-.hive-data-source-article .hive-toc ol { list-style:none; margin:0; padding:0; columns:2; column-gap:2em; line-height:1.85; }
-.hive-data-source-article .hive-toc li { break-inside:avoid; margin:.25rem 0; }
-.hive-data-source-article .doc-figure { margin:1.85rem 0; }
-.hive-data-source-article .doc-diagram { overflow-x:auto; max-width:100%; background:#fff; }
-.hive-data-source-article .doc-diagram img { display:block; width:100%; min-width:960px; max-width:none; height:auto; margin:0; border:none; }
-.hive-data-source-article figcaption { margin:.65rem 0; color:#657386; font-size:.9em; line-height:1.65; }
-.hive-data-source-article .doc-table { width:100%; overflow-x:auto; margin:1.45rem 0; }
-.hive-data-source-article table { width:100%; min-width:740px; border-collapse:collapse; font-size:14px; line-height:1.75; }
-.hive-data-source-article th { background:#f3f7fc; text-align:left; color:#326cae; font-weight:600; }
-.hive-data-source-article th,.hive-data-source-article td { padding:10px 12px; border:1px solid #dce3ea; vertical-align:top; }
-.hive-data-source-article pre { max-width:100%; overflow-x:auto; font-size:14px; line-height:1.7; }
-.hive-data-source-article pre code { font-family:&#34;SFMono-Regular&#34;,Consolas,&#34;Liberation Mono&#34;,Menlo,monospace; white-space:pre; word-break:normal; overflow-wrap:normal; }
-.hive-data-source-article pre.plain-code { padding:1rem 1.15rem; background:#faf7ef; border:1px solid #e6e0d6; border-radius:4px; }
-.hive-data-source-article .hive-legacy-anchor { display:block; height:0; scroll-margin-top:84px; }
-@media(max-width:720px) {
-  .hive-data-source-article { font-size:15px; }
-  .hive-data-source-article .hive-toc ol { columns:1; }
-  .hive-data-source-article table { font-size:13px; }
-}
-@media print {
-  .hive-data-source-article .doc-diagram img,
-  .hive-data-source-article table { min-width:0; }
-}
-&lt;/style&gt;
-&lt;div class=&#34;hive-data-source-article&#34;&gt;
-
-&lt;p&gt;在现代湖仓查询执行中，&lt;code&gt;TableScan&lt;/code&gt; 与 &lt;code&gt;HiveDataSource&lt;/code&gt; 恰好卡在一条相差 &lt;strong&gt;3–4 个数量级&lt;/strong&gt;的物理断层之上：远端对象存储或 HDFS 上每打开一个新 Split 并拉取 Parquet/ORC Footer，网络往返延迟（RTT）动辄 &lt;strong&gt;10–50 ms&lt;/strong&gt;，单表过滤选择率可以在 &lt;strong&gt;100% 到 0.01%&lt;/strong&gt; 之间剧烈摇摆；而在同一进程的另一端，单线程向量化列式流水线在内存里以 &lt;strong&gt;数十 GB/s&lt;/strong&gt; 的吞吐推进，且整个节点上可供并发查询共享的 &lt;code&gt;Driver&lt;/code&gt; CPU 线程槽位与 &lt;code&gt;MemoryPool&lt;/code&gt; 预算都是严格有界的。&lt;/p&gt;
-
-&lt;p&gt;如果把这两端直接硬连（每次切文件都在计算线程里同步等 25 ms Open+Footer RTT、每次过滤为空都在算子内部死循环不让权、每次扫描都按固定行数盲目分配向量），一个 32 核节点扫几千个 8 MB 小文件时，CPU 线程会被白白钉死在元数据等待里，高选择率宽表还会瞬间打爆内存池。全篇所有核心机制都拧在&lt;strong&gt;同一条物理主轴&lt;/strong&gt;上，分别解决三个不可回避的物理约束：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;开文件前消除 RTT（Prune Before Open）&lt;/strong&gt;：用静态与运行期动态过滤维护分桶位图 &lt;code&gt;allowedBuckets_&lt;/code&gt;，在 &lt;code&gt;skipSplit()&lt;/code&gt; 阶段以 0 次远端 I/O、0 字节传输剪掉整块无关分片。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;后台重叠隐藏 RTT（Hide Open/Metadata RTT）&lt;/strong&gt;：把文件打开、Footer 解析与 &lt;code&gt;RowReader&lt;/code&gt; 构造剥离到 &lt;code&gt;ioExecutor&lt;/code&gt;，借 &lt;code&gt;AsyncSource&lt;/code&gt; 后台预加载（Split Preload）与 &lt;code&gt;setFromDataSource()&lt;/code&gt; 原子接管，把数十毫秒的开文件延迟藏在当前分片的向量解码背后。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;保卫有限线程槽位与批次内存稳态（Protect Worker Slots &amp;amp; Memory）&lt;/strong&gt;：用 &lt;code&gt;DataSource::next()&lt;/code&gt; 四态协议区分“分片结束”与“空批次继续”，在 &lt;code&gt;TableScan::getOutput()&lt;/code&gt; 内吸收空批次并以 &lt;code&gt;kYield&lt;/code&gt; 防止饿死同池查询，靠 &lt;code&gt;calculateBatchSize()&lt;/code&gt; 与 &lt;code&gt;ScaledScanController&lt;/code&gt; 兜住内存峰值，并严守 &lt;code&gt;LazyVector&lt;/code&gt;、双 &lt;code&gt;MemoryPool&lt;/code&gt; 与 &lt;code&gt;Extraction&lt;/code&gt; 的生命周期边界。&lt;/li&gt;
-&lt;/ul&gt;
-
-&lt;div class=&#34;hive-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准与四篇专题分工&lt;/strong&gt;：本文全部路径、函数签名与 GitHub 源码链接均核对并固定至 Velox &lt;code&gt;origin/main&lt;/code&gt; commit &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;，同时在对应架构与回调章节同步标注了本地重构提交 &lt;code&gt;7a02a8ddee9d&lt;/code&gt;（抽离零状态 &lt;code&gt;connector::SplitReader&lt;/code&gt; 接口、将 &lt;code&gt;FileDataSource::split_&lt;/code&gt; / &lt;code&gt;splitReader_&lt;/code&gt; 泛化为 &lt;code&gt;ConnectorSplit&lt;/code&gt; / &lt;code&gt;SplitReader&lt;/code&gt;、在 &lt;code&gt;fireScanBatchCallback()&lt;/code&gt; 中通过 &lt;code&gt;currentFileSplit()&lt;/code&gt; 解析活跃文件，以及在 &lt;code&gt;setFromDataSource()&lt;/code&gt; 中重绑 &lt;code&gt;runtimeStats_&lt;/code&gt;）。&lt;/p&gt;
-&lt;p&gt;本文是 Velox 文件扫描&lt;strong&gt;四篇专题的第二篇&lt;/strong&gt;，聚焦 &lt;strong&gt;&lt;code&gt;TableScan ↔ Driver&lt;/code&gt; 驱动循环、Split 生命周期与分桶/动态过滤、&lt;code&gt;AsyncSource&lt;/code&gt; 异步预取状态机，以及 &lt;code&gt;RuntimeMetric&lt;/code&gt; / &lt;code&gt;ScanBatchCallback&lt;/code&gt; 观测排查&lt;/strong&gt;。专题其余三篇分工如下：第一篇 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描&lt;/a&gt; 覆盖多 Connector 五层抽象与跨表格式契约；第三篇 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader&lt;/a&gt; 下钻 RowGroup 预取、&lt;code&gt;ColumnVisitor&lt;/code&gt;、&lt;code&gt;PageReader&lt;/code&gt; 与 &lt;code&gt;DirectCoalescedLoad&lt;/code&gt;；第四篇 &lt;a href=&#34;/2027/01/02/velox-paimon-connector/&#34;&gt;Velox Paimon Connector&lt;/a&gt; 剖析五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描；Driver 调度线程模型可配套参阅 &lt;a href=&#34;/2026/03/13/velox-task-driver/&#34;&gt;Velox Task &amp;amp; Driver&lt;/a&gt;。&lt;/p&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/09/29/velox-hive-data-source/&t=Velox HiveDataSource：从查询语义到文件扫描"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

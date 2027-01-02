@@ -1,194 +1,279 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎Presto 是 Facebook（现 Meta）开源的分布式交互式 SQL 查询引擎，解决的核心问题是用单一 ANSI SQL 入口低延迟查询分散在多种异构存储中的数据，避免为分析而把所有数据提前 ETL 搬进同一套封闭数仓。它对外提供标准 HTTP API 与 JDBC 接口，兼容主流 BI 与查询工具，可统一访问 Hadoop">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Presto: SQL on Everything">
-<meta property="og:url" content="https://duanmeng.github.io/2021/07/14/presto-sql/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎Presto 是 Facebook（现 Meta）开源的分布式交互式 SQL 查询引擎，解决的核心问题是用单一 ANSI SQL 入口低延迟查询分散在多种异构存储中的数据，避免为分析而把所有数据提前 ETL 搬进同一套封闭数仓。它对外提供标准 HTTP API 与 JDBC 接口，兼容主流 BI 与查询工具，可统一访问 Hadoop">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://live.staticflickr.com/65535/52711987604_8bc761df65_z.jpg">
-<meta property="article:published_time" content="2021-07-14T07:20:54.000Z">
-<meta property="article:modified_time" content="2027-01-02T09:40:21.972Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="QueryExecution">
-<meta property="article:tag" content="vectorized">
-<meta property="article:tag" content="data">
-<meta property="article:tag" content="paper">
-<meta property="article:tag" content="spark">
-<meta property="article:tag" content="SIMD">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://live.staticflickr.com/65535/52711987604_8bc761df65_z.jpg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Presto: SQL on Everything</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎 Presto 是 Facebook（现 Meta）开源的分布式交互式 SQL 查询引擎，解决的核心问题是 用单一 ANSI SQL 入口低延迟查询分散在多种异构存储中的数据，避免为分析而把所有数据提前 ETL 搬进同一套封闭数仓 。它对外提供标准 HTTP API 与 JDBC 接口，兼容主">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Presto: SQL on Everything | Macduan Notes">
+  <meta property="og:description" content="Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎 Presto 是 Facebook（现 Meta）开源的分布式交互式 SQL 查询引擎，解决的核心问题是 用单一 ANSI SQL 入口低延迟查询分散在多种异构存储中的数据，避免为分析而把所有数据提前 ETL 搬进同一套封闭数仓 。它对外提供标准 HTTP API 与 JDBC 接口，兼容主">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Presto: SQL on Everything | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2021/08/11/lakehouse-paper/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Presto: SQL on Everything">Presto: SQL on Everything</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2021/06/10/listener-html/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2021/07/14/presto-sql/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2021/07/14/presto-sql/&text=Presto: SQL on Everything"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2021/07/14/presto-sql/&is_video=false&description=Presto: SQL on Everything"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Presto: SQL on Everything&body=Check out this article: https://duanmeng.github.io/2021/07/14/presto-sql/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2021/07/14/presto-sql/&name=Presto: SQL on Everything&description="><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2021/07/14/presto-sql/&t=Presto: SQL on Everything"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Presto-%E7%9A%84%E5%AE%9A%E4%BD%8D%EF%BC%9A%E8%B7%A8%E5%BC%82%E6%9E%84%E6%95%B0%E6%8D%AE%E6%BA%90%E7%9A%84%E5%88%86%E5%B8%83%E5%BC%8F-ANSI-SQL-%E5%BC%95%E6%93%8E"><span class="toc-number">1.</span> <span class="toc-text">Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Meta-%E5%86%85%E9%83%A8%E7%9A%84%E4%B8%89%E7%B1%BB%E5%85%B8%E5%9E%8B%E5%88%86%E6%9E%90%E8%B4%9F%E8%BD%BD"><span class="toc-number">2.</span> <span class="toc-text">Meta 内部的三类典型分析负载</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Coordinator%E2%80%93Worker-%E5%88%86%E7%A6%BB%E4%B8%8E%E5%8F%AF%E6%8F%92%E6%8B%94-Connector-%E6%9E%B6%E6%9E%84"><span class="toc-number">3.</span> <span class="toc-text">Coordinator–Worker 分离与可插拔 Connector 架构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A7%A3%E6%9E%90%E3%80%81%E9%80%BB%E8%BE%91%E8%A7%84%E5%88%92%E4%B8%8E-RBO-x2F-CBO-%E4%BC%98%E5%8C%96%E9%93%BE%E8%B7%AF"><span class="toc-number">3.1.</span> <span class="toc-text">解析、逻辑规划与 RBO&#x2F;CBO 优化链路</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">4.</span> <span class="toc-text">架构取舍与适用边界</span></a></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 11 / 17</span>
+          <span class="md-series-name">云原生数据库、查询引擎与湖仓经典论文</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (17 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2027/01/02/amazon-aurora-cloud-native-database/">
+              <span class="md-sd-num">01.</span>
+              <span>[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Presto: SQL on Everything
-    </h1>
+          <li class="">
+            <a href="/2021/04/03/snowflake-elastic-data-warehouse/">
+              <span class="md-sd-num">02.</span>
+              <span>The Snowflake Elastic Data Warehouse</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/10/02/redshift/">
+              <span class="md-sd-num">03.</span>
+              <span>Amazon Redshift Re-invented</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/03/14/dremel-paper/">
+              <span class="md-sd-num">04.</span>
+              <span>Dremel: A Decade of Interactive SQL Analysis at Web Scale</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/01/30/firebolt/">
+              <span class="md-sd-num">05.</span>
+              <span>How To Assemble Firebolt</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/12/14/umbra/">
+              <span class="md-sd-num">06.</span>
+              <span>Umbra: A Disk-Based System with In-Memory Performance</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/10/03/morsel-driven/">
+              <span class="md-sd-num">07.</span>
+              <span>Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/11/11/photon/">
+              <span class="md-sd-num">08.</span>
+              <span>Photon: A Fast Query Engine for Lakehouse Systems</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/01/13/table-scan/">
+              <span class="md-sd-num">09.</span>
+              <span>Everything You Always Wanted To Do in Table Scan</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/06/05/presto-decade/">
+              <span class="md-sd-num">10.</span>
+              <span>Presto: A Decade of SQL Analytics at Meta</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2021/07/14/presto-sql/">
+              <span class="md-sd-num">11.</span>
+              <span>Presto: SQL on Everything</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/05/28/shared-foundations/">
+              <span class="md-sd-num">12.</span>
+              <span>Shared Foundations: Modernizing Meta’s Data Lakehouse</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/02/11/Composable-Data-Management/">
+              <span class="md-sd-num">13.</span>
+              <span>The Composable Data Management System Manifesto</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/08/11/lakehouse-paper/">
+              <span class="md-sd-num">14.</span>
+              <span>Lakehouse : A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/01/05/iceberg-look-under/">
+              <span class="md-sd-num">15.</span>
+              <span>Apache Iceberg: An Architectural Look Under the Covers</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2020/05/11/delta-lake/">
+              <span class="md-sd-num">16.</span>
+              <span>Delta Lake: HighPerformance ACID Table Storage over Cloud Object Stores</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/03/05/analyzing-compare-lakehouse/">
+              <span class="md-sd-num">17.</span>
+              <span>Analyzing and Comparing Lakehouse Storage Systems</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Presto: SQL on Everything</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2021-07-14T07:20:54.000Z" itemprop="datePublished">2021-07-14</time>
+      <span class="md-sep">·</span>
+      <span>1.0k 字（约 2 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2021-07-14T07:20:54.000Z" itemprop="datePublished">2021-07-14</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/vectorized/">#vectorized</a>
+          
+            <a class="md-meta-tag" href="/tags/data/">#data</a>
+          
+            <a class="md-meta-tag" href="/tags/paper/">#paper</a>
+          
+            <a class="md-meta-tag" href="/tags/spark/">#spark</a>
+          
+            <a class="md-meta-tag" href="/tags/SIMD/">#SIMD</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/QueryExecution/" rel="tag">QueryExecution</a>, <a class="tag-link-link" href="/tags/SIMD/" rel="tag">SIMD</a>, <a class="tag-link-link" href="/tags/data/" rel="tag">data</a>, <a class="tag-link-link" href="/tags/paper/" rel="tag">paper</a>, <a class="tag-link-link" href="/tags/spark/" rel="tag">spark</a>, <a class="tag-link-link" href="/tags/vectorized/" rel="tag">vectorized</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     <h2 id="Presto-的定位：跨异构数据源的分布式-ANSI-SQL-引擎"><a href="#Presto-的定位：跨异构数据源的分布式-ANSI-SQL-引擎" class="headerlink" title="Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎"></a>Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎</h2><p><strong>Presto</strong> 是 Facebook（现 Meta）开源的分布式交互式 SQL 查询引擎，解决的核心问题是<strong>用单一 ANSI SQL 入口低延迟查询分散在多种异构存储中的数据，避免为分析而把所有数据提前 ETL 搬进同一套封闭数仓</strong>。它对外提供标准 HTTP API 与 JDBC 接口，兼容主流 BI 与查询工具，可统一访问 Hadoop 生态（内置 Hive Connector 原生读写 HDFS&#x2F;S3 上的 ORC、Parquet、Avro 文件）、传统关系型数据库（RDBMS）、NoSQL 存储以及 Kafka 等流式系统。</p>
@@ -219,172 +304,64 @@
 </ol>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2023/06/05/presto-decade/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Presto: A Decade of SQL Analytics at Meta</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2023/05/28/shared-foundations/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Shared Foundations: Modernizing Meta’s Data Lakehouse</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#Presto-%E7%9A%84%E5%AE%9A%E4%BD%8D%EF%BC%9A%E8%B7%A8%E5%BC%82%E6%9E%84%E6%95%B0%E6%8D%AE%E6%BA%90%E7%9A%84%E5%88%86%E5%B8%83%E5%BC%8F-ANSI-SQL-%E5%BC%95%E6%93%8E"><span class="toc-number">1.</span> <span class="toc-text">Presto 的定位：跨异构数据源的分布式 ANSI SQL 引擎</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Meta-%E5%86%85%E9%83%A8%E7%9A%84%E4%B8%89%E7%B1%BB%E5%85%B8%E5%9E%8B%E5%88%86%E6%9E%90%E8%B4%9F%E8%BD%BD"><span class="toc-number">2.</span> <span class="toc-text">Meta 内部的三类典型分析负载</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Coordinator%E2%80%93Worker-%E5%88%86%E7%A6%BB%E4%B8%8E%E5%8F%AF%E6%8F%92%E6%8B%94-Connector-%E6%9E%B6%E6%9E%84"><span class="toc-number">3.</span> <span class="toc-text">Coordinator–Worker 分离与可插拔 Connector 架构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A7%A3%E6%9E%90%E3%80%81%E9%80%BB%E8%BE%91%E8%A7%84%E5%88%92%E4%B8%8E-RBO-x2F-CBO-%E4%BC%98%E5%8C%96%E9%93%BE%E8%B7%AF"><span class="toc-number">3.1.</span> <span class="toc-text">解析、逻辑规划与 RBO&#x2F;CBO 优化链路</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">4.</span> <span class="toc-text">架构取舍与适用边界</span></a></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2021/07/14/presto-sql/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2021/07/14/presto-sql/&text=Presto: SQL on Everything"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2021/07/14/presto-sql/&is_video=false&description=Presto: SQL on Everything"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Presto: SQL on Everything&body=Check out this article: https://duanmeng.github.io/2021/07/14/presto-sql/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2021/07/14/presto-sql/&title=Presto: SQL on Everything"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2021/07/14/presto-sql/&name=Presto: SQL on Everything&description="><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2021/07/14/presto-sql/&t=Presto: SQL on Everything"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

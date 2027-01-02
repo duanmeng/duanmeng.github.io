@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="列式存储擅长顺序扫描与 SIMD 过滤，一旦遇到多列混合类型排序（ ORDER BY col_a, col_b DESC, col_c ），传统列存引擎往往会瞬间失去缓存亲和性：排序循环每比较两行，都要按运行期类型做动态分发，并在多个互不相邻的列缓冲区之间随机跳转。Apache Arrow Rust（ arrow-rs ）通过引入一套可比较的保序行格式（ a">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码 | Macduan Notes">
+  <meta property="og:description" content="列式存储擅长顺序扫描与 SIMD 过滤，一旦遇到多列混合类型排序（ ORDER BY col_a, col_b DESC, col_c ），传统列存引擎往往会瞬间失去缓存亲和性：排序循环每比较两行，都要按运行期类型做动态分发，并在多个互不相邻的列缓冲区之间随机跳转。Apache Arrow Rust（ arrow-rs ）通过引入一套可比较的保序行格式（ a">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
+<link rel="stylesheet" href="/css/style.css">
+
+<meta name="generator" content="Hexo 6.3.0"></head>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
+        
+          <span class="md-running-title" id="md-running-title" title="[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码">[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码</span>
+        
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
+
+  <div class="content index md-main-shell">
+    
+
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 10 / 16</span>
+          <span class="md-series-name">分布式计算框架与 Linux 系统底层基石</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (16 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
+        
+          <li class="">
+            <a href="/2021/02/11/spark-sql-paper/">
+              <span class="md-sd-num">01.</span>
+              <span>Spark SQL: Relational Data Processing in Spark</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2020/07/19/spark-shuffle-rdd/">
+              <span class="md-sd-num">02.</span>
+              <span>Spark Shuffle Non-amateur First Look</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2020/03/19/spark-app-lifecycle/">
+              <span class="md-sd-num">03.</span>
+              <span>Spark Application Lifecycle</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/06/10/listener-html/">
+              <span class="md-sd-num">04.</span>
+              <span>Spark listener详解</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/09/14/kafka-paper/">
+              <span class="md-sd-num">05.</span>
+              <span>Kafka: a Distributed Messaging System for Log Processing</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/10/04/hive-warehouse/">
+              <span class="md-sd-num">06.</span>
+              <span>Hive A Warehousing Solution Over a MapReduce Framework</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/01/18/borg-omega-kubernetes/">
+              <span class="md-sd-num">07.</span>
+              <span>[译] Borg, Omega and Kubernetes</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/11/08/byte-of-kubernetes/">
+              <span class="md-sd-num">08.</span>
+              <span>简明Kubernetes教程</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/11/19/Eventually-Consistent%20-%20Revisited/">
+              <span class="md-sd-num">09.</span>
+              <span>[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2027/01/02/arrow-rust-multi-column-sorts/">
+              <span class="md-sd-num">10.</span>
+              <span>[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/08/22/simd-basic/">
+              <span class="md-sd-num">11.</span>
+              <span>SIMD Basic Using AVX and AVX2</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/05/19/zero-copy/">
+              <span class="md-sd-num">12.</span>
+              <span>[Back-To-Basic] - Zero Copy</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/04/05/mmap-suck/">
+              <span class="md-sd-num">13.</span>
+              <span>Are You Sure You Want to Use MMAP in Your Database Management System?</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/08/24/epoll-notes/">
+              <span class="md-sd-num">14.</span>
+              <span>[Back-To-Basic] - Epoll的一些事情</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/03/25/modern-effective-cpp/">
+              <span class="md-sd-num">15.</span>
+              <span>Effective Modern / Effective / More Effective C++ Notes</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/04/14/macduan-vim-cfg/">
+              <span class="md-sd-num">16.</span>
+              <span>Macduan&#39;s Vim的vimrc与YouCompleteMe配置</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
+
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码</h1>
+    <div class="meta md-post-meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      <span class="md-sep">·</span>
+      <time datetime="2027-01-02T14:30:00.000Z" itemprop="datePublished">2027-01-02</time>
+      <span class="md-sep">·</span>
+      <span>8.5k 字（约 20 分钟）</span>
+      
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
+        
+      
+      
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/Rust/">#Rust</a>
+          
+            <a class="md-meta-tag" href="/tags/Arrow/">#Arrow</a>
+          
+            <a class="md-meta-tag" href="/tags/Vectorization/">#Vectorization</a>
+          
+            <a class="md-meta-tag" href="/tags/Sorting/">#Sorting</a>
+          
+            <a class="md-meta-tag" href="/tags/Encoding/">#Encoding</a>
+          
+        </span>
+      
+    </div>
+  </header>
+
+  <div class="content" itemprop="articleBody">
+    <style>
+body:has(.arrow-sort-post) #header-post #toc .toc-level-2::before,
+body:has(.arrow-sort-post) #toc-footer .toc-level-2::before { display:none; }
+.arrow-sort-post { font-size:16px; line-height:1.9; overflow-wrap:break-word; }
+.arrow-sort-post h2 { margin-top:2.75rem; scroll-margin-top:84px; }
+.arrow-sort-post h3 { margin-top:1.9rem; scroll-margin-top:84px; }
+.arrow-sort-post h4 { margin-top:1.4rem; scroll-margin-top:84px; }
+.arrow-sort-post p { margin:1rem 0; }
+.arrow-sort-post ul, .arrow-sort-post ol { margin:.8rem 0 1.1rem; padding-left:1.45rem; }
+.arrow-sort-post li { margin:.32rem 0; }
+.arrow-sort-post :not(pre) > code { white-space:normal; overflow-wrap:anywhere; }
+.arrow-sort-post .paper-meta { padding:1rem 1.25rem; background:#F2F1ED; border-left:3px solid #58758A; margin:1.25rem 0 1.75rem; font-size:14px; line-height:1.78; border-radius:3px; }
+.arrow-sort-post .paper-meta p { margin:.35rem 0; }
+.arrow-sort-post .paper-meta p:first-child { margin-top:0; }
+.arrow-sort-post .paper-meta p:last-child { margin-bottom:0; }
+.arrow-sort-post .paper-toc { margin:1.6rem 0 2.1rem; padding:1rem 1.25rem; background:#FAF7F1; border:1px solid #E5E2DC; border-radius:6px; }
+.arrow-sort-post .paper-toc-title { margin:0 0 .55rem; font-weight:600; color:#3A5468; font-size:.95rem; }
+.arrow-sort-post .paper-toc ol { margin:0; padding-left:1.1rem; columns:2; column-gap:2.2rem; line-height:1.85; }
+.arrow-sort-post .paper-toc li { break-inside:avoid; list-style:none; margin:.25rem 0; font-size:14.5px; }
+.arrow-sort-post .paper-figure { margin:2rem 0; }
+.arrow-sort-post .paper-diagram-scroll { max-width:100%; overflow-x:auto; background:#fff; }
+.arrow-sort-post .paper-diagram-scroll img { display:block; width:100%; min-width:960px; max-width:none; height:auto; margin:0; }
+.arrow-sort-post .paper-diagram-scroll:focus-visible { outline:1px solid #58758A; outline-offset:4px; }
+.arrow-sort-post figcaption { margin-top:.65rem; color:#657386; font-size:13px; line-height:1.72; }
+.arrow-sort-post .tbl-wrap { max-width:100%; overflow-x:auto; margin:1.5rem 0; }
+article.post .arrow-sort-post .tbl-wrap > table { display:table; width:100%; min-width:640px; max-width:none; border-collapse:collapse; font-size:14px; line-height:1.72; }
+.arrow-sort-post .tbl-wrap th { background:#F3F7FC; color:#326CAE; text-align:left; font-weight:600; }
+.arrow-sort-post .tbl-wrap th, .arrow-sort-post .tbl-wrap td { padding:9px 12px; border:1px solid #DCE3EA; vertical-align:top; }
+.arrow-sort-post .tbl-caption { font-size:13px; color:#657386; margin-bottom:.5rem; font-weight:600; }
+.arrow-sort-post .tbl-footnote { font-size:12.5px; color:#657386; margin-top:.45rem; line-height:1.65; }
+.arrow-sort-post .paper-note { padding:1.05rem 1.3rem; background:#F7F3EB; border-left:3px solid #7F95A6; margin:1.5rem 0; color:#4F4B45; line-height:1.82; border-radius:3px; }
+.arrow-sort-post .paper-note > p:first-child { margin-top:0; }
+.arrow-sort-post .paper-note > p:last-child { margin-bottom:0; }
+.arrow-sort-post .part-banner { margin:2.4rem 0 1.2rem; padding:.7rem 1.1rem; background:#EDF5FF; border-left:4px solid #1D4ED8; border-radius:4px; color:#1E3A8A; font-weight:700; font-size:15px; }
+.arrow-sort-post .code-label { color:#6B665E; font-size:.84rem; font-weight:600; margin:1.25rem 0 .38rem; }
+.arrow-sort-post pre { max-width:100%; overflow-x:auto; font-size:13.8px; line-height:1.72; }
+.arrow-sort-post pre code { font-family:"JetBrains Mono","DejaVu Sans Mono",SFMono-Regular,Consolas,Menlo,monospace; white-space:pre; word-break:normal; overflow-wrap:normal; }
+@media (max-width:720px) {
+  .arrow-sort-post { font-size:15px; }
+  .arrow-sort-post .paper-toc ol { columns:1; }
+  article.post .arrow-sort-post .tbl-wrap > table { font-size:13px; }
+}
+@media print {
+  .arrow-sort-post .paper-diagram-scroll img,
+  article.post .arrow-sort-post .tbl-wrap > table { min-width:0; }
+}
+</style>
+
+<div class="post-body arrow-sort-post">
+
+<p>列式存储擅长顺序扫描与 SIMD 过滤，一旦遇到多列混合类型排序（<code>ORDER BY col_a, col_b DESC, col_c</code>），传统列存引擎往往会瞬间失去缓存亲和性：排序循环每比较两行，都要按运行期类型做动态分发，并在多个互不相邻的列缓冲区之间随机跳转。Apache Arrow Rust（<code>arrow-rs</code>）通过引入一套可比较的保序行格式（<code>arrow::row</code>），把多列任意类型的比较统一归约为连续字节切片上的 <code>memcmp</code>，在多列与字典列排序上取得了超过 3 倍的实测加速，并直接让 Apache DataFusion 的保序多路归并耗时缩短过半。</p>
+
+<div class="paper-meta">
+<p><strong>原文标题：</strong><em>Fast and Memory Efficient Multi-Column Sorts in Apache Arrow Rust</em>（<a target="_blank" rel="noopener" href="https://arrow.apache.org/blog/2022/11/07/multi-column-sorts-in-arrow-rust-part-1/">Part 1</a> &amp; <a target="_blank" rel="noopener" href="https://arrow.apache.org/blog/2022/11/07/multi-column-sorts-in-arrow-rust-part-2/">Part 2</a>）</p>
+<p><strong>原文作者：</strong><code>tustvold</code>（Raphael Taylor-Davies）与 <code>alamb</code>（Andrew Lamb）</p>
+<p><strong>发布日期与许可：</strong>2022 年 11 月 7 日，发表于 <a target="_blank" rel="noopener" href="https://arrow.apache.org/blog/">Apache Arrow 官方博客</a>，遵循 Apache License 2.0 开源协议</p>
+<p><strong>关联源码与基准：</strong><a target="_blank" rel="noopener" href="https://docs.rs/arrow/27.0.0/arrow/row/index.html"><code>arrow 27.0.0</code> Row Format 文档</a> · <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/pull/2929"><code>arrow-rs</code> PR #2929（<code>lexsort</code> 基准评测）</a> · <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-datafusion/pull/3386"><code>arrow-datafusion</code> PR #3386（<code>SortPreservingMerge</code> 优化）</a></p>
+<p><strong>翻译与编排说明：</strong>本文完整合译官方博客 Part 1 与 Part 2 的全部段落、代码与字节编码示例，将原文 ASCII 示意图重绘为 4 张语义化矢量架构与数据图；文末独立附有<a href="#translator-commentary">译后评注</a>，结合 <code>arrow-rs 27.0.0</code> 真实 <code>Rows</code> 连续内存布局、PR #2929 / #3386 实测数据与深模块设计标尺，横向对比 <code>arrow-row</code> 全键编码与 Velox <code>PrefixSort</code> 的工程取舍。</p>
+</div>
+
+<span id="more"></span>
+
+<nav class="paper-toc" aria-label="文章目录">
+<p class="paper-toc-title">阅读目录</p>
+<ol>
+<li><a href="#part1-intro">第一篇 · 1. 引言</a></li>
+<li><a href="#part1-problem">第一篇 · 2. 多列 / 字典序排序问题</a></li>
+<li><a href="#part1-basic">第一篇 · 3. 基础实现与列式比较器的三处瓶颈</a></li>
+<li><a href="#part1-normalized">第一篇 · 4. 归一化键与字节数组比较</a></li>
+<li><a href="#part1-next">第一篇 · 5. 小结：迈向行格式</a></li>
+<li><a href="#part2-intro">第二篇 · 1. 引言与行格式总览</a></li>
+<li><a href="#part2-primitives">第二篇 · 2. 无符号整数、有符号整数与浮点数编码</a></li>
+<li><a href="#part2-bytes">第二篇 · 3. 字节数组与变长字符串块编码</a></li>
+<li><a href="#part2-dict">第二篇 · 4. 字典编码数组与增量保序映射</a></li>
+<li><a href="#part2-options">第二篇 · 5. 排序选项（DESC 与 NULLS FIRST / LAST）</a></li>
+<li><a href="#part2-conclusion">第二篇 · 6. 结语</a></li>
+<li><a href="#translator-commentary">译后评注：深模块、基准交叉点与 PrefixSort 对比</a></li>
+</ol>
+</nav>
+
+<div class="part-banner">第一篇（Part 1）：多列排序的列式比较困境与归一化键思路</div>
+
+<h2 id="part1-intro">1. 引言</h2>
+
+<p>排序是现代数据库与各类分析型系统中最基础的核心操作之一，支撑着聚合（aggregates）、连接（joins）、窗口函数（window functions）、归并（merge）等一系列关键算子。按部分统计估算，数据处理系统超过一半的执行时间都花在排序上。因此，优化排序对提升查询性能和整体系统效率至关重要。</p>
+
+<p>排序也是计算机科学中研究最充分的课题之一。数据库领域的经典综述当属 Goetz Graefe 所著的 <a target="_blank" rel="noopener" href="https://dl.acm.org/doi/10.1145/1132960.1132964"><em>Implementing Sorting in Database Systems</em></a>，该文给出了透彻的学术梳理，至今依然高度适用。不过，要把这篇论文里的思想与进阶技术落到现代分析引擎上，过程并不总是直观。此外，DuckDB 关于排序的<a target="_blank" rel="noopener" href="https://duckdb.org/2021/08/27/external-sorting.html">精彩技术博客</a>也介绍了许多排序技巧，并提及一种可比较的行格式，但并未说明如何高效排序变长字符串或字典编码数据。</p>
+
+<p>在本系列两篇文章中，我们将详细拆解 <a target="_blank" rel="noopener" href="https://arrow.apache.org/">Apache Arrow</a> 的 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs">Rust 实现</a>中全新引入的<a target="_blank" rel="noopener" href="https://docs.rs/arrow/27.0.0/arrow/row/index.html">行格式（row format）</a>，并展示我们如何借此把排序速度提升至传统比较器方案的 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/pull/2929">3 倍以上</a>。对于字符串列、字典编码数据以及包含大量列的多列排序，这项收益尤为明显。</p>
+
+<h2 id="part1-problem">2. 多列 / 字典序排序问题</h2>
+
+<p>大多数编程语言都内置了高度优化的单列（数组）排序操作，并能针对待排序数据的具体类型做特化编译。分析型系统中的排序之所以棘手得多，主要出于两个原因：</p>
+
+<ol>
+<li>系统必须同时支持对<strong>多个列</strong>执行排序；</li>
+<li>这些列的数据类型在<strong>编译期未知</strong>，编译器因此无法提前生成针对具体类型组合的优化机器码。</li>
+</ol>
+
+<p>在一些程序库中，多列排序也被称为<strong>字典序排序（lexicographical sorting）</strong>。</p>
+
+<p>举个例子，假设我们有一份记录客户编号、所在州与订单金额的销售数据，用户希望找出每个州金额最低的 10 笔订单。</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 1：原始销售数据示例（按行号 0 至 6 排列）</p>
+<table>
+<thead>
+<tr><th>行索引</th><th>Customer (<code>UInt64</code>)</th><th>State (<code>Utf8</code>)</th><th>Orders (<code>Float64</code>)</th></tr>
+</thead>
+<tbody>
+<tr><td>0</td><td><code>12345</code></td><td><code>MA</code></td><td><code>10.12</code></td></tr>
+<tr><td>1</td><td><code>532432</code></td><td><code>MA</code></td><td><code>8.44</code></td></tr>
+<tr><td>2</td><td><code>12345</code></td><td><code>CA</code></td><td><code>3.25</code></td></tr>
+<tr><td>3</td><td><code>56232</code></td><td><code>WA</code></td><td><code>6.00</code></td></tr>
+<tr><td>4</td><td><code>23442</code></td><td><code>WA</code></td><td><code>132.50</code></td></tr>
+<tr><td>5</td><td><code>7844</code></td><td><code>CA</code></td><td><code>9.33</code></td></tr>
+<tr><td>6</td><td><code>852353</code></td><td><code>MA</code></td><td><code>1.30</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>实现该需求的一种做法，是先按 <code>State</code> 排序，再按 <code>Orders</code> 排序：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 2：先按 <code>State</code>、再按 <code>Orders</code> 升序排列后的结果</p>
+<table>
+<thead>
+<tr><th>原行索引</th><th>Customer (<code>UInt64</code>)</th><th>State (<code>Utf8</code>)</th><th>Orders (<code>Float64</code>)</th></tr>
+</thead>
+<tbody>
+<tr><td>2</td><td><code>12345</code></td><td><code>CA</code></td><td><code>3.25</code></td></tr>
+<tr><td>5</td><td><code>7844</code></td><td><code>CA</code></td><td><code>9.33</code></td></tr>
+<tr><td>6</td><td><code>852353</code></td><td><code>MA</code></td><td><code>1.30</code></td></tr>
+<tr><td>1</td><td><code>532432</code></td><td><code>MA</code></td><td><code>8.44</code></td></tr>
+<tr><td>0</td><td><code>12345</code></td><td><code>MA</code></td><td><code>10.12</code></td></tr>
+<tr><td>3</td><td><code>56232</code></td><td><code>WA</code></td><td><code>6.00</code></td></tr>
+<tr><td>4</td><td><code>23442</code></td><td><code>WA</code></td><td><code>132.50</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>（说明：尽管对于这类具体查询，存在不必全量排序的专用算法，例如 TopK，但它们底层通常仍需要下文所讨论的多列比较操作。因此，尽管本系列用这个简化示例贯穿讲解，其中的方法适用范围要广泛得多。）</p>
+
+<h2 id="part1-basic">3. 基础实现与列式比较器的三处瓶颈</h2>
+
+<p>来看一个基础的排序算子核（sort kernel）：它接收一组列作为输入，返回一组表示排好序后位置顺序的行索引列表。</p>
+
+<p class="code-label">示例 1：lexsort_to_indices 的单列与双列调用语义</p>
+<pre><code class="language-python">&gt; lexsort_to_indices([
+    ["MA", "MA", "CA", "WA", "WA", "CA", "MA"]
+  ])
+
+[2, 5, 0, 1, 6, 3, 4]
+
+&gt; lexsort_to_indices([
+    ["MA", "MA", "CA", "WA", "WA",   "CA", "MA"],
+    [10.10, 8.44, 3.25, 6.00, 132.50, 9.33, 1.30]
+  ])
+
+[2, 5, 6, 1, 0, 3, 4]</code></pre>
+
+<p>该函数返回行索引数组，而不是直接原地重排列数据，原因有三点：</p>
+
+<ol>
+<li>避免在排序过程中反复搬运数据带来的高昂拷贝开销；</li>
+<li>可以把实际数据拷贝推迟到尽可能靠后的时机执行；</li>
+<li>生成的索引数组还能复用，去重排那些未参与排序键的其余负载列（如示例中的 <code>Customer</code> 列）。</li>
+</ol>
+
+<p>实现 <code>lexsort_to_indices</code> 最直接的思路是构造一个比较器函数 <code>compare(left_index, right_index)</code>：每次比较一对多列行时，根据各列运行期类型和排序选项逐列比对。第一步先比较 <code>State</code>（<code>Utf8</code>）列；只有当两行的 <code>State</code> 相等时，第二步才继续去读并比较 <code>Orders</code>（<code>Float64</code>）列。</p>
+
+<figure class="paper-figure" id="fig-lexsort-vs-row">
+<div class="paper-diagram-scroll" tabindex="0" role="region" aria-label="图 1：列式动态比较器 lexsort_to_indices 与 arrow-row 连续保序行排序架构对比，可横向滚动">
+<img src="/images/arrow-rust-multi-column-sorts/01-lexsort-vs-arrow-row-pipeline.svg" alt="图 1：左侧为传统 lexsort_to_indices 在多列数组间随机跳转并经动态比较器分发；右侧为 arrow-row 通过 RowConverter 顺序编码至单块连续 Buffer 与 offsets，随后在排序热路径纯调 memcmp" loading="lazy">
+</div>
+<figcaption>图 1 · 列式动态比较器（左）与 <code>arrow-row</code> 保序二进制行编码（右）的执行路径对比。右侧同步展示了 <code>arrow-rs</code> 中 <code>Rows</code> 以单块连续 <code>buffer</code> 加 <code>offsets</code> 索引消除每行独立堆分配的内存布局。<a href="/images/arrow-rust-multi-column-sorts/01-lexsort-vs-arrow-row-pipeline.svg">打开原图</a></figcaption>
+</figure>
+
+<p>这种基于比较器的操作可以用下面这段伪代码表达：</p>
+
+<p class="code-label">示例 2：基于动态分发比较器的 lexsort_to_indices 伪代码</p>
+<pre><code class="language-python"># 接收一组列，返回按字典序排列后的行索引列表
+def lexsort_to_indices(columns):
+  comparator = build_comparator(columns)
+
+  # 构造 0 到行数之间的整数索引序列，并按 comparator 排序
+  [0..columns.num_rows()].sort_by(comparator)
+
+# 构造一个比较函数：给定行号对 (left_idx, right_idx)，
+# 返回两行对应排序键的比较结果
+def build_comparator(columns):
+  def comparator(left_idx, right_idx):
+    for column in columns:
+      # 调用按列类型做动态分发的单列比较函数
+      ordering = compare(column, left_idx, right_idx)
+      if ordering != Equal:
+        return ordering
+    # 所有列均相等
+    return Equal
+  return comparator
+
+# 比较单个列在 left_idx 与 right_idx 两处的值
+def compare(column, left_idx, right_idx):
+  # 依据列的运行期类型选择比较路径（“动态分发”）
+  if column.type == Int:
+    cmp(column[left_idx].as_int(), column[right_idx].as_int())
+  elif column.type == Float:
+    cmp(column[left_idx].as_float(), column[right_idx].as_float())
+  ...</code></pre>
+
+<p>底层微架构细节超出本文展开范围，但通行的硬件规律很明确：一段代码的行为越可预测，执行性能通常越高。对照上面的伪代码，至少有三处明显的优化空间：</p>
+
+<ol>
+<li><code>comparator</code> 执行大量难以预测的条件分支，实际控制流路径完全取决于数据值本身（何时在首列结束、何时落入后续列）；</li>
+<li><code>comparator</code> 与 <code>compare</code> 依赖动态分发（dynamic dispatch），不仅引入额外的条件跳转，还带来函数调用与阻断内联的开销；</li>
+<li><code>comparator</code> 在互不相邻的内存地址上发起大量不可预测的随机读取（例如先跳去读 <code>State</code> 的偏移与字符缓冲区，相等后再跳去读 <code>Orders</code> 数组）。</li>
+</ol>
+
+<p>关于 <code>arrow-rs</code> 中多列比较器构造的完整源码，可查阅 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/blob/f629a2ebe08033e7b78585d82e98c50a4439e7a2/arrow/src/compute/kernels/sort.rs#L905-L1036"><code>sort.rs</code>（L905–L1036）</a> 与 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/blob/f629a2e/arrow/src/array/ord.rs#L178-L313"><code>ord.rs</code>（L178–L313）</a>。</p>
+
+<h2 id="part1-normalized">4. 归一化键与字节数组比较</h2>
+
+<p>现在设想另一种做法：假如我们有办法把每一条逻辑行表示为一段字节序列，并且直接按字节逐位比较这两段序列所得的次序，与上面逐列按真实数据类型比较的结果完全一致。有了这种表示后，排序循环里就不再需要对列类型做任何分支切换，排序核会立刻简化为：</p>
+
+<p class="code-label">示例 3：基于保序字节行表示的 lexsort_to_indices</p>
+<pre><code class="language-python">def lexsort_to_indices(columns):
+  rows = convert_to_rows(columns)
+  [0..columns.num_rows()].sort_by(lambda l, r: cmp(rows[l], rows[r]))</code></pre>
+
+<p>尽管这套方案需要先付出一次列到字节数组的格式转换（必要时再转回列式），但它带来了几项关键优势：</p>
+
+<ul>
+<li>行与行的比较退化为纯内存字节比较，这正是现代处理器和高度优化的 <a target="_blank" rel="noopener" href="https://www.man7.org/linux/man-pages/man3/memcmp.3.html"><code>memcmp</code></a> 最擅长的操作；</li>
+<li>内存访问模式高度规整且可预测，同一行的全部排序键连续存放；</li>
+<li>彻底消除排序热路径上的动态分发开销；</li>
+<li>能够直接对接更高级的排序策略，包括：
+  <ul>
+  <li>基于数据分布的非比较排序，如基数排序（radix sort）；</li>
+  <li>并行归并排序（parallel merge sort）；</li>
+  <li>外部排序（external sort）等。</li>
+  </ul>
+</li>
+</ul>
+
+<p>关于如何利用归一化键表示加速排序的更多背景，可以参考 <a target="_blank" rel="noopener" href="https://duckdb.org/2021/08/27/external-sorting.html">DuckDB 外排博客</a>中的“Binary String Comparison”一节，以及 <a target="_blank" rel="noopener" href="https://dl.acm.org/doi/10.1145/1132960.1132964">Graefe 的经典论文</a>。不过在实际工程中，我们发现把这项技术应用到<strong>变长字符串</strong>和<strong>字典编码数据</strong>上并非显而易见，这正是第二篇要重点拆解的内容。</p>
+
+<h2 id="part1-next">5. 小结：迈向行格式</h2>
+
+<p>第一篇介绍了多列排序的概念与性能困境，也说明了为何像 Apache Arrow Rust 实现中引入的<a target="_blank" rel="noopener" href="https://docs.rs/arrow/27.0.0/arrow/row/index.html">行格式</a>这样可按字节直接比较的表示形式，会成为构建高性能分析算子的有力原语。</p>
+
+<p>接下来在第二篇中，我们将逐一拆解各类数据类型的编码规则。如果你想直接上手试用，可以查阅官方 <a target="_blank" rel="noopener" href="https://docs.rs/arrow/27.0.0/arrow/row/index.html"><code>arrow::row</code> 文档</a>，并在 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/issues">GitHub Issue 列表</a>反馈问题。Arrow 社区一如既往地期待看到大家基于这套原语构建出更多实用系统。</p>
+
+<div class="part-banner">第二篇（Part 2）：arrow-row 保序二进制编码设计与逐类型字节解剖</div>
+
+<h2 id="part2-intro">1. 引言与行格式总览</h2>
+
+<p>在第一篇中，我们讨论了多列排序的问题定义与高效实现的难点。第二篇聚焦于 Apache Arrow Rust 实现中全新<a target="_blank" rel="noopener" href="https://docs.rs/arrow/27.0.0/arrow/row/index.html">行格式（row format）</a>的内部编码原理与构造方法。</p>
+
+<p>这套行格式本质上是一段<strong>变长字节序列</strong>，通过将每一列编码后的字节片段依次拼接而成。每一列具体的字节形态，取决于该列自身的数据类型以及对应的排序选项（升序/降序、空值在前/在后）。例如，把 <code>Customer (UInt64)</code>、<code>State (Utf8)</code>、<code>Orders (Float64)</code> 三个输入列数组按行编码拼接后，每一行都会产出一条自包含、可直接按字节比较的变长行记录。</p>
+
+<p>整套编码经过精细设计，<strong>不需要额外的字符级转义机制</strong>：在任意位置读取字节时，永远不会对某个字节究竟属于哨兵标记（如 <code>NULL</code>）还是普通载荷值产生歧义。</p>
+
+<h2 id="part2-primitives">2. 无符号整数、有符号整数与浮点数编码</h2>
+
+<h3 id="part2-uint">2.1 无符号整数（Unsigned Integers）</h3>
+
+<p>编码一个非空无符号整数时，先写入 1 字节的非空标记 <code>0x01</code>，紧接着从最高有效字节（MSB）开始按<strong>大端序（big endian）</strong>写入整数的各个字节。如果值为 <code>NULL</code>，则先写入 1 字节的空值标记 <code>0x00</code>，后跟该整数类型零值的全零字节（以保持定长列字节宽度一致）：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 3：32 位无符号整数（<code>UInt32</code>）从内存小端序到 Row Format 的编码对照</p>
+<table>
+<thead>
+<tr><th>逻辑值</th><th>32 位小端内存字节（4 字节）</th><th>Row Format 编码字节（5 字节）</th></tr>
+</thead>
+<tbody>
+<tr><td><code>3</code></td><td><code>03 00 00 00</code></td><td><code>01 | 00 00 00 03</code></td></tr>
+<tr><td><code>258</code></td><td><code>02 01 00 00</code></td><td><code>01 | 00 00 01 02</code></td></tr>
+<tr><td><code>23423</code></td><td><code>7F 5B 00 00</code></td><td><code>01 | 00 00 5B 7F</code></td></tr>
+<tr><td><code>NULL</code></td><td><code>?? ?? ?? ??</code></td><td><code>00 | 00 00 00 00</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="part2-int">2.2 有符号整数（Signed Integers）</h3>
+
+<p>在 Rust 以及绝大多数现代计算机体系结构中，有符号整数采用<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Two%27s_complement">二进制补码（two's complement）</a>表示，取相反数对应按位取反再加 1。补码有一个非常便利的性质：只要将最高位（符号位）翻转（即异或 <code>0x80</code>），再把结果视为无符号整数，其数值大小顺序与原始有符号整数完全一致（最小负数映射为全 0，<code>0</code> 映射为 <code>0x8000...</code>，最大正数映射为全 <code>0xFF</code>）。</p>
+
+<p>翻转最高位得到保序无符号整数后，直接复用上一节的无符号整数编码（加 <code>0x01</code> 前缀并按大端序写出）即可。以 <code>5</code> 和 <code>-5</code> 为例：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 4：32 位有符号整数（<code>Int32</code>）翻转符号位并转为 Row Format 示例</p>
+<table>
+<thead>
+<tr><th>逻辑值</th><th>32 位小端内存字节</th><th>翻转最高位后（小端）</th><th>Row Format（大端）</th></tr>
+</thead>
+<tbody>
+<tr><td><code>5</code></td><td><code>05 00 00 00</code></td><td><code>05 00 00 80</code></td><td><code>01 | 80 00 00 05</code></td></tr>
+<tr><td><code>-5</code></td><td><code>FB FF FF FF</code></td><td><code>FB FF FF 7F</code></td><td><code>01 | 7F FF FF FB</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>对比最后一列可见：<code>-5</code> 编码后的次字节为 <code>0x7F</code>，严格小于 <code>5</code> 的 <code>0x80</code>，直接用无符号字节比较即得 <code>-5 &lt; 5</code>。</p>
+
+<h3 id="part2-float">2.3 浮点数（Floating Point）</h3>
+
+<p>浮点数可以依据 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/IEEE_754#Total-ordering_predicate">IEEE 754 全序谓词（<code>totalOrder</code>）</a>建立严格全序，Rust 标准库中的 <a target="_blank" rel="noopener" href="https://doc.rust-lang.org/std/primitive.f32.html#method.total_cmp"><code>f32::total_cmp</code></a> 正是该谓词的实现。该规则将浮点数的底层比特解释为等宽的有符号小端整数；对于负数，除最高符号位外将其余所有比特全部翻转（因为 IEEE 754 采用符号-原码而非补码，负数的指数和尾数越大反而值越小）。</p>
+
+<p>因此，把浮点数编码为 Row Format 分为两步：先按 <code>totalOrder</code> 变换为等宽有符号整数表示，再复用上一节的有符号整数编码规则（翻转符号位并大端写出）。两步合并后的净位操作非常干脆：非负浮点数翻转最高符号位，负浮点数全位按位取反，由此自然保证 <code>-NaN &lt; -inf &lt; -0.0 &lt; +0.0 &lt; +inf &lt; +NaN</code>。</p>
+
+<h2 id="part2-bytes">3. 字节数组与变长字符串块编码</h2>
+
+<p>与上述定长原始类型不同，字节数组与 UTF-8 字符串的长度是可变的。对于诸如示例里 <code>State</code> 这样的超短定界字符串，确实可以把所有值用固定字节（如 <code>0x00</code>）右填充到最大长度，凑成定长行。DuckDB 博客编码 <code>c_birth_country</code> 字段时采用的就是这种定长填充法。</p>
+
+<p>但在真实查询中，字符串列内部的长度分布往往差异悬殊，或者在流式执行启动时根本无法预知全局最大长度，强制填充到定长既浪费内存又不现实。因此，Arrow Rust 行格式对字节数组采用了<strong>变长自定界编码</strong>。</p>
+
+<p>我们需要一种能无歧义标识字节数组结尾的格式。这不仅让行格式可以被无损解码还原为原始 Arrow 数组，更重要的是确保在比较两条长度不同的字符串行时，较长字符串的剩余字节绝不会越界去和较短行里的<strong>下一列字节</strong>发生错位比较。</p>
+
+<p>具体编码规则如下：</p>
+
+<ul>
+<li><code>NULL</code> 字节数组编码为单个字节 <code>0x00</code>；</li>
+<li>空字节数组（<code>""</code>）编码为单个字节 <code>0x01</code>；</li>
+<li>非空且非零长度的字节数组，首先写入 1 个前导字节 <code>0x02</code>，随后将载荷切分为 <strong>32 字节的固定块（block）</strong>依次写出：
+  <ul>
+  <li>每一个写满且后面还有后续数据的完整块，尾部追加 1 字节的 <code>0xFF</code> 作为<strong>续块标记（continuation token）</strong>；</li>
+  <li>最后一个块若不足 32 字节，先用 <code>0x00</code> 补齐至 32 字节，然后在末尾原本放续块标记的位置，写入该末块<strong>未填充前的真实有效长度</strong>（单个字节，范围 <code>0x01..0x20</code>）。</li>
+  </ul>
+</li>
+</ul>
+
+<p>为便于直观展示，下表以 <strong>4 字节块</strong>代替实际实现中的 32 字节块，列出四个典型输入的编码结果：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 5：变长字符串块编码示意（为简洁起见采用 4 字节块，实际实现为 32 字节块）</p>
+<table>
+<thead>
+<tr><th>输入值</th><th>Row Format 字节序列（4 字节块示意）</th><th>说明</th></tr>
+</thead>
+<tbody>
+<tr><td><code>NULL</code></td><td><code>00</code></td><td>单字节空值哨兵</td></tr>
+<tr><td><code>""</code></td><td><code>01</code></td><td>单字节空串哨兵，严格大于 <code>NULL</code> 且小于任意非空串</td></tr>
+<tr><td><code>"MEEP"</code></td><td><code>02 | 'M' 'E' 'E' 'P' | 04</code></td><td>1 个末块，有效长度 <code>0x04</code></td></tr>
+<tr><td><code>"Defenestration"</code></td><td><code>02 | 'D' 'e' 'f' 'e' | FF | 'n' 'e' 's' 't' | FF | 'r' 'a' 't' 'i' | FF | 'o' 'n' 00 00 | 02</code></td><td>前 3 块以 <code>0xFF</code> 续接，第 4 块补零至 4 字节后跟真实长度 <code>0x02</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>这一设计在思路上受 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Consistent_Overhead_Byte_Stuffing">COBS（一致开销字节填充）</a>启发，但刻意没有选用传统的 <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/High-Level_Data_Link_Control#Asynchronous_framing">HDLC 逐字节填充（byte stuffing）</a>，原因是固定 32 字节分块更适合 SIMD 向量化执行：支持 AVX-256 的处理器可以用单条指令拷贝整个 32 字节块，无需逐字节检查与转义。</p>
+
+<div class="paper-note">
+<p><strong>译注：为何 <code>0xFF</code> 与末块长度能保证前缀串严格保序？</strong>假设比较 <code>"Defe"</code>（<code>02 'D' 'e' 'f' 'e' 04</code>）与 <code>"Defenestration"</code>（<code>02 'D' 'e' 'f' 'e' FF ...</code>）：前 5 字节相同，第 6 字节处 <code>0x04 &lt; 0xFF</code>，立即判出短串更小，不会继续扫入下一列。同理，若比较 <code>"ab"</code>（<code>02 'a' 'b' 00 00 02</code>）与 <code>"ab\0"</code>（<code>02 'a' 'b' 00 00 03</code>），前 5 字节全部一致，但末尾有效长度 <code>0x02 &lt; 0x03</code>，即便字符串内部包含 <code>0x00</code> 字节也能精确分出先后。</p>
+</div>
+
+<figure class="paper-figure" id="fig-encoding-primitives">
+<div class="paper-diagram-scroll" tabindex="0" role="region" aria-label="图 2：arrow-row 定长整数、IEEE 754 浮点数、变长字符串块编码与排序选项的逐字节解剖图，可横向滚动">
+<img src="/images/arrow-rust-multi-column-sorts/02-order-preserving-primitive-varlen-encoding.svg" alt="图 2：四象限展示无符号与有符号整数符号位翻转、IEEE 754 浮点 totalOrder 映射、32 字节块类 COBS 字符串编码，以及 DESC 逐位取反和 NULLS LAST 编码规则" loading="lazy">
+</div>
+<figcaption>图 2 · <code>arrow-row</code> 保序二进制编码解剖（上）：覆盖定长整数、IEEE 754 浮点数、类 COBS 固定块变长字节编码与每列独立的排序选项（<code>ASC</code>/<code>DESC</code>、<code>NULLS FIRST</code>/<code>NULLS LAST</code>）。<a href="/images/arrow-rust-multi-column-sorts/02-order-preserving-primitive-varlen-encoding.svg">打开原图</a></figcaption>
+</figure>
+
+<h2 id="part2-dict">4. 字典编码数组与增量保序映射</h2>
+
+<p>字典编码数据（在 pandas 中称为 <a target="_blank" rel="noopener" href="https://pandas.pydata.org/docs/user_guide/categorical.html">categorical</a>）在分析型负载中越来越重要，因为它能以极低的内存和 CPU 开销存储并处理低基数列。</p>
+
+<p>编码字典数组最偷懒的办法，是把每个索引解引用还原为逻辑值（例如 50 字节的原始字符串），再直接套用前文介绍的原始类型或字符串编码。但这样做会彻底丢掉字典编码压缩内存与减少比较字节数的全部优势。</p>
+
+<p>更复杂的地方在于，<a target="_blank" rel="noopener" href="https://arrow.apache.org/docs/format/Columnar.html#dictionary-encoded-layout">Arrow 的字典编码规范</a>非常通用，引擎不能对字典内容做任何理想化假设：既不能假定字典里的唯一值是排好序的，也不能假定同一列的不同数组（不同 RecordBatch）共用同一份字典。</p>
+
+<p>比如下面这个由两个批次组成的字符串列，两个数组分别持有不同的无序字典，且第一批里的键 <code>0</code>、<code>1</code>、<code>2</code> 与第二批里的键 <code>0</code>、<code>1</code>、<code>2</code> 指向完全不同的字符串值：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 6：同一逻辑列跨两个 Arrow 批次使用不同无序字典的示意</p>
+<table>
+<thead>
+<tr><th>批次</th><th>批次字典（Key -&gt; Value）</th><th>批次键值序列（Keys）</th><th>展开后的逻辑列值</th></tr>
+</thead>
+<tbody>
+<tr><td>Batch 0</td><td><code>0:"Fabulous"</code>, <code>1:"Bar"</code>, <code>2:"Soup"</code></td><td><code>[0, 2, 2, 0, 1]</code></td><td><code>"Fabulous", "Soup", "Soup", "Fabulous", "Bar"</code></td></tr>
+<tr><td>Batch 1</td><td><code>0:"Fabulous"</code>, <code>1:"ZZ"</code>, <code>2:"Bar"</code></td><td><code>[1, 2, 1, 0]</code></td><td><code>"ZZ", "Bar", "ZZ", "Fabulous"</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>让我们能够为这类跨批次无序字典高效构造行格式的核心观察很简单：<strong>给定任意一段字节数组，总可以通过在末尾追加额外字节，构造出在字典序上严格位于它之前或之后的新字节数组。</strong></p>
+
+<p>基于这条性质，我们可以<strong>增量式地</strong>维护一张从字典唯一值到变长保序字节数组的映射表，无需在开始排序前预知所有可能出现的字典值，而是在流式遇到新字典值时动态为其分配一个落入正确序位的新编码：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 7：增量保序映射表示例（由 <code>interner.rs</code> 动态分配，保证不含 <code>0x00</code>）</p>
+<table>
+<thead>
+<tr><th>字典唯一值</th><th>分配的保序字节码</th><th>字典序验证</th></tr>
+</thead>
+<tbody>
+<tr><td><code>"Bar"</code></td><td><code>01</code></td><td>最小</td></tr>
+<tr><td><code>"Fabulous"</code></td><td><code>01 02</code></td><td><code>[01] &lt; [01, 02] &lt; [05]</code></td></tr>
+<tr><td><code>"Soup"</code></td><td><code>05</code></td><td><code>[01, 02] &lt; [05]</code></td></tr>
+<tr><td><code>"ZZ"</code></td><td><code>07</code></td><td><code>[05] &lt; [07]</code>（Batch 1 增量插入）</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>生成这套增量映射的底层数据结构细节超出本文篇幅（或许会在后续博客中专门探讨），感兴趣的读者可以直接阅读源码 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/blob/07024f6a16b870fda81cba5779b8817b20386ebf/arrow/src/row/interner.rs"><code>arrow/src/row/interner.rs</code></a>。</p>
+
+<p>该数据结构还额外保证：所有分配出来的保序字节码中<strong>绝不包含 <code>0x00</code> 字节</strong>。因此，编码时可以直接把 <code>0x00</code> 当作结束定界符，连块分割与填充都省掉了：</p>
+
+<ul>
+<li><code>NULL</code> 值编码为单个字节 <code>0x00</code>；</li>
+<li>非空值编码为单个前导字节 <code>0x01</code>，后接保序映射表给出的字节码，再以 <code>0x00</code> 结尾。</li>
+</ul>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 8：字典列在 Row Format 中的最终紧凑字节布局</p>
+<table>
+<thead>
+<tr><th>逻辑输入值</th><th>Row Format 编码字节</th><th>总字节数</th></tr>
+</thead>
+<tbody>
+<tr><td><code>"Fabulous"</code></td><td><code>01 | 01 02 | 00</code></td><td>4 字节</td></tr>
+<tr><td><code>"ZZ"</code></td><td><code>01 | 07 | 00</code></td><td>3 字节</td></tr>
+<tr><td><code>NULL</code></td><td><code>00</code></td><td>1 字节</td></tr>
+</tbody>
+</table>
+</div>
+
+<figure class="paper-figure" id="fig-dict-interner">
+<div class="paper-diagram-scroll" tabindex="0" role="region" aria-label="图 3：跨批次无序字典列通过增量保序 Interner 生成紧凑 0x00 终结字节码的流程，可横向滚动">
+<img src="/images/arrow-rust-multi-column-sorts/03-dictionary-incremental-interner.svg" alt="图 3：左为两个字典不同且无序的 Arrow 批次，中为 interner.rs 增量保序字节映射器，右为以 0x00 结尾的 3 至 4 字节紧凑行输出及与展开原串的体积对比" loading="lazy">
+</div>
+<figcaption>图 3 · <code>arrow-row</code> 对跨批次字典编码列的增量保序压缩：即使批次间字典键号完全冲突，每个唯一值也只入表一次，输出 3 到 4 字节紧凑保序码，相比展开 50 字节长串节省超过 15 倍编码空间。<a href="/images/arrow-rust-multi-column-sorts/03-dictionary-incremental-interner.svg">打开原图</a></figcaption>
+</figure>
+
+<h2 id="part2-options">5. 排序选项（DESC 与 NULLS FIRST / LAST）</h2>
+
+<p>至此还有一个细节尚未提及：如何支持 SQL 语义下的升序与降序（<code>ASC</code> / <code>DESC</code>）？Arrow Rust 行格式的处理方式非常干净：按列单独处理，对该列编码后的全部字节（<strong>唯独保留最前面表示空值与否的首字节不动</strong>）逐位按位取反（<code>!byte</code>）即可。</p>
+
+<p>同样地，完整的 SQL 排序语义还要求能够指定 <code>NULL</code> 排在所有非空值之前还是之后（<code>NULLS FIRST</code> / <code>NULLS LAST</code>）。行格式对此按列独立支持：需要 <code>NULLS FIRST</code> 时空值前缀写 <code>0x00</code>，需要 <code>NULLS LAST</code> 时改写为 <code>0xFF</code>。由于空值首字节不参与降序取反，升序/降序与空值在前/在后四个组合完全正交，不需要为任何数据类型编写专门的降序编码分支。</p>
+
+<h2 id="part2-conclusion">6. 结语</h2>
+
+<p>希望这两篇文章让你对可比较行格式的潜力及其内部机制有了清晰认识。欢迎查阅 <a target="_blank" rel="noopener" href="https://docs.rs/arrow/27.0.0/arrow/row/index.html"><code>arrow::row</code> 官方文档</a>了解上手用法，若发现问题欢迎提交至 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/issues">Arrow Rust Issue Tracker</a>。</p>
+
+<p>在字典序多列排序中，采用这套行格式比基于动态比较器的方案快出 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/pull/2929">3 倍以上</a>，尤其在字符串列、字典列以及列数较多的场景下优势突出。</p>
+
+<p>我们同时也已将其落地到 <a target="_blank" rel="noopener" href="https://arrow.apache.org/datafusion/">Apache DataFusion</a> 项目的保序多路归并算子（<code>SortPreservingMerge</code>）中，带来了<a target="_blank" rel="noopener" href="https://github.com/apache/arrow-datafusion/pull/3386">超过 2 倍的性能提升</a>，并预期随着它进一步推广至排序、分组聚合、连接与窗口函数算子，还将释放同等甚至更大的收益。Arrow 社区同样期待看到你在自己的系统中用上它。</p>
+
+<hr>
+
+<h2 id="translator-commentary">译后评注：深模块与接缝视角下的列存排序（arrow-row 全行编码 vs Velox PrefixSort 前缀混合排序）</h2>
+
+<p><em>（本节为译者基于 <code>arrow-rs 27.0.0</code> 源码、原帖链接指向的 PR #2929 / #3386 完整实测日志以及 Velox 排序实现的独立工程延伸，与官方博客正文区分。）</em></p>
+
+<h3 id="commentary-layout">1. <code>Rows</code> 的单块连续内存布局与实战接口</h3>
+
+<p>原帖两篇正文为了聚焦编码规则，省略了 Rust 侧的数据结构与调用代码。翻阅 <a target="_blank" rel="noopener" href="https://docs.rs/arrow/27.0.0/arrow/row/index.html"><code>arrow 27.0.0</code> 的源码与文档</a>可以发现，这套方案之所以“低内存”，除了字典压缩外，更关键的一笔在于 <code>Rows</code> 彻底避免了 <code>Vec&lt;Vec&lt;u8&gt;&gt;</code> 这种每行一次堆分配的经典陷阱：</p>
+
+<p class="code-label">源码 1：arrow-rs 27.0.0 中 Rows 的单块连续 Arena 内存布局</p>
+<pre><code class="language-rust">pub struct Rows &#123;
+    /// 全部行的编码字节紧密拼在单块连续堆缓冲区内
+    buffer: Box&lt;[u8]&gt;,
+    /// 第 i 行的字节切片为 &amp;buffer[offsets[i]..offsets[i + 1]]
+    offsets: Box&lt;[usize]&gt;,
+    /// 描述各列类型与排序选项的不可变 Schema
+    fields: Arc&lt;[SortField]&gt;,
+&#125;</code></pre>
+
+<p>在 <code>RowConverter::convert_columns</code> 内部，编码器先扫一遍输入数组精确算出每行的编码长度并累加填充 <code>offsets</code>，再按总字节数一次性分配整块 <code>buffer</code>，随后按列顺序把各列编码直接写入每行对应的偏移区间。整批 32,768 行数据只需要两次堆分配（<code>offsets</code> 与 <code>buffer</code>），彻底消除了数万次 <code>malloc</code> 元数据头与指针间接寻址。调用侧完成一次多列排序只需要十行 Rust 代码：</p>
+
+<p class="code-label">源码 2：使用 RowConverter 实现高性能 lexsort_to_indices（摘自 arrow 27.0.0 文档）</p>
+<pre><code class="language-rust">use arrow::row::&#123;RowConverter, SortField&#125;;
+use arrow_array::&#123;ArrayRef, UInt32Array&#125;;
+
+fn lexsort_to_indices(arrays: &amp;[ArrayRef]) -&gt; UInt32Array &#123;
+    let fields = arrays
+        .iter()
+        .map(|a| SortField::new(a.data_type().clone()))
+        .collect();
+    let mut converter = RowConverter::new(fields).unwrap();
+    let rows = converter.convert_columns(arrays).unwrap();
+    let mut sort: Vec&lt;_&gt; = rows.iter().enumerate().collect();
+    sort.sort_unstable_by(|(_, a), (_, b)| a.cmp(b));
+    UInt32Array::from_iter_values(sort.iter().map(|(i, _)| *i as u32))
+&#125;</code></pre>
+
+<h3 id="commentary-benchmarks">2. PR #2929 与 PR #3386 完整实测复盘：优势区间与真实交叉点</h3>
+
+<p>原帖两处“快 3 倍以上”与“归并性能翻倍以上”均直接链接到 Criterion 基准日志。把 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-rs/pull/2929"><code>arrow-rs</code> PR #2929</a>（<code>arrow/benches/lexsort.rs</code>，单核本地 Criterion 100 次采样中位点估计）的完整数据拉出来对照，不仅能看到 3.28 倍峰值从何而来，更能清晰看到 <strong><code>arrow-row</code> 反而不如动态比较器的两个真实交叉点</strong>：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 9：arrow-rs PR #2929 实测耗时对比（<code>lexsort_to_indices</code> vs <code>lexsort_rows</code>，<code>*_opt</code> 空值率 20%，字典基数 100）</p>
+<table>
+<thead>
+<tr><th>列类型组合</th><th>4,096 行：<code>lexsort</code></th><th>4,096 行：<code>rows</code></th><th>4,096 行倍率</th><th>32,768 行：<code>lexsort</code></th><th>32,768 行：<code>rows</code></th><th>32,768 行倍率</th></tr>
+</thead>
+<tbody>
+<tr><td><code>[i32, i32_opt]</code></td><td>464.15 &micro;s</td><td>429.66 &micro;s</td><td>1.08x</td><td>4.544 ms</td><td>4.046 ms</td><td>1.12x</td></tr>
+<tr><td><code>[i32, str_opt(16)]</code></td><td>466.07 &micro;s</td><td>500.27 &micro;s</td><td><strong>0.93x（交叉）</strong></td><td>4.569 ms</td><td>4.764 ms</td><td><strong>0.96x（交叉）</strong></td></tr>
+<tr><td><code>[i32, str(16)]</code></td><td>466.21 &micro;s</td><td>391.60 &micro;s</td><td>1.19x</td><td>4.559 ms</td><td>3.913 ms</td><td>1.17x</td></tr>
+<tr><td><code>[str_opt(16), str(16)]</code></td><td>878.43 &micro;s</td><td>461.59 &micro;s</td><td>1.90x</td><td>9.079 ms</td><td>4.507 ms</td><td>2.01x</td></tr>
+<tr><td><code>[str_opt(16), str_opt(50), str(16)]</code></td><td>863.49 &micro;s</td><td>537.76 &micro;s</td><td>1.61x</td><td>9.005 ms</td><td>5.401 ms</td><td>1.67x</td></tr>
+<tr><td><code>[str_opt(16), str(16), str_opt(16) x 3]</code></td><td>880.52 &micro;s</td><td>686.66 &micro;s</td><td>1.28x</td><td>9.116 ms</td><td>6.829 ms</td><td>1.33x</td></tr>
+<tr><td><code>[i32_opt, dict(100, str_opt(50))]</code></td><td>523.95 &micro;s</td><td>430.61 &micro;s</td><td>1.22x</td><td>4.892 ms</td><td>3.705 ms</td><td>1.32x</td></tr>
+<tr><td><code>[dict(100, str_opt(50)) x 2]</code></td><td>153.07 &micro;s</td><td>200.62 &micro;s</td><td><strong>0.76x（交叉）</strong></td><td>1.236 ms</td><td>1.459 ms</td><td><strong>0.85x（交叉）</strong></td></tr>
+<tr><td><code>[dict(100, str_opt(50)) x 3, str(16)]</code></td><td>1,446.1 &micro;s</td><td>531.58 &micro;s</td><td>2.72x</td><td>15.598 ms</td><td>4.749 ms</td><td><strong>3.28x</strong></td></tr>
+<tr><td><code>[dict(100, str_opt(50)) x 3, str_opt(50)]</code></td><td>1,410.7 &micro;s</td><td>547.06 &micro;s</td><td>2.58x</td><td>15.760 ms</td><td>4.991 ms</td><td><strong>3.16x</strong></td></tr>
+</tbody>
+</table>
+<p class="tbl-footnote">数据来源：<code>apache/arrow-rs</code> PR #2929 官方 Criterion 基准日志（单机单线程，<code>lexsort_rows</code> 包含 <code>RowConverter::new</code> 与 <code>convert_columns</code> 全量编码耗时，属于包含构建开销的端到端测时）。</p>
+</div>
+
+<p>两处 <code>&lt; 1.0x</code> 的交叉点非常诚实，也直接暴露了全行预编码的边界：</p>
+
+<ul>
+<li><strong>首列高基数、后列变长（<code>[i32, str_opt(16)]</code>）</strong>：基准中第一列是均匀随机的 32 位整数，4,096 或 32,768 行里几乎不存在重复值。动态比较器 <code>lexsort_to_indices</code> 每次比完第 0 列就直接短路返回，根本不用碰第 1 列的可空字符串；而 <code>RowConverter</code> 却不得不把 32,768 行 <code>str_opt(16)</code> 全部编码并写进 <code>buffer</code>，白白付出了 O(N) 编码代价。</li>
+<li><strong>超低基数双字典列（<code>[dict(100, str_opt(50)) x 2]</code>）</strong>：只有两列低基数字典时，全量排序本身耗时很短（4,096 行仅 153 &micro;s），<code>RowConverter</code> 为两列分别建立 <code>Interner</code> 并逐行拷贝编码的固定启动开销，来不及在短暂的排序循环里摊销回本。一旦列数增加到 4 列且混入高基数字符串（如 <code>[dict x 3, str(16)]</code>），动态比较器不得不穿透多层虚调用与多列随机访存，耗时暴涨至 15.60 ms，而 <code>arrow-row</code> 稳在 4.75 ms（<strong>3.28x 提速</strong>）。</li>
+</ul>
+
+<p>在 <a target="_blank" rel="noopener" href="https://github.com/apache/arrow-datafusion/pull/3386"><code>arrow-datafusion</code> PR #3386</a> 的 <code>SortPreservingMerge</code>（多路有序流归并）基准中，每一行在锦标赛树 / 最小堆里都要经历多轮比较，编码开销被充分摊薄，全部 9 组测试实现无一例外的显著提速（其中 <code>merge utf8 dictionary tuple</code> 耗时下降 70.58%，相当于 <strong>3.40x 加速</strong>，且作者特别说明该基准按最坏情况把行打散在各流中以放大重组开销）：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 10：Apache DataFusion PR #3386（<code>SortPreservingMerge</code> 切换至 <code>arrow::row</code>）全量实测收益</p>
+<table>
+<thead>
+<tr><th>归并基准项</th><th>切换后耗时（中位估计）</th><th>相对原实现耗时变化（p &lt; 0.05）</th><th>等效加速比</th></tr>
+</thead>
+<tbody>
+<tr><td><code>merge i64</code></td><td>18.38 ms</td><td>-53.52%</td><td>2.15x</td></tr>
+<tr><td><code>merge f64</code></td><td>18.29 ms</td><td>-53.73%</td><td>2.16x</td></tr>
+<tr><td><code>merge utf8 low cardinality</code></td><td>17.19 ms</td><td>-62.83%</td><td>2.69x</td></tr>
+<tr><td><code>merge utf8 high cardinality</code></td><td>19.54 ms</td><td>-54.02%</td><td>2.17x</td></tr>
+<tr><td><code>merge utf8 tuple</code></td><td>27.61 ms</td><td>-56.13%</td><td>2.28x</td></tr>
+<tr><td><code>merge utf8 dictionary</code></td><td>16.27 ms</td><td>-65.06%</td><td>2.86x</td></tr>
+<tr><td><code>merge utf8 dictionary tuple</code></td><td>19.08 ms</td><td><strong>-70.58%</strong></td><td><strong>3.40x</strong></td></tr>
+<tr><td><code>merge mixed utf8 dictionary tuple</code></td><td>24.63 ms</td><td>-63.58%</td><td>2.75x</td></tr>
+<tr><td><code>merge mixed tuple</code></td><td>27.08 ms</td><td>-46.97%</td><td>1.89x</td></tr>
+</tbody>
+</table>
+</div>
+
+<figure class="paper-figure" id="fig-bench-and-prefixsort">
+<div class="paper-diagram-scroll" tabindex="0" role="region" aria-label="图 4：PR #2929 实测基准交叉点与 arrow-row 对比 Velox PrefixSort 接缝架构图，可横向滚动">
+<img src="/images/arrow-rust-multi-column-sorts/04-benchmark-crossover-and-prefixsort.svg" alt="图 4：左侧以配对水平条形图展示 arrow-rs PR #2929 32,768 行基准中 lexsort 与 arrow-row 的耗时及两处交叉点；右侧对比 arrow-row 全键归一化与 Velox PrefixSort 定长前缀加行存回退的接缝差异" loading="lazy">
+</div>
+<figcaption>图 4 · 左：<code>arrow-rs</code> PR #2929（32,768 行）Criterion 实测耗时分布与两处交叉点；右：<code>arrow-row</code> 全键归一化与 Velox <code>PrefixSort</code> / DuckDB 定长前缀混合排序的接缝结构对照。<a href="/images/arrow-rust-multi-column-sorts/04-benchmark-crossover-and-prefixsort.svg">打开原图</a></figcaption>
+</figure>
+
+<h3 id="commentary-deep-module">3. 深模块与接缝视角审视 <code>RowConverter</code></h3>
+
+<p>如果借用深模块设计的四把标尺（<strong>模块深度、接口窄度、接缝位置、杠杆与局部性</strong>）来审视 <code>arrow-row</code>，它是一次非常标准的“找准接缝、把复杂度向内压实”的教科书级抽象：</p>
+
+<ul>
+<li><strong>接口极窄，深度极高</strong>：调用者只需要掌握 <code>RowConverter::new(fields)</code>、<code>convert_columns(&amp;arrays) -&gt; Rows</code> 与 <code>convert_rows(iter) -&gt; Vec&lt;ArrayRef&gt;</code> 三个入口，以及一条必须知晓的不变量（不同 <code>RowConverter</code> 实例生成的 <code>Row</code> 之间不可跨实例比较，因为内部字典 <code>Interner</code> 的状态绑定在实例上）。所有棘手细节（补码符号位翻转、IEEE 754 <code>totalOrder</code>、AVX-256 32 字节块续接、增量保序字典码、<code>DESC</code> 按位取反与 <code>NULLS LAST</code> 哨兵）全部隐藏在实现内部。</li>
+<li><strong>接缝放在“数据表示”而非“排序算法”处，杠杆跨算子放大</strong>：传统做法把抽象缝放在“比较器”上，结果每新增一个算子（<code>ORDER BY</code>、<code>TopK</code>、<code>SortPreservingMerge</code>、多列 <code>GROUP BY</code>、<code>Distinct</code>、<code>Window</code>）都要各自处理多列类型分发与 Null/字典语义。<code>arrow-row</code> 把接缝下沉到“列式数组 &lt;-&gt; 保序无歧义字节切片”这一层后，同一份 <code>Row(&amp;[u8])</code> 既能直接喂给 <code>sort_unstable_by</code> 和锦标赛归并树，也能直接当作 <code>HashMap</code> 哈希键支撑多列分组聚合与去重（DataFusion 后续确实将其全面复用到了 <code>GroupedHashAggregateStream</code>），实现“修一处编码、全引擎算子受益”的局部性。</li>
+<li><strong>通过删除测试的真实价值</strong>：假设删掉 <code>RowConverter</code> 模块，原本被压平的几十种 Arrow 数据类型与排序选项组合复杂度，会立刻在排序、归并、聚合、窗口四个调用方里以笛卡尔积重新爆炸出来。</li>
+</ul>
+
+<h3 id="commentary-prefixsort">4. 工程横向对比：<code>arrow-row</code> 全键编码 vs Velox <code>PrefixSort</code> / DuckDB 前缀混合排序</h3>
+
+<p>在现代向量化引擎的排序实现中，<code>arrow-row</code> 的“全键变长保序编码”并不是唯一解。以 Meta Velox 的 <code>PrefixSort</code>（以及 DuckDB 的 Radix + Payload 外排设计）为代表，另一条主流路线是<strong>定长归一化前缀 + 行存回退（Fixed-Width Normalized Prefix with Fallback）</strong>。两者的本质差异，在于如何权衡“编码所有长尾字节的代价”与“保留回退路径的复杂度”：</p>
+
+<div class="tbl-wrap">
+<p class="tbl-caption">表 11：Apache Arrow Rust <code>arrow-row</code> 与 Velox <code>PrefixSort</code> / DuckDB 前缀排序核心架构对比</p>
+<table>
+<thead>
+<tr><th>对比维度</th><th>Arrow Rust <code>arrow-row</code>（全键归一化）</th><th>Velox <code>PrefixSort</code> / DuckDB（定长前缀 + 回退）</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>排序条目布局</strong></td><td>变长字节切片存放在 <code>buffer</code>，排序数组持有 <code>(row_idx, Row&lt;&amp;[u8]&gt;)</code> 引用（间接寻址 1 次）</td><td>每个条目固定宽度（如定长归一化前缀字节 + <code>char* rowPtr</code>），直接原地交换排序，条目本身零间接寻址</td></tr>
+<tr><td><strong>变长长字符串处理</strong></td><td>整条字符串按 32 字节块全量编码写入 <code>buffer</code>，即使首列或前 8 字节已能决出胜负</td><td>仅把字符串前 K 字节（如 8–16 字节）编入定长前缀；只有前缀完全相等时，才通过 <code>rowPtr</code> 解引用 <code>RowContainer</code> 比较后缀</td></tr>
+<tr><td><strong>比较路径复杂度</strong></td><td>单路径纯 <code>memcmp</code>，无任何回退分支，极易对接外部排序与跨批次流式归并</td><td>双路径（定长前缀快路径 + <code>RowContainer</code> 完整列比较回退路径），实现与测试面更宽</td></tr>
+<tr><td><strong>高基数首列 + 长尾字符串</strong></td><td>较吃亏（如 PR #2929 中 <code>[i32, str_opt(16)]</code>），全量预编码后列无益于短路</td><td>优势明显：首列或短前缀已区分绝大多数行，几乎不触发后缀回退与长串拷贝</td></tr>
+<tr><td><strong>低基数多列字典 / 公共长前缀</strong></td><td>优势明显：<code>Interner</code> 将长字典串压成 3–4 字节紧凑码，整行常驻 L1/L2 缓存</td><td>若前几列字典未预先编码为整数秩，或字符串存在大量长公共前缀（如 URL），频繁触发前缀碰撞回退到行存指针追逐</td></tr>
+<tr><td><strong>跨算子复用能力</strong></td><td>编码本身可无损还原原始列，同时覆盖 <code>Sort</code>、<code>Merge</code>、<code>GroupBy</code>、<code>TopK</code> 与跨批次比较</td><td>定长前缀是有损截断视图，专用于单算子内部排序加速，无法独立充当分组键或跨批次完整键</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>两套设计各自踩中了不同的系统约束：Velox 已经拥有承接聚合、连接和排序全部状态的通用 <code>RowContainer</code>，因此 <code>PrefixSort</code> 只需在其上方套一层轻量级定长前缀加速视图，就能回避长尾字符串预编码并保留原地定长交换的高吞吐；而 Arrow Rust 定位为无状态列式内存格式与通用基础库，没有全局 <code>RowContainer</code> 底座，把接缝定在自包含、可无损往返转换的 <code>arrow-row</code> 上，反而以最小接口表面换来了覆盖 DataFusion 排序、多路归并、哈希聚合与窗口算子的最大复用杠杆。理解这条分水岭，才能在面对首列高基数、长公共前缀 URL 或多列低基数字典等不同业务分布时，准确预判两类引擎的性能边界。</p>
+
+</div>
+
+  </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2018/11/19/Eventually-Consistent%20-%20Revisited/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2021/08/22/simd-basic/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">SIMD Basic Using AVX and AVX2</span>
+      </a>
+    
+  </nav>
+</article>
+
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
+        
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
+        
+        
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
+        
+      </div>
+    </footer>
+  </div>
+
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
+    </div>
+  </div>
+
+  <script defer src="/js/main.js"></script>
+  
+</body>
+</html>

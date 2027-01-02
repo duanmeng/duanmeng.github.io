@@ -1,242 +1,314 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.velox-types-article) #header-post #toc .toc-level-2::before,body:has(.velox-types-article) #toc-footer .toc-level-2::before{display:none} .velox-types-article h2{margin-top:2.5rem;scroll-ma">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Velox Type System">
-<meta property="og:url" content="https://duanmeng.github.io/2022/06/07/velox-types/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.velox-types-article) #header-post #toc .toc-level-2::before,body:has(.velox-types-article) #toc-footer .toc-level-2::before{display:none} .velox-types-article h2{margin-top:2.5rem;scroll-ma">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/layers.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/uses.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/pipeline.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/traits.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/tree.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/vector.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/udf.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/operator-semantics.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/decimal.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-types/comparison.svg">
-<meta property="article:published_time" content="2022-06-07T13:56:33.000Z">
-<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="QueryExecution">
-<meta property="article:tag" content="velox">
-<meta property="article:tag" content="vectorized">
-<meta property="article:tag" content="data">
-<meta property="article:tag" content="paper">
-<meta property="article:tag" content="SIMD">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/velox-types/layers.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Velox Type System</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="在现代 C++ 向量化 SQL 引擎中，类型系统直接面对一对难以调和的底层硬件与编译器矛盾：一边是 SQL 层极其丰富的逻辑类型语义 （几十种内建与方言类型、带参数的 DECIMAL(p, s) 、日期 DATE 、精度与时区语义各异的 TIME / TIME_MICRO_UTC / TIMESTAMP_UTC / TIMESTAMP WITH TIME Z">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox Type System | Macduan Notes">
+  <meta property="og:description" content="在现代 C++ 向量化 SQL 引擎中，类型系统直接面对一对难以调和的底层硬件与编译器矛盾：一边是 SQL 层极其丰富的逻辑类型语义 （几十种内建与方言类型、带参数的 DECIMAL(p, s) 、日期 DATE 、精度与时区语义各异的 TIME / TIME_MICRO_UTC / TIMESTAMP_UTC / TIMESTAMP WITH TIME Z">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox Type System | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2022/10/02/redshift/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Velox Type System">Velox Type System</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2022/03/14/dremel-paper/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2022/06/07/velox-types/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2022/06/07/velox-types/&text=Velox Type System"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2022/06/07/velox-types/&is_video=false&description=Velox Type System"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Type System&body=Check out this article: https://duanmeng.github.io/2022/06/07/velox-types/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2022/06/07/velox-types/&name=Velox Type System&description=&lt;style&gt;
-body:has(.velox-types-article) #header-post #toc .toc-level-2::before,body:has(.velox-types-article) #toc-footer .toc-level-2::before{display:none}
-.velox-types-article h2{margin-top:2.5rem;scroll-margin-top:84px}
-.velox-types-article h3{margin-top:1.85rem;scroll-margin-top:84px}
-.velox-types-article h4{margin-top:1.35rem;scroll-margin-top:84px}
-.velox-types-article .article-toc{border-top:1px solid #dcd6cb;border-bottom:1px solid #dcd6cb;margin:1.75rem 0 2.1rem;padding:.9rem 0}
-.velox-types-article .article-toc p{margin:0 0 .55rem;font-weight:600;color:#3a5468}
-.velox-types-article .article-toc ol{margin:0;padding-left:1.25rem;columns:2;column-gap:2.2rem}
-.velox-types-article .article-toc li{break-inside:avoid;list-style:none;margin:.3rem 0}
-.velox-types-article .reading-note{padding:1rem 1.2rem;background:#f7f2ea;border-left:2px solid #b7a386;line-height:1.85;margin:1.5rem 0}
-.velox-types-article .detail-example-box{padding:1rem 1.2rem;background:#f4f7fa;border-left:3px solid #58758a;line-height:1.85;margin:1.35rem 0 1.65rem}
-.velox-types-article .detail-example-box p{margin:.35rem 0}
-.velox-types-article .detail-code-label{color:#777169;font-size:.8rem;margin:1.15rem 0 .35rem}
-.velox-types-article .review-figure{margin:2rem 0}.velox-types-article .diagram-scroll{max-width:100%;overflow-x:auto}
-.velox-types-article .diagram-scroll img{display:block;width:100%;min-width:960px;max-width:none;height:auto}
-.velox-types-article figcaption{margin-top:.7rem;color:#706b63;font-size:13px;line-height:1.8}
-.velox-types-article .tbl-wrap{max-width:100%;overflow-x:auto;margin:1.5rem 0}
-article.post .velox-types-article .tbl-wrap&gt;table{display:table;width:100%;min-width:740px;max-width:none;border-collapse:collapse;table-layout:auto}
-.velox-types-article .tbl-wrap th,.velox-types-article .tbl-wrap td{min-width:105px;white-space:normal;word-break:normal;vertical-align:top}
-.velox-types-article code{overflow-wrap:anywhere}.velox-types-article pre code{overflow-wrap:normal}
-.velox-types-article .highlight{max-width:100%;overflow-x:auto;margin:1.4rem 0}
-.velox-types-article .highlight pre{white-space:pre;overflow:visible;padding:1rem 1.2rem;margin:0;font-size:13px;line-height:1.8}
-.velox-types-article [id]{scroll-margin-top:84px}.velox-types-article .legacy-anchor{display:block;height:0;scroll-margin-top:84px}
-@media (max-width:720px){.velox-types-article .article-toc ol{columns:1}}
-@media print{.velox-types-article .diagram-scroll img,.velox-types-article .tbl-wrap&gt;table{min-width:0}}
-&lt;/style&gt;
-&lt;div class=&#34;post-body velox-review velox-detailed velox-types-article&#34;&gt;
-&lt;p&gt;在现代 C++ 向量化 SQL 引擎中，类型系统直接面对一对难以调和的底层硬件与编译器矛盾：一边是 &lt;strong&gt;SQL 层极其丰富的逻辑类型语义&lt;/strong&gt;（几十种内建与方言类型、带参数的 &lt;code&gt;DECIMAL(p, s)&lt;/code&gt;、日期 &lt;code&gt;DATE&lt;/code&gt;、精度与时区语义各异的 &lt;code&gt;TIME&lt;/code&gt; / &lt;code&gt;TIME_MICRO_UTC&lt;/code&gt; / &lt;code&gt;TIMESTAMP_UTC&lt;/code&gt; / &lt;code&gt;TIMESTAMP WITH TIME ZONE&lt;/code&gt;、本地向量索引 &lt;code&gt;VECTOR_INDEX&lt;/code&gt;、用户自定义的 &lt;code&gt;CustomType&lt;/code&gt; / &lt;code&gt;OpaqueType&lt;/code&gt;，以及任意深度的嵌套 &lt;code&gt;ROW / ARRAY / MAP&lt;/code&gt;）；另一边是 &lt;strong&gt;C++ 向量化热循环对单态化（Monomorphization）的刚需，与虚调用开销、二进制膨胀之间的尖锐冲突&lt;/strong&gt;。&lt;/p&gt;
-
-&lt;p&gt;把两个朴素极端算清，就能立住 Velox 类型系统的&lt;strong&gt;唯一物理主轴&lt;/strong&gt;：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;极端 A（逐行运行时虚函数多态）&lt;/strong&gt;：如果每行数据都通过虚基类 &lt;code&gt;Value::add()&lt;/code&gt; / &lt;code&gt;Value::compare()&lt;/code&gt; 执行，单行至少付出 &lt;strong&gt;5–15 ns 的虚表查表与间接分支预测惩罚&lt;/strong&gt;，并且彻底阻断编译器循环展开与 SIMD 自动向量化，把原本 0.3–1 ns/行的批算术拉慢一个数量级以上。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;极端 B（按全部逻辑类型全量模板单态化）&lt;/strong&gt;：如果直接为 &lt;code&gt;M&lt;/code&gt; 种逻辑类型各自生成独立的 &lt;code&gt;Vector&lt;/code&gt; 模板与算子内核，单目内核产生 &lt;code&gt;O(M)&lt;/code&gt; 份实例化，双目算子 / &lt;code&gt;Cast&lt;/code&gt; / &lt;code&gt;Join&lt;/code&gt; 产生 &lt;code&gt;O(M²)&lt;/code&gt; 甚至 &lt;code&gt;O(Mᵏ)&lt;/code&gt; 份机器码。假设 &lt;code&gt;M = 40&lt;/code&gt; 种逻辑类型再乘上 6 种向量编码，仅二元内核就会炸出数千份重复机器码，不仅拖垮编译时长与二进制体积，更会把每核 &lt;strong&gt;32 KiB L1i 指令缓存&lt;/strong&gt;彻底打穿。&lt;/li&gt;
-&lt;/ul&gt;
-
-&lt;p&gt;Velox 类型系统的全部核心设计都是这条物理主轴的必然推论：&lt;strong&gt;把几十乃至无限种 SQL 逻辑类型多对一坍缩到一个极小的封闭物理类别集（11 个标量 &lt;code&gt;TypeKind&lt;/code&gt; + 复杂容器类别）与 C++ &lt;code&gt;NativeType&lt;/code&gt; 模板上，使热路径机器码收敛在 &lt;code&gt;O(|TypeKind|)&lt;/code&gt;；把类型分派与编码解包抬升到批次级 / &lt;code&gt;initialize()&lt;/code&gt; 阶段一次性完成；同时在 &lt;code&gt;BaseVector&lt;/code&gt;、&lt;code&gt;Operator&lt;/code&gt;、&lt;code&gt;SimpleFunction&lt;/code&gt; 与 I/O 边界完整保留不可擦除的 &lt;code&gt;TypePtr&lt;/code&gt; 逻辑语义&lt;/strong&gt;。以一列 &lt;code&gt;DATE&lt;/code&gt; 为例：逻辑类型是 &lt;code&gt;DATE()&lt;/code&gt;，物理类别是 &lt;code&gt;TypeKind::INTEGER&lt;/code&gt;，C++ 值类型是 &lt;code&gt;int32_t&lt;/code&gt;。&lt;code&gt;vector-&amp;gt;type()&lt;/code&gt; 返回 &lt;code&gt;DATE()&lt;/code&gt;，&lt;code&gt;vector-&amp;gt;typeKind()&lt;/code&gt; 返回 &lt;code&gt;INTEGER&lt;/code&gt;；函数体操作 &lt;code&gt;int32_t&lt;/code&gt;，结果 Vector 仍按已绑定的逻辑返回类型构造。&lt;/p&gt;
-
-&lt;p&gt;&lt;strong&gt;C++ 值类型只是物理表示的宿主语言承载，不能与 Velox 的 physical kind 直接画等号。&lt;/strong&gt;&lt;code&gt;VARCHAR&lt;/code&gt; 和 &lt;code&gt;VARBINARY&lt;/code&gt; 是不同的 physical kind，但它们的 &lt;code&gt;NativeType&lt;/code&gt; 都是 &lt;code&gt;StringView&lt;/code&gt;；同样，&lt;code&gt;DECIMAL(12,2)&lt;/code&gt; 与 &lt;code&gt;BIGINT&lt;/code&gt; 共享 &lt;code&gt;int64_t&lt;/code&gt;，但加法必须依据逻辑 scale 对齐，带时区时间戳的比较与 hash 也必须遵循其逻辑语义。另一处容易混淆的事实是：schema 中的逻辑类型与函数元数据中的物理签名复用了同一套 &lt;code&gt;Type&lt;/code&gt; 类体系（例如 &lt;code&gt;DateType&lt;/code&gt; 继承 &lt;code&gt;IntegerType&lt;/code&gt;，而 Date UDF 的 &lt;code&gt;physicalType&lt;/code&gt; 直接存放 &lt;code&gt;INTEGER()&lt;/code&gt;），因此不能单凭 &lt;code&gt;TypePtr&lt;/code&gt; 或 C++ 基类名判断某处表达的是逻辑语义还是物理结构。&lt;/p&gt;
-
-&lt;p class=&#34;reading-note&#34;&gt;&lt;strong&gt;源码基准与阅读说明&lt;/strong&gt;：本文所有源码路径、行号与 GitHub 链接均核对自 &lt;code&gt;facebookincubator/velox&lt;/code&gt; &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;。全文采用&lt;strong&gt;沙漏结构（Hourglass E2E）&lt;/strong&gt;：第 1 章立住四层概念边界与贯穿全文的追踪样例；第 2–4 章沿「问题场景 → 朴素解反例 → 字节/模板数/缓存行算账 → 真实解法与边界」逐层下钻运行时 &lt;code&gt;Type&lt;/code&gt;、编译期 &lt;code&gt;TypeTraits&lt;/code&gt;、&lt;code&gt;VectorEncoding&lt;/code&gt; 分派、UDF 绑定、算子自定义比较与 Parquet/DECIMAL 链路；第 5–6 章收拢回工程取舍、排障决策表与源码索引。函数示例采用 Presto 方言，文件读取示例采用 Parquet；文中教学输入用于解释状态变化，未作为性能基准运行。&lt;/p&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2022/06/07/velox-types/&t=Velox Type System"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#what"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：四层概念边界与贯穿全文的追踪样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#type-definitions"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 四层概念：逻辑 Type、物理 TypeKind、C++ NativeType 与 VectorEncoding</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#type-usage"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 Vector、Function、Operator 与 Reader 分别使用哪一层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#io-contract"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 从文件到计算的端到端契约（统一 DECIMAL 算例）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#how"><span class="toc-number">2.</span> <span class="toc-text">2. 运行时 Type 对象、StringView 布局与编译期 Traits 体系</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scalar"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 Type 类体系与内建逻辑类型</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#type-class-hierarchy"><span class="toc-number">2.1.1.</span> <span class="toc-text">2.1.1 真实继承链：没有独立的 LogicalType &#x2F; PhysicalType 双基类</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#physical-type-object"><span class="toc-number">2.1.2.</span> <span class="toc-text">2.1.2 为什么 physicalType 字段仍然使用 TypePtr</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#traits"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 TypeTraits&lt;KIND&gt; 与 16B StringView 位级布局</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#construction"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 类型工厂、CppToType 映射陷阱与复杂类型树</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#cpp-to-type"><span class="toc-number">2.3.1.</span> <span class="toc-text">2.3.1 CppToType&lt;T&gt; 不是无损双向反射</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#complex"><span class="toc-number">2.3.2.</span> <span class="toc-text">2.3.2 复杂类型树与 null 语义的分离</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#vectors"><span class="toc-number">3.</span> <span class="toc-text">3. Vector 编码正交分派与函数双层签名绑定</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#vector-layout"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 BaseVector、FlatVector、FlatMapVector 与 DecodedVector</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#dispatch"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 运行时 kind 动态分派与 Type::as&lt;KIND&gt;()</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#functions"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 函数签名分析、绑定与执行参数</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#udf-tag-resolver"><span class="toc-number">3.3.1.</span> <span class="toc-text">3.3.1 UDF tag、UdfTypeResolver 与 TypeAnalysis</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#signature-binding-decimal"><span class="toc-number">3.3.2.</span> <span class="toc-text">3.3.2 SimpleFunctionRegistry 绑定流程与 DECIMAL 参数参与计算</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#named-row-traits"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 命名 Row&lt;Field&lt;Name, T&gt;...&gt; 的三条萃取路径</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#operators"><span class="toc-number">4.</span> <span class="toc-text">4. 算子语义、I&#x2F;O 映射与 DECIMAL 端到端追踪</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#operator-semantics"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 计划、算子与自定义比较：为什么算子不能只看 kind</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#io"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 Parquet Schema 映射、fileType vs requestedType 与 Arrow Bridge</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#decimal-trace"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 DECIMAL 从文件读取到计算结果的端到端追踪</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#comparison"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 类型比较、CAST 重标记与自定义类型边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#why"><span class="toc-number">5.</span> <span class="toc-text">5. 沙漏下口：深模块接缝评析、工程约束与类型排障决策表</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reading"><span class="toc-number">6.</span> <span class="toc-text">6. 源码索引与参考资料</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#references"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 参考资料与随文示例</span></a></li></ol></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 4 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Velox Type System
-    </h1>
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox Type System</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2022-06-07T13:56:33.000Z" itemprop="datePublished">2022-06-07</time>
+      <span class="md-sep">·</span>
+      <span>12.3k 字（约 29 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2022-06-07T13:56:33.000Z" itemprop="datePublished">2022-06-07</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/velox/">#velox</a>
+          
+            <a class="md-meta-tag" href="/tags/vectorized/">#vectorized</a>
+          
+            <a class="md-meta-tag" href="/tags/data/">#data</a>
+          
+            <a class="md-meta-tag" href="/tags/paper/">#paper</a>
+          
+            <a class="md-meta-tag" href="/tags/SIMD/">#SIMD</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/QueryExecution/" rel="tag">QueryExecution</a>, <a class="tag-link-link" href="/tags/SIMD/" rel="tag">SIMD</a>, <a class="tag-link-link" href="/tags/data/" rel="tag">data</a>, <a class="tag-link-link" href="/tags/paper/" rel="tag">paper</a>, <a class="tag-link-link" href="/tags/vectorized/" rel="tag">vectorized</a>, <a class="tag-link-link" href="/tags/velox/" rel="tag">velox</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     
@@ -795,211 +867,64 @@ resultPrecision = min(38, max(p1 - s1, p2 - s2) + resultScale + 1)</code></pre><
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2025/12/30/velox-primer/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">[译] Velox Primer 1、2、3</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2027/01/02/velox-expression-evaluation/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#what"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：四层概念边界与贯穿全文的追踪样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#type-definitions"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 四层概念：逻辑 Type、物理 TypeKind、C++ NativeType 与 VectorEncoding</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#type-usage"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 Vector、Function、Operator 与 Reader 分别使用哪一层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#io-contract"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 从文件到计算的端到端契约（统一 DECIMAL 算例）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#how"><span class="toc-number">2.</span> <span class="toc-text">2. 运行时 Type 对象、StringView 布局与编译期 Traits 体系</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scalar"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 Type 类体系与内建逻辑类型</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#type-class-hierarchy"><span class="toc-number">2.1.1.</span> <span class="toc-text">2.1.1 真实继承链：没有独立的 LogicalType &#x2F; PhysicalType 双基类</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#physical-type-object"><span class="toc-number">2.1.2.</span> <span class="toc-text">2.1.2 为什么 physicalType 字段仍然使用 TypePtr</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#traits"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 TypeTraits&lt;KIND&gt; 与 16B StringView 位级布局</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#construction"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 类型工厂、CppToType 映射陷阱与复杂类型树</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#cpp-to-type"><span class="toc-number">2.3.1.</span> <span class="toc-text">2.3.1 CppToType&lt;T&gt; 不是无损双向反射</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#complex"><span class="toc-number">2.3.2.</span> <span class="toc-text">2.3.2 复杂类型树与 null 语义的分离</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#vectors"><span class="toc-number">3.</span> <span class="toc-text">3. Vector 编码正交分派与函数双层签名绑定</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#vector-layout"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 BaseVector、FlatVector、FlatMapVector 与 DecodedVector</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#dispatch"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 运行时 kind 动态分派与 Type::as&lt;KIND&gt;()</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#functions"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 函数签名分析、绑定与执行参数</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#udf-tag-resolver"><span class="toc-number">3.3.1.</span> <span class="toc-text">3.3.1 UDF tag、UdfTypeResolver 与 TypeAnalysis</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#signature-binding-decimal"><span class="toc-number">3.3.2.</span> <span class="toc-text">3.3.2 SimpleFunctionRegistry 绑定流程与 DECIMAL 参数参与计算</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#named-row-traits"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 命名 Row&lt;Field&lt;Name, T&gt;...&gt; 的三条萃取路径</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#operators"><span class="toc-number">4.</span> <span class="toc-text">4. 算子语义、I&#x2F;O 映射与 DECIMAL 端到端追踪</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#operator-semantics"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 计划、算子与自定义比较：为什么算子不能只看 kind</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#io"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 Parquet Schema 映射、fileType vs requestedType 与 Arrow Bridge</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#decimal-trace"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 DECIMAL 从文件读取到计算结果的端到端追踪</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#comparison"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 类型比较、CAST 重标记与自定义类型边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#why"><span class="toc-number">5.</span> <span class="toc-text">5. 沙漏下口：深模块接缝评析、工程约束与类型排障决策表</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reading"><span class="toc-number">6.</span> <span class="toc-text">6. 源码索引与参考资料</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#references"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 参考资料与随文示例</span></a></li></ol></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2022/06/07/velox-types/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2022/06/07/velox-types/&text=Velox Type System"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2022/06/07/velox-types/&is_video=false&description=Velox Type System"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Type System&body=Check out this article: https://duanmeng.github.io/2022/06/07/velox-types/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2022/06/07/velox-types/&title=Velox Type System"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2022/06/07/velox-types/&name=Velox Type System&description=&lt;style&gt;
-body:has(.velox-types-article) #header-post #toc .toc-level-2::before,body:has(.velox-types-article) #toc-footer .toc-level-2::before{display:none}
-.velox-types-article h2{margin-top:2.5rem;scroll-margin-top:84px}
-.velox-types-article h3{margin-top:1.85rem;scroll-margin-top:84px}
-.velox-types-article h4{margin-top:1.35rem;scroll-margin-top:84px}
-.velox-types-article .article-toc{border-top:1px solid #dcd6cb;border-bottom:1px solid #dcd6cb;margin:1.75rem 0 2.1rem;padding:.9rem 0}
-.velox-types-article .article-toc p{margin:0 0 .55rem;font-weight:600;color:#3a5468}
-.velox-types-article .article-toc ol{margin:0;padding-left:1.25rem;columns:2;column-gap:2.2rem}
-.velox-types-article .article-toc li{break-inside:avoid;list-style:none;margin:.3rem 0}
-.velox-types-article .reading-note{padding:1rem 1.2rem;background:#f7f2ea;border-left:2px solid #b7a386;line-height:1.85;margin:1.5rem 0}
-.velox-types-article .detail-example-box{padding:1rem 1.2rem;background:#f4f7fa;border-left:3px solid #58758a;line-height:1.85;margin:1.35rem 0 1.65rem}
-.velox-types-article .detail-example-box p{margin:.35rem 0}
-.velox-types-article .detail-code-label{color:#777169;font-size:.8rem;margin:1.15rem 0 .35rem}
-.velox-types-article .review-figure{margin:2rem 0}.velox-types-article .diagram-scroll{max-width:100%;overflow-x:auto}
-.velox-types-article .diagram-scroll img{display:block;width:100%;min-width:960px;max-width:none;height:auto}
-.velox-types-article figcaption{margin-top:.7rem;color:#706b63;font-size:13px;line-height:1.8}
-.velox-types-article .tbl-wrap{max-width:100%;overflow-x:auto;margin:1.5rem 0}
-article.post .velox-types-article .tbl-wrap&gt;table{display:table;width:100%;min-width:740px;max-width:none;border-collapse:collapse;table-layout:auto}
-.velox-types-article .tbl-wrap th,.velox-types-article .tbl-wrap td{min-width:105px;white-space:normal;word-break:normal;vertical-align:top}
-.velox-types-article code{overflow-wrap:anywhere}.velox-types-article pre code{overflow-wrap:normal}
-.velox-types-article .highlight{max-width:100%;overflow-x:auto;margin:1.4rem 0}
-.velox-types-article .highlight pre{white-space:pre;overflow:visible;padding:1rem 1.2rem;margin:0;font-size:13px;line-height:1.8}
-.velox-types-article [id]{scroll-margin-top:84px}.velox-types-article .legacy-anchor{display:block;height:0;scroll-margin-top:84px}
-@media (max-width:720px){.velox-types-article .article-toc ol{columns:1}}
-@media print{.velox-types-article .diagram-scroll img,.velox-types-article .tbl-wrap&gt;table{min-width:0}}
-&lt;/style&gt;
-&lt;div class=&#34;post-body velox-review velox-detailed velox-types-article&#34;&gt;
-&lt;p&gt;在现代 C++ 向量化 SQL 引擎中，类型系统直接面对一对难以调和的底层硬件与编译器矛盾：一边是 &lt;strong&gt;SQL 层极其丰富的逻辑类型语义&lt;/strong&gt;（几十种内建与方言类型、带参数的 &lt;code&gt;DECIMAL(p, s)&lt;/code&gt;、日期 &lt;code&gt;DATE&lt;/code&gt;、精度与时区语义各异的 &lt;code&gt;TIME&lt;/code&gt; / &lt;code&gt;TIME_MICRO_UTC&lt;/code&gt; / &lt;code&gt;TIMESTAMP_UTC&lt;/code&gt; / &lt;code&gt;TIMESTAMP WITH TIME ZONE&lt;/code&gt;、本地向量索引 &lt;code&gt;VECTOR_INDEX&lt;/code&gt;、用户自定义的 &lt;code&gt;CustomType&lt;/code&gt; / &lt;code&gt;OpaqueType&lt;/code&gt;，以及任意深度的嵌套 &lt;code&gt;ROW / ARRAY / MAP&lt;/code&gt;）；另一边是 &lt;strong&gt;C++ 向量化热循环对单态化（Monomorphization）的刚需，与虚调用开销、二进制膨胀之间的尖锐冲突&lt;/strong&gt;。&lt;/p&gt;
-
-&lt;p&gt;把两个朴素极端算清，就能立住 Velox 类型系统的&lt;strong&gt;唯一物理主轴&lt;/strong&gt;：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;极端 A（逐行运行时虚函数多态）&lt;/strong&gt;：如果每行数据都通过虚基类 &lt;code&gt;Value::add()&lt;/code&gt; / &lt;code&gt;Value::compare()&lt;/code&gt; 执行，单行至少付出 &lt;strong&gt;5–15 ns 的虚表查表与间接分支预测惩罚&lt;/strong&gt;，并且彻底阻断编译器循环展开与 SIMD 自动向量化，把原本 0.3–1 ns/行的批算术拉慢一个数量级以上。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;极端 B（按全部逻辑类型全量模板单态化）&lt;/strong&gt;：如果直接为 &lt;code&gt;M&lt;/code&gt; 种逻辑类型各自生成独立的 &lt;code&gt;Vector&lt;/code&gt; 模板与算子内核，单目内核产生 &lt;code&gt;O(M)&lt;/code&gt; 份实例化，双目算子 / &lt;code&gt;Cast&lt;/code&gt; / &lt;code&gt;Join&lt;/code&gt; 产生 &lt;code&gt;O(M²)&lt;/code&gt; 甚至 &lt;code&gt;O(Mᵏ)&lt;/code&gt; 份机器码。假设 &lt;code&gt;M = 40&lt;/code&gt; 种逻辑类型再乘上 6 种向量编码，仅二元内核就会炸出数千份重复机器码，不仅拖垮编译时长与二进制体积，更会把每核 &lt;strong&gt;32 KiB L1i 指令缓存&lt;/strong&gt;彻底打穿。&lt;/li&gt;
-&lt;/ul&gt;
-
-&lt;p&gt;Velox 类型系统的全部核心设计都是这条物理主轴的必然推论：&lt;strong&gt;把几十乃至无限种 SQL 逻辑类型多对一坍缩到一个极小的封闭物理类别集（11 个标量 &lt;code&gt;TypeKind&lt;/code&gt; + 复杂容器类别）与 C++ &lt;code&gt;NativeType&lt;/code&gt; 模板上，使热路径机器码收敛在 &lt;code&gt;O(|TypeKind|)&lt;/code&gt;；把类型分派与编码解包抬升到批次级 / &lt;code&gt;initialize()&lt;/code&gt; 阶段一次性完成；同时在 &lt;code&gt;BaseVector&lt;/code&gt;、&lt;code&gt;Operator&lt;/code&gt;、&lt;code&gt;SimpleFunction&lt;/code&gt; 与 I/O 边界完整保留不可擦除的 &lt;code&gt;TypePtr&lt;/code&gt; 逻辑语义&lt;/strong&gt;。以一列 &lt;code&gt;DATE&lt;/code&gt; 为例：逻辑类型是 &lt;code&gt;DATE()&lt;/code&gt;，物理类别是 &lt;code&gt;TypeKind::INTEGER&lt;/code&gt;，C++ 值类型是 &lt;code&gt;int32_t&lt;/code&gt;。&lt;code&gt;vector-&amp;gt;type()&lt;/code&gt; 返回 &lt;code&gt;DATE()&lt;/code&gt;，&lt;code&gt;vector-&amp;gt;typeKind()&lt;/code&gt; 返回 &lt;code&gt;INTEGER&lt;/code&gt;；函数体操作 &lt;code&gt;int32_t&lt;/code&gt;，结果 Vector 仍按已绑定的逻辑返回类型构造。&lt;/p&gt;
-
-&lt;p&gt;&lt;strong&gt;C++ 值类型只是物理表示的宿主语言承载，不能与 Velox 的 physical kind 直接画等号。&lt;/strong&gt;&lt;code&gt;VARCHAR&lt;/code&gt; 和 &lt;code&gt;VARBINARY&lt;/code&gt; 是不同的 physical kind，但它们的 &lt;code&gt;NativeType&lt;/code&gt; 都是 &lt;code&gt;StringView&lt;/code&gt;；同样，&lt;code&gt;DECIMAL(12,2)&lt;/code&gt; 与 &lt;code&gt;BIGINT&lt;/code&gt; 共享 &lt;code&gt;int64_t&lt;/code&gt;，但加法必须依据逻辑 scale 对齐，带时区时间戳的比较与 hash 也必须遵循其逻辑语义。另一处容易混淆的事实是：schema 中的逻辑类型与函数元数据中的物理签名复用了同一套 &lt;code&gt;Type&lt;/code&gt; 类体系（例如 &lt;code&gt;DateType&lt;/code&gt; 继承 &lt;code&gt;IntegerType&lt;/code&gt;，而 Date UDF 的 &lt;code&gt;physicalType&lt;/code&gt; 直接存放 &lt;code&gt;INTEGER()&lt;/code&gt;），因此不能单凭 &lt;code&gt;TypePtr&lt;/code&gt; 或 C++ 基类名判断某处表达的是逻辑语义还是物理结构。&lt;/p&gt;
-
-&lt;p class=&#34;reading-note&#34;&gt;&lt;strong&gt;源码基准与阅读说明&lt;/strong&gt;：本文所有源码路径、行号与 GitHub 链接均核对自 &lt;code&gt;facebookincubator/velox&lt;/code&gt; &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;。全文采用&lt;strong&gt;沙漏结构（Hourglass E2E）&lt;/strong&gt;：第 1 章立住四层概念边界与贯穿全文的追踪样例；第 2–4 章沿「问题场景 → 朴素解反例 → 字节/模板数/缓存行算账 → 真实解法与边界」逐层下钻运行时 &lt;code&gt;Type&lt;/code&gt;、编译期 &lt;code&gt;TypeTraits&lt;/code&gt;、&lt;code&gt;VectorEncoding&lt;/code&gt; 分派、UDF 绑定、算子自定义比较与 Parquet/DECIMAL 链路；第 5–6 章收拢回工程取舍、排障决策表与源码索引。函数示例采用 Presto 方言，文件读取示例采用 Parquet；文中教学输入用于解释状态变化，未作为性能基准运行。&lt;/p&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2022/06/07/velox-types/&t=Velox Type System"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

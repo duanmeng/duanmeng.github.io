@@ -1,267 +1,310 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.nimble-article) #header-post #toc .toc-level-2::before,body:has(.nimble-article) #toc-footer .toc-level-2::before{display:none} .nimble-article{font-size:16px;line-height:1.9;overflow-wrap:">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码">
-<meta property="og:url" content="https://duanmeng.github.io/2026/09/19/nimble-design/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.nimble-article) #header-post #toc .toc-level-2::before,body:has(.nimble-article) #toc-footer .toc-level-2::before{display:none} .nimble-article{font-size:16px;line-height:1.9;overflow-wrap:">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-01.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-02.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-03.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-04.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-05.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-06.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-07.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-08.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-09.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-10.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-11.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-12.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/velox-writer-flush-pipeline.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-13.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-14.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-15.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-16.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/nimble-design/figure-17.svg">
-<meta property="article:published_time" content="2026-09-19T12:30:00.000Z">
-<meta property="article:modified_time" content="2026-12-27T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="Storage">
-<meta property="article:tag" content="Nimble">
-<meta property="article:tag" content="Velox">
-<meta property="article:tag" content="Encoding">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/nimble-design/figure-01.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="Nimble 源码深度系列（双篇） 主篇（本文）： 聚焦五层解耦架构、文件物理 Layout 与 SGL1 稀疏组懒加载、Schema 流域换算、 ChunkStatsV2 裁剪、 Writer 写入全链路 、 选择性解码 Reader 与 Parquet 架构对照。 下篇延伸： 《Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码 | Macduan Notes">
+  <meta property="og:description" content="Nimble 源码深度系列（双篇） 主篇（本文）： 聚焦五层解耦架构、文件物理 Layout 与 SGL1 稀疏组懒加载、Schema 流域换算、 ChunkStatsV2 裁剪、 Writer 写入全链路 、 选择性解码 Reader 与 Parquet 架构对照。 下篇延伸： 《Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2026/09/20/llm-inference-nano-vllm/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码">Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2026/05/30/velox-hash-table/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/09/19/nimble-design/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/09/19/nimble-design/&text=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/09/19/nimble-design/&is_video=false&description=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码&body=Check out this article: https://duanmeng.github.io/2026/09/19/nimble-design/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/09/19/nimble-design/&name=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码&description=&lt;style&gt;
-body:has(.nimble-article) #header-post #toc .toc-level-2::before,body:has(.nimble-article) #toc-footer .toc-level-2::before{display:none}
-.nimble-article{font-size:16px;line-height:1.9;overflow-wrap:break-word}
-.nimble-article h2{margin-top:2.8rem;scroll-margin-top:84px}
-.nimble-article h3{margin-top:1.9rem;scroll-margin-top:84px}
-.nimble-article h4{margin-top:1.4rem;scroll-margin-top:84px}
-.nimble-article p{margin:1rem 0}
-.nimble-article :not(pre)&gt;code{white-space:normal;overflow-wrap:anywhere}
-.nimble-article .nimble-callout{padding:1.1rem 1.4rem;background:#f6f1e9;border-left:2px solid #a58c6c;border-radius:3px;margin:1.5rem 0}
-.nimble-article .nimble-callout p:first-child{margin-top:0}
-.nimble-article .nimble-callout p:last-child{margin-bottom:0}
-.nimble-article .series-nav{padding:1.05rem 1.35rem;background:#f3f7fc;border-left:3px solid #326cae;border-radius:3px;margin:1.4rem 0;font-size:14.8px;line-height:1.8}
-.nimble-article .series-nav p{margin:.35rem 0}
-.nimble-article .series-nav p:first-child{margin-top:0}
-.nimble-article .series-nav p:last-child{margin-bottom:0}
-.nimble-article .article-toc{border-top:1px solid #dce3ea;border-bottom:1px solid #dce3ea;margin:2rem 0;padding:.85rem 0}
-.nimble-article .article-toc p{font-weight:600;color:#326cae;margin:.2rem 0 .6rem}
-.nimble-article .article-toc ol{columns:2;column-gap:2.4rem;padding-left:1.3rem;margin:0}
-.nimble-article .article-toc li{break-inside:avoid;list-style:none;margin:.32rem 0}
-.nimble-article .nimble-figure{margin:1.8rem 0}
-.nimble-article .diagram-scroll{max-width:100%;overflow-x:auto;background:#fff}
-.nimble-article .diagram-scroll img{display:block;width:100%;min-width:960px;max-width:none;height:auto;margin:0}
-.nimble-article figcaption{font-size:13px;color:#657386;margin-top:.65rem;line-height:1.7}
-.nimble-article .nimble-table-scroll{max-width:100%;overflow-x:auto;margin:1.5rem 0}
-article.post .nimble-article .nimble-table-scroll&gt;table{display:table;width:100%;max-width:none;border-collapse:collapse;min-width:680px;font-size:14px;line-height:1.75}
-.nimble-article th{background:#f3f7fc;color:#326cae;text-align:left;font-weight:600}
-.nimble-article th,.nimble-article td{padding:9px 12px;border:1px solid #dce3ea;vertical-align:top}
-.nimble-article .code-caption{font-size:13.5px;color:#657386;margin:1.4rem 0 .4rem;font-weight:600}
-.nimble-article pre{max-width:100%;overflow-x:auto;white-space:pre;font-size:13.8px;line-height:1.72}
-.nimble-article pre code,.nimble-article pre span{font-family:&#34;JetBrains Mono&#34;,&#34;DejaVu Sans Mono&#34;,SFMono-Regular,Consolas,Menlo,monospace;white-space:pre;overflow-wrap:normal}
-.nimble-article .plain-code{background:#f6f7f9;border:1px solid #dce3ea;border-radius:4px;padding:.95rem 1.15rem;color:#1f2d3d}
-.nimble-article [id]{scroll-margin-top:84px}
-@media(max-width:700px){.nimble-article{font-size:15px}.nimble-article .article-toc ol{columns:1}}
-@media print{.nimble-article .diagram-scroll img{min-width:0}.nimble-article table{min-width:0}}
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body nimble-article&#34;&gt;
-
-&lt;aside class=&#34;series-nav&#34; aria-label=&#34;系列导航&#34;&gt;
-&lt;p&gt;&lt;strong&gt;Nimble 源码深度系列（双篇）&lt;/strong&gt;&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;主篇（本文）：&lt;/strong&gt;聚焦五层解耦架构、文件物理 Layout 与 &lt;code&gt;SGL1&lt;/code&gt; 稀疏组懒加载、Schema 流域换算、&lt;code&gt;ChunkStatsV2&lt;/code&gt; 裁剪、&lt;strong&gt;Writer 写入全链路&lt;/strong&gt;、&lt;strong&gt;选择性解码 Reader&lt;/strong&gt; 与 Parquet 架构对照。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;下篇延伸：&lt;/strong&gt;&lt;a href=&#34;/2026/12/28/nimble-encoding-index/&#34;&gt;《Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系》&lt;/a&gt;：逐项展开 31 种 &lt;code&gt;EncodingType&lt;/code&gt;、Encoding Size 成本模型公式、&lt;code&gt;FixedBitWidth&lt;/code&gt; vs FastLanes 的 SIMD 工程评估、同级编码家族横向对比，以及 Cluster / Hash / Sorted / Vector / Chunk 五层索引与湖仓表格式协同。&lt;/p&gt;
-&lt;/aside&gt;
-
-&lt;p&gt;&lt;strong&gt;Nimble 是 Velox DWIO 体系下的新一代列式存储格式与原生 C++ 读写引擎&lt;/strong&gt;（&lt;code&gt;velox::dwio::common::FileFormat::NIMBLE&lt;/code&gt;），与 Parquet、DWRF 并列接入 Velox 的文件扫描与写入链路。面向现代数仓宽表（数千至上万列）、AI 稀疏特征表（数万动态 Key 的 &lt;code&gt;MAP&lt;/code&gt;）与低延迟在线点查场景，传统列存格式之所以频频撞墙，根源在于三条底层物理剪刀差：&lt;/p&gt;
-
-&lt;ol&gt;
-&lt;li&gt;&lt;strong&gt;元数据打开放大 vs 局部扫描工作集&lt;/strong&gt;：当一张宽表拥有 &lt;code&gt;10,000&lt;/code&gt; 条物理流与 &lt;code&gt;200&lt;/code&gt; 个行组时，仅位置矩阵就达 &lt;code&gt;2,000,000&lt;/code&gt; 项；若像 Parquet 那样把全部 &lt;code&gt;RowGroup × ColumnChunk&lt;/code&gt; 元数据塞进单一 Thrift Footer，打开文件前就必须全量读盘并反序列化数十 MiB 堆对象，而单次 split 查询可能只读其中 &lt;code&gt;5&lt;/code&gt; 个行组的 &lt;code&gt;10&lt;/code&gt; 列。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;远端存储 I/O 延迟（毫秒级）vs CPU SIMD 向量解码（1–3 cycles）&lt;/strong&gt;：读端若把整页或整列全量解压物化再做过滤，绝大多数网络带宽、解压 CPU 与 L3/DRAM 访存带宽都会浪费在最终被谓词丢弃的行上；同时，不同列的字节宽度相差百倍（1-bit 布尔流 vs 变长 JSON 字符串），强行共用同一行级页边界必然导致短列页碎、长列页爆。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;写端多流攒批内存峰值 vs 磁盘大 Stripe 顺序写吞吐&lt;/strong&gt;：为了换取高压缩率与大块顺序 I/O，写端希望每条 Stripe 攒够 &lt;code&gt;256 MiB&lt;/code&gt;；但宽表下成千上万条流各自按 &lt;code&gt;~1.19×&lt;/code&gt; 扩容（扩容瞬间新旧缓冲区并存，瞬时占用达 &lt;code&gt;~2.19×&lt;/code&gt;），若不把大流在 Stripe 内部提前切块编码并释放原缓冲，写端会在刷出第一条 Stripe 前直接 OOM。&lt;/li&gt;
-&lt;/ol&gt;
-
-&lt;p&gt;Nimble 的整套架构正是围绕这三条物理约束拧成一根因果链：容器层把位置目录拆成按需懒加载的 &lt;strong&gt;&lt;code&gt;StripeGroup&lt;/code&gt;&lt;/strong&gt;（并支持穿插落盘与稀疏 &lt;code&gt;SGL1&lt;/code&gt; 编码）；列流层将复杂嵌套类型拆成独立类型化 &lt;strong&gt;streams&lt;/strong&gt; 与流级独立 &lt;strong&gt;chunks&lt;/strong&gt;；写端用软/硬两级 &lt;strong&gt;Chunking&lt;/strong&gt;、迟滞水位与仲裁回收死守内存上限；编码层在每个 chunk 内构建可递归组合的 &lt;strong&gt;encoding tree&lt;/strong&gt;；读端则通过 &lt;code&gt;ChunkPruner&lt;/code&gt; 有序二分剪枝、&lt;code&gt;StripeStreams&lt;/code&gt; 接口抽象、&lt;code&gt;readWithVisitor&lt;/code&gt; 向量化过滤与 &lt;code&gt;lazyColumnIo&lt;/code&gt; 把无效字节挡在 I/O 与解码之外。&lt;/p&gt;
-
-&lt;p&gt;在 Velox 的端到端查询链路中，上层 &lt;code&gt;TableScan → HiveDataSource → FileSplitReader&lt;/code&gt; 负责把 SQL 谓词与投影编译成 &lt;code&gt;ScanSpec&lt;/code&gt; 并绑定 split（详见 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描&lt;/a&gt;），下层由具体格式 reader 接管字节读取、过滤下推与延迟物化；若希望与 Parquet 侧的 &lt;code&gt;PageReader&lt;/code&gt;、Dremel levels 及 &lt;code&gt;DirectCoalescedLoad&lt;/code&gt; 做横向对照，可配套阅读 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度&lt;/a&gt;。&lt;/p&gt;
-
-&lt;aside class=&#34;nimble-callout&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准：&lt;/strong&gt;本文全部路径、枚举、默认值与热路径 C++ 锚点均实核自 &lt;code&gt;velox-foundation/velox&lt;/code&gt; &lt;code&gt;origin/main&lt;/code&gt; 固定提交 &lt;a href=&#34;https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;（2026-12-28）。相对早期快照，已同步主干多项架构演进：&lt;code&gt;SlidingWindowMap&lt;/code&gt; 更名为 &lt;code&gt;MapWithOffsets&lt;/code&gt;（#20885）、&lt;code&gt;Writer::writeChunks()&lt;/code&gt; 流内分块并行编码（#21486）、&lt;code&gt;StripeStreams&lt;/code&gt; 接口与 &lt;code&gt;ChunkPruner&lt;/code&gt; 抽离及 &lt;code&gt;LoadedStripeStreams&lt;/code&gt; 零拷贝视图（#21522）、&lt;code&gt;PrefetchedStripe&lt;/code&gt; 条带预读（#21490）、&lt;code&gt;ChunkBoundaryOrder&lt;/code&gt; 有序块二分剪枝（#21151/#21152），以及 FSST 符号表跨块复用（#21468）与 AVX-512 压缩内核（#21488）。文中 Parquet 对照依据同一提交中的 &lt;code&gt;parquet.thrift&lt;/code&gt; 与普通未加密文件布局。&lt;/p&gt;
-&lt;/aside&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/09/19/nimble-design/&t=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#overview"><span class="toc-number">1.</span> <span class="toc-text">1. 五层解耦架构与一次完整读取路径</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#overview-global"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 五层职责分工与 Velox 基础设施集成</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#overview-walkthrough"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 贯穿示例：从文件行 [1400, 1420) 到解码输出</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#file-layout"><span class="toc-number">2.</span> <span class="toc-text">2. 物理文件布局与分层目录：Footer、Stripes 与 StripeGroup</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#layout-directory-roles"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 为什么必须拆分 StripeGroup：宽表元数据算账与职责边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#layout-flush-policy"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 StripeGroupFlushPolicy 自适应校准与稀疏 kStreamMajor（SGL1）布局</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#layout-chunk-framing"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 Chunk Framing 与 Encoding Prefix 两层头</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#schema-streams"><span class="toc-number">3.</span> <span class="toc-text">3. Schema 到物理 Streams：行域换算与复杂类型演进</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-type-decomposition"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 逻辑类型的 Stream 分解与行域规则</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-row-domain-example"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 实例：ARRAY&lt;STRING&gt; 的行域换算</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-flatmap-hybrid"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 FlatMap 与 HybridFlatMap：高基数特征的投影与流控平衡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-serialization"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 Schema 落盘结构与投影依赖集合</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#metadata-stats-index"><span class="toc-number">4.</span> <span class="toc-text">4. Metadata、统计与 ChunkStatsV2 谓词裁剪</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#metadata-postscript-footer"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Postscript、Footer 与 Optional Sections 清单</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#metadata-vectorized-and-chunkstatsv2"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 统计体系演进：删除 columnar.stripe_stats，统一归入 ChunkStatsV2</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#metadata-chunk-index"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 Chunk 位置索引：V1&#x2F;V2 对照、O(log K) 查找与有序边界二分剪枝</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#writer-pipeline"><span class="toc-number">5.</span> <span class="toc-text">5. Writer 写入全链路：拆流攒批、内存控稳与顺序落盘</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#writer-fieldwriter-streamdata"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 从 Velox Vector 到 StreamData：FieldWriter 拆流与宽表缓冲算账</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#writer-flush-chunking"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 两级内存控稳：FlushPolicy、软硬 Chunking、仲裁回收与流内并行编码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#writer-tablet-close"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 TabletWriter 落盘、去重优化与 close() 尾部封口时序</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#encoding-pipeline"><span class="toc-number">6.</span> <span class="toc-text">6. 动态切块、编码选择全景与位打包演进</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#encode-write-pipeline"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 三级刷盘阈值与内存影响速查</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#encode-selection-policy"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 选码成本模型、四重缓存复用与 OpenZL 演进</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#encode-bitpacking-evolution"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 整数位打包演进全景：FBW、BlockBitPackingV2 与 SimdForBitpack</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#cascading-encoding"><span class="toc-number">7.</span> <span class="toc-text">7. 级联编码树与 FSST 线格式演进</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#cascade-structure"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 面向子序列的递归组合与物理&#x2F;逻辑类型解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cascade-fsst-wire-format"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 FSST 线格式演进：kDecodedLengthsFlag、符号表复用与 AVX-512 内核</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cascade-codecs-summary"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 默认核心编码的消除规律与解码机制速览</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#selective-decode"><span class="toc-number">8.</span> <span class="toc-text">8. 选择性解码引擎：StripeStreams、ChunkPruner 与生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#decode-cursor-contract"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 Encoding 游标契约、双路径与 #21522 StripeStreams 接口解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#decode-chunkstats-pruning"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 ChunkPruner 独立抽离、两级剪枝与懒 Seek 机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#decode-io-lifecycle"><span class="toc-number">8.3.</span> <span class="toc-text">8.3 延迟 I&#x2F;O、内存生命周期与三阶段成本分解</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#random-access-slice"><span class="toc-number">9.</span> <span class="toc-text">9. 随机点读与编码态切片：EncodingView 与原生 Slice</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#random-access-views"><span class="toc-number">9.1.</span> <span class="toc-text">9.1 四层随机访问与 EncodingViewFactory 的 26 种编码覆盖</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#slice-native"><span class="toc-number">9.2.</span> <span class="toc-text">9.2 编码态切片：24 种原生 Slice、StreamSlicer 与 SliceEncoding</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#parquet-comparison"><span class="toc-number">10.</span> <span class="toc-text">10. 与 Parquet 的架构对照：布局、嵌套模型与编码树</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">11.</span> <span class="toc-text">11. 设计取舍、深模块接缝评析与源码阅读路线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-workload"><span class="toc-number">11.1.</span> <span class="toc-text">11.1 从工作负载与深模块四标尺回看核心设计取舍</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-flags"><span class="toc-number">11.2.</span> <span class="toc-text">11.2 主干默认开关与实验性能力速查（c8cc57ab9602）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-reading-order"><span class="toc-number">11.3.</span> <span class="toc-text">11.3 建议的源码阅读路线</span></a></li></ol></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 12 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码
-    </h1>
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2026-09-19T12:30:00.000Z" itemprop="datePublished">2026-09-19</time>
+      <span class="md-sep">·</span>
+      <span>16.8k 字（约 40 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2026-09-19T12:30:00.000Z" itemprop="datePublished">2026-09-19</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/Storage/">#Storage</a>
+          
+            <a class="md-meta-tag" href="/tags/Encoding/">#Encoding</a>
+          
+            <a class="md-meta-tag" href="/tags/Nimble/">#Nimble</a>
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/Encoding/" rel="tag">Encoding</a>, <a class="tag-link-link" href="/tags/Nimble/" rel="tag">Nimble</a>, <a class="tag-link-link" href="/tags/Storage/" rel="tag">Storage</a>, <a class="tag-link-link" href="/tags/Velox/" rel="tag">Velox</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     <style>
@@ -1303,230 +1346,64 @@ std::string_view EncodingSelection&lt;T&gt;::<span class="built_in">encodeNested
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2026/09/26/velox-parquet-selective-reader/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2026/12/28/nimble-encoding-index/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#overview"><span class="toc-number">1.</span> <span class="toc-text">1. 五层解耦架构与一次完整读取路径</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#overview-global"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 五层职责分工与 Velox 基础设施集成</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#overview-walkthrough"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 贯穿示例：从文件行 [1400, 1420) 到解码输出</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#file-layout"><span class="toc-number">2.</span> <span class="toc-text">2. 物理文件布局与分层目录：Footer、Stripes 与 StripeGroup</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#layout-directory-roles"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 为什么必须拆分 StripeGroup：宽表元数据算账与职责边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#layout-flush-policy"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 StripeGroupFlushPolicy 自适应校准与稀疏 kStreamMajor（SGL1）布局</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#layout-chunk-framing"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 Chunk Framing 与 Encoding Prefix 两层头</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#schema-streams"><span class="toc-number">3.</span> <span class="toc-text">3. Schema 到物理 Streams：行域换算与复杂类型演进</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-type-decomposition"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 逻辑类型的 Stream 分解与行域规则</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-row-domain-example"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 实例：ARRAY&lt;STRING&gt; 的行域换算</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-flatmap-hybrid"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 FlatMap 与 HybridFlatMap：高基数特征的投影与流控平衡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#schema-serialization"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 Schema 落盘结构与投影依赖集合</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#metadata-stats-index"><span class="toc-number">4.</span> <span class="toc-text">4. Metadata、统计与 ChunkStatsV2 谓词裁剪</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#metadata-postscript-footer"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Postscript、Footer 与 Optional Sections 清单</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#metadata-vectorized-and-chunkstatsv2"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 统计体系演进：删除 columnar.stripe_stats，统一归入 ChunkStatsV2</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#metadata-chunk-index"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 Chunk 位置索引：V1&#x2F;V2 对照、O(log K) 查找与有序边界二分剪枝</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#writer-pipeline"><span class="toc-number">5.</span> <span class="toc-text">5. Writer 写入全链路：拆流攒批、内存控稳与顺序落盘</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#writer-fieldwriter-streamdata"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 从 Velox Vector 到 StreamData：FieldWriter 拆流与宽表缓冲算账</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#writer-flush-chunking"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 两级内存控稳：FlushPolicy、软硬 Chunking、仲裁回收与流内并行编码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#writer-tablet-close"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 TabletWriter 落盘、去重优化与 close() 尾部封口时序</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#encoding-pipeline"><span class="toc-number">6.</span> <span class="toc-text">6. 动态切块、编码选择全景与位打包演进</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#encode-write-pipeline"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 三级刷盘阈值与内存影响速查</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#encode-selection-policy"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 选码成本模型、四重缓存复用与 OpenZL 演进</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#encode-bitpacking-evolution"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 整数位打包演进全景：FBW、BlockBitPackingV2 与 SimdForBitpack</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#cascading-encoding"><span class="toc-number">7.</span> <span class="toc-text">7. 级联编码树与 FSST 线格式演进</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#cascade-structure"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 面向子序列的递归组合与物理&#x2F;逻辑类型解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cascade-fsst-wire-format"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 FSST 线格式演进：kDecodedLengthsFlag、符号表复用与 AVX-512 内核</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cascade-codecs-summary"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 默认核心编码的消除规律与解码机制速览</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#selective-decode"><span class="toc-number">8.</span> <span class="toc-text">8. 选择性解码引擎：StripeStreams、ChunkPruner 与生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#decode-cursor-contract"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 Encoding 游标契约、双路径与 #21522 StripeStreams 接口解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#decode-chunkstats-pruning"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 ChunkPruner 独立抽离、两级剪枝与懒 Seek 机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#decode-io-lifecycle"><span class="toc-number">8.3.</span> <span class="toc-text">8.3 延迟 I&#x2F;O、内存生命周期与三阶段成本分解</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#random-access-slice"><span class="toc-number">9.</span> <span class="toc-text">9. 随机点读与编码态切片：EncodingView 与原生 Slice</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#random-access-views"><span class="toc-number">9.1.</span> <span class="toc-text">9.1 四层随机访问与 EncodingViewFactory 的 26 种编码覆盖</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#slice-native"><span class="toc-number">9.2.</span> <span class="toc-text">9.2 编码态切片：24 种原生 Slice、StreamSlicer 与 SliceEncoding</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#parquet-comparison"><span class="toc-number">10.</span> <span class="toc-text">10. 与 Parquet 的架构对照：布局、嵌套模型与编码树</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">11.</span> <span class="toc-text">11. 设计取舍、深模块接缝评析与源码阅读路线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-workload"><span class="toc-number">11.1.</span> <span class="toc-text">11.1 从工作负载与深模块四标尺回看核心设计取舍</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-flags"><span class="toc-number">11.2.</span> <span class="toc-text">11.2 主干默认开关与实验性能力速查（c8cc57ab9602）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-reading-order"><span class="toc-number">11.3.</span> <span class="toc-text">11.3 建议的源码阅读路线</span></a></li></ol></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/09/19/nimble-design/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/09/19/nimble-design/&text=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/09/19/nimble-design/&is_video=false&description=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码&body=Check out this article: https://duanmeng.github.io/2026/09/19/nimble-design/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/09/19/nimble-design/&title=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/09/19/nimble-design/&name=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码&description=&lt;style&gt;
-body:has(.nimble-article) #header-post #toc .toc-level-2::before,body:has(.nimble-article) #toc-footer .toc-level-2::before{display:none}
-.nimble-article{font-size:16px;line-height:1.9;overflow-wrap:break-word}
-.nimble-article h2{margin-top:2.8rem;scroll-margin-top:84px}
-.nimble-article h3{margin-top:1.9rem;scroll-margin-top:84px}
-.nimble-article h4{margin-top:1.4rem;scroll-margin-top:84px}
-.nimble-article p{margin:1rem 0}
-.nimble-article :not(pre)&gt;code{white-space:normal;overflow-wrap:anywhere}
-.nimble-article .nimble-callout{padding:1.1rem 1.4rem;background:#f6f1e9;border-left:2px solid #a58c6c;border-radius:3px;margin:1.5rem 0}
-.nimble-article .nimble-callout p:first-child{margin-top:0}
-.nimble-article .nimble-callout p:last-child{margin-bottom:0}
-.nimble-article .series-nav{padding:1.05rem 1.35rem;background:#f3f7fc;border-left:3px solid #326cae;border-radius:3px;margin:1.4rem 0;font-size:14.8px;line-height:1.8}
-.nimble-article .series-nav p{margin:.35rem 0}
-.nimble-article .series-nav p:first-child{margin-top:0}
-.nimble-article .series-nav p:last-child{margin-bottom:0}
-.nimble-article .article-toc{border-top:1px solid #dce3ea;border-bottom:1px solid #dce3ea;margin:2rem 0;padding:.85rem 0}
-.nimble-article .article-toc p{font-weight:600;color:#326cae;margin:.2rem 0 .6rem}
-.nimble-article .article-toc ol{columns:2;column-gap:2.4rem;padding-left:1.3rem;margin:0}
-.nimble-article .article-toc li{break-inside:avoid;list-style:none;margin:.32rem 0}
-.nimble-article .nimble-figure{margin:1.8rem 0}
-.nimble-article .diagram-scroll{max-width:100%;overflow-x:auto;background:#fff}
-.nimble-article .diagram-scroll img{display:block;width:100%;min-width:960px;max-width:none;height:auto;margin:0}
-.nimble-article figcaption{font-size:13px;color:#657386;margin-top:.65rem;line-height:1.7}
-.nimble-article .nimble-table-scroll{max-width:100%;overflow-x:auto;margin:1.5rem 0}
-article.post .nimble-article .nimble-table-scroll&gt;table{display:table;width:100%;max-width:none;border-collapse:collapse;min-width:680px;font-size:14px;line-height:1.75}
-.nimble-article th{background:#f3f7fc;color:#326cae;text-align:left;font-weight:600}
-.nimble-article th,.nimble-article td{padding:9px 12px;border:1px solid #dce3ea;vertical-align:top}
-.nimble-article .code-caption{font-size:13.5px;color:#657386;margin:1.4rem 0 .4rem;font-weight:600}
-.nimble-article pre{max-width:100%;overflow-x:auto;white-space:pre;font-size:13.8px;line-height:1.72}
-.nimble-article pre code,.nimble-article pre span{font-family:&#34;JetBrains Mono&#34;,&#34;DejaVu Sans Mono&#34;,SFMono-Regular,Consolas,Menlo,monospace;white-space:pre;overflow-wrap:normal}
-.nimble-article .plain-code{background:#f6f7f9;border:1px solid #dce3ea;border-radius:4px;padding:.95rem 1.15rem;color:#1f2d3d}
-.nimble-article [id]{scroll-margin-top:84px}
-@media(max-width:700px){.nimble-article{font-size:15px}.nimble-article .article-toc ol{columns:1}}
-@media print{.nimble-article .diagram-scroll img{min-width:0}.nimble-article table{min-width:0}}
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body nimble-article&#34;&gt;
-
-&lt;aside class=&#34;series-nav&#34; aria-label=&#34;系列导航&#34;&gt;
-&lt;p&gt;&lt;strong&gt;Nimble 源码深度系列（双篇）&lt;/strong&gt;&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;主篇（本文）：&lt;/strong&gt;聚焦五层解耦架构、文件物理 Layout 与 &lt;code&gt;SGL1&lt;/code&gt; 稀疏组懒加载、Schema 流域换算、&lt;code&gt;ChunkStatsV2&lt;/code&gt; 裁剪、&lt;strong&gt;Writer 写入全链路&lt;/strong&gt;、&lt;strong&gt;选择性解码 Reader&lt;/strong&gt; 与 Parquet 架构对照。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;下篇延伸：&lt;/strong&gt;&lt;a href=&#34;/2026/12/28/nimble-encoding-index/&#34;&gt;《Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系》&lt;/a&gt;：逐项展开 31 种 &lt;code&gt;EncodingType&lt;/code&gt;、Encoding Size 成本模型公式、&lt;code&gt;FixedBitWidth&lt;/code&gt; vs FastLanes 的 SIMD 工程评估、同级编码家族横向对比，以及 Cluster / Hash / Sorted / Vector / Chunk 五层索引与湖仓表格式协同。&lt;/p&gt;
-&lt;/aside&gt;
-
-&lt;p&gt;&lt;strong&gt;Nimble 是 Velox DWIO 体系下的新一代列式存储格式与原生 C++ 读写引擎&lt;/strong&gt;（&lt;code&gt;velox::dwio::common::FileFormat::NIMBLE&lt;/code&gt;），与 Parquet、DWRF 并列接入 Velox 的文件扫描与写入链路。面向现代数仓宽表（数千至上万列）、AI 稀疏特征表（数万动态 Key 的 &lt;code&gt;MAP&lt;/code&gt;）与低延迟在线点查场景，传统列存格式之所以频频撞墙，根源在于三条底层物理剪刀差：&lt;/p&gt;
-
-&lt;ol&gt;
-&lt;li&gt;&lt;strong&gt;元数据打开放大 vs 局部扫描工作集&lt;/strong&gt;：当一张宽表拥有 &lt;code&gt;10,000&lt;/code&gt; 条物理流与 &lt;code&gt;200&lt;/code&gt; 个行组时，仅位置矩阵就达 &lt;code&gt;2,000,000&lt;/code&gt; 项；若像 Parquet 那样把全部 &lt;code&gt;RowGroup × ColumnChunk&lt;/code&gt; 元数据塞进单一 Thrift Footer，打开文件前就必须全量读盘并反序列化数十 MiB 堆对象，而单次 split 查询可能只读其中 &lt;code&gt;5&lt;/code&gt; 个行组的 &lt;code&gt;10&lt;/code&gt; 列。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;远端存储 I/O 延迟（毫秒级）vs CPU SIMD 向量解码（1–3 cycles）&lt;/strong&gt;：读端若把整页或整列全量解压物化再做过滤，绝大多数网络带宽、解压 CPU 与 L3/DRAM 访存带宽都会浪费在最终被谓词丢弃的行上；同时，不同列的字节宽度相差百倍（1-bit 布尔流 vs 变长 JSON 字符串），强行共用同一行级页边界必然导致短列页碎、长列页爆。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;写端多流攒批内存峰值 vs 磁盘大 Stripe 顺序写吞吐&lt;/strong&gt;：为了换取高压缩率与大块顺序 I/O，写端希望每条 Stripe 攒够 &lt;code&gt;256 MiB&lt;/code&gt;；但宽表下成千上万条流各自按 &lt;code&gt;~1.19×&lt;/code&gt; 扩容（扩容瞬间新旧缓冲区并存，瞬时占用达 &lt;code&gt;~2.19×&lt;/code&gt;），若不把大流在 Stripe 内部提前切块编码并释放原缓冲，写端会在刷出第一条 Stripe 前直接 OOM。&lt;/li&gt;
-&lt;/ol&gt;
-
-&lt;p&gt;Nimble 的整套架构正是围绕这三条物理约束拧成一根因果链：容器层把位置目录拆成按需懒加载的 &lt;strong&gt;&lt;code&gt;StripeGroup&lt;/code&gt;&lt;/strong&gt;（并支持穿插落盘与稀疏 &lt;code&gt;SGL1&lt;/code&gt; 编码）；列流层将复杂嵌套类型拆成独立类型化 &lt;strong&gt;streams&lt;/strong&gt; 与流级独立 &lt;strong&gt;chunks&lt;/strong&gt;；写端用软/硬两级 &lt;strong&gt;Chunking&lt;/strong&gt;、迟滞水位与仲裁回收死守内存上限；编码层在每个 chunk 内构建可递归组合的 &lt;strong&gt;encoding tree&lt;/strong&gt;；读端则通过 &lt;code&gt;ChunkPruner&lt;/code&gt; 有序二分剪枝、&lt;code&gt;StripeStreams&lt;/code&gt; 接口抽象、&lt;code&gt;readWithVisitor&lt;/code&gt; 向量化过滤与 &lt;code&gt;lazyColumnIo&lt;/code&gt; 把无效字节挡在 I/O 与解码之外。&lt;/p&gt;
-
-&lt;p&gt;在 Velox 的端到端查询链路中，上层 &lt;code&gt;TableScan → HiveDataSource → FileSplitReader&lt;/code&gt; 负责把 SQL 谓词与投影编译成 &lt;code&gt;ScanSpec&lt;/code&gt; 并绑定 split（详见 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描&lt;/a&gt;），下层由具体格式 reader 接管字节读取、过滤下推与延迟物化；若希望与 Parquet 侧的 &lt;code&gt;PageReader&lt;/code&gt;、Dremel levels 及 &lt;code&gt;DirectCoalescedLoad&lt;/code&gt; 做横向对照，可配套阅读 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度&lt;/a&gt;。&lt;/p&gt;
-
-&lt;aside class=&#34;nimble-callout&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准：&lt;/strong&gt;本文全部路径、枚举、默认值与热路径 C++ 锚点均实核自 &lt;code&gt;velox-foundation/velox&lt;/code&gt; &lt;code&gt;origin/main&lt;/code&gt; 固定提交 &lt;a href=&#34;https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;（2026-12-28）。相对早期快照，已同步主干多项架构演进：&lt;code&gt;SlidingWindowMap&lt;/code&gt; 更名为 &lt;code&gt;MapWithOffsets&lt;/code&gt;（#20885）、&lt;code&gt;Writer::writeChunks()&lt;/code&gt; 流内分块并行编码（#21486）、&lt;code&gt;StripeStreams&lt;/code&gt; 接口与 &lt;code&gt;ChunkPruner&lt;/code&gt; 抽离及 &lt;code&gt;LoadedStripeStreams&lt;/code&gt; 零拷贝视图（#21522）、&lt;code&gt;PrefetchedStripe&lt;/code&gt; 条带预读（#21490）、&lt;code&gt;ChunkBoundaryOrder&lt;/code&gt; 有序块二分剪枝（#21151/#21152），以及 FSST 符号表跨块复用（#21468）与 AVX-512 压缩内核（#21488）。文中 Parquet 对照依据同一提交中的 &lt;code&gt;parquet.thrift&lt;/code&gt; 与普通未加密文件布局。&lt;/p&gt;
-&lt;/aside&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/09/19/nimble-design/&t=Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

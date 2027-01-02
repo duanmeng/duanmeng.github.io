@@ -1,195 +1,312 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.simd-filter-article) #header-post #toc .toc-level-2::before, body:has(.simd-filter-article) #toc-footer .toc-level-2::before { display: none; } .simd-filter-article [id] { scroll-margin-to">
-<meta property="og:type" content="article">
-<meta property="og:title" content="SIMD in Velox - BigintValuesUsingHashTable">
-<meta property="og:url" content="https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.simd-filter-article) #header-post #toc .toc-level-2::before, body:has(.simd-filter-article) #toc-footer .toc-level-2::before { display: none; } .simd-filter-article [id] { scroll-margin-to">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-in-velox-filter/representation.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-in-velox-filter/probe.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-in-velox-filter/wrap.svg">
-<meta property="article:published_time" content="2023-08-19T02:18:09.000Z">
-<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="velox">
-<meta property="article:tag" content="vectorized">
-<meta property="article:tag" content="data">
-<meta property="article:tag" content="C++">
-<meta property="article:tag" content="SIMD">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/simd-in-velox-filter/representation.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>SIMD in Velox - BigintValuesUsingHashTable</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="在现代列存分析引擎的扫描热循环里，执行一条 WHERE id IN (k1, ..., kM) 大值域稀疏整数过滤，CPU 面对的是一道尖锐的硬件剪刀差：一条 AVX2 256-bit 向量比较指令（ vpcmpeqq ）只需要 1 个时钟周期 ，而一次跌穿 L1/L2 缓存的指针追链（pointer chasing）要耗掉 40–200 个时钟周期 ，一次">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="SIMD in Velox - BigintValuesUsingHashTable | Macduan Notes">
+  <meta property="og:description" content="在现代列存分析引擎的扫描热循环里，执行一条 WHERE id IN (k1, ..., kM) 大值域稀疏整数过滤，CPU 面对的是一道尖锐的硬件剪刀差：一条 AVX2 256-bit 向量比较指令（ vpcmpeqq ）只需要 1 个时钟周期 ，而一次跌穿 L1/L2 缓存的指针追链（pointer chasing）要耗掉 40–200 个时钟周期 ，一次">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>SIMD in Velox - BigintValuesUsingHashTable | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2023/10/03/morsel-driven/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="SIMD in Velox - BigintValuesUsingHashTable">SIMD in Velox - BigintValuesUsingHashTable</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2023/06/05/presto-decade/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&text=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&is_video=false&description=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=SIMD in Velox - BigintValuesUsingHashTable&body=Check out this article: https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&name=SIMD in Velox - BigintValuesUsingHashTable&description="><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&t=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#entry-and-role"><span class="toc-number">1.</span> <span class="toc-text">1. 定位与调用入口：先选表示，再去虚化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#filter-family-role"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 在 common::Filter 家族中的位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#factory-selection"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 工厂 createBigintValuesFilter 的表示选择</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-hot-loop"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 扫描热循环入口、ScanSpec 集成与 testNull 边界分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#four-lane-end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 沙漏顶端：贯穿全文的 4-lane 追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#table-layout-and-invariants"><span class="toc-number">3.</span> <span class="toc-text">3. 表布局与不变量：装载率、乘法哈希、哨兵与 4 槽尾填充</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#low-load-factor"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 低装载率公式与高频 miss 假设</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#unsigned-mul-hash"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 无符号乘法哈希与 2 的幂掩码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-and-sorted-values"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 kEmptyMarker 哨兵撤离与排序后的 values_</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tail-padding-invariant"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 表尾 4 个 padding 为什么复制末槽而非表头</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#two-phase-simd-probe"><span class="toc-number">4.</span> <span class="toc-text">4. 两阶段 SIMD 探测逐行拆解与哨兵混合批缺陷</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-range-and-fallback"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 范围早退与哨兵回退（L1279–L1286）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-first-gather"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 第一阶段：首槽 maskGather 与 unresolved 切分（L1287–L1304）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-collision-loop"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 第二阶段：对齐落盘、连续加载与回绕（L1305–L1335）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-mixed-batch-boundary"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 05d349e1e 实查：混合 batch 含 kEmptyMarker 的边界缺陷</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#xsimd-to-avx2-and-width-bounds"><span class="toc-number">5.</span> <span class="toc-text">5. xsimd 到 AVX2 指令映射与多宽度 &#x2F; 跨架构边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#avx2-instruction-mapping"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 AVX2 指令映射、寄存器 lane 语义与微架构代价</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#int32-and-int16-overloads"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 int32 拆半扩展与 int16 标量回退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cross-arch-and-avx512-constraint"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 跨架构行为与 kPaddingElements &#x3D; 4 对 AVX-512 的真实约束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs-and-validation"><span class="toc-number">6.</span> <span class="toc-text">6. 设计取舍、缓存层级拐点与基准验证框架</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#representation-tradeoffs"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 Bitmask vs HashTable vs BloomFilter 的表示边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cache-and-hitrate-inflection"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Cache 驻留与命中率 &#x2F; 冲突率拐点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#test-and-benchmark-framework"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 FilterTest &#x2F; FilterBenchmark 覆盖维度与审视</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#further-reading"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 站内延伸阅读与参考资料</span></a></li></ol></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 14 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        SIMD in Velox - BigintValuesUsingHashTable
-    </h1>
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">SIMD in Velox - BigintValuesUsingHashTable</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2023-08-19T02:18:09.000Z" itemprop="datePublished">2023-08-19</time>
+      <span class="md-sep">·</span>
+      <span>10.2k 字（约 24 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2023-08-19T02:18:09.000Z" itemprop="datePublished">2023-08-19</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/velox/">#velox</a>
+          
+            <a class="md-meta-tag" href="/tags/vectorized/">#vectorized</a>
+          
+            <a class="md-meta-tag" href="/tags/data/">#data</a>
+          
+            <a class="md-meta-tag" href="/tags/C/">#C++</a>
+          
+            <a class="md-meta-tag" href="/tags/SIMD/">#SIMD</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/C/" rel="tag">C++</a>, <a class="tag-link-link" href="/tags/SIMD/" rel="tag">SIMD</a>, <a class="tag-link-link" href="/tags/data/" rel="tag">data</a>, <a class="tag-link-link" href="/tags/vectorized/" rel="tag">vectorized</a>, <a class="tag-link-link" href="/tags/velox/" rel="tag">velox</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     
@@ -952,172 +1069,64 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
 
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2026/12/28/nimble-encoding-index/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2026/05/30/velox-hash-table/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox HashTable</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#entry-and-role"><span class="toc-number">1.</span> <span class="toc-text">1. 定位与调用入口：先选表示，再去虚化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#filter-family-role"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 在 common::Filter 家族中的位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#factory-selection"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 工厂 createBigintValuesFilter 的表示选择</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-hot-loop"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 扫描热循环入口、ScanSpec 集成与 testNull 边界分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#four-lane-end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 沙漏顶端：贯穿全文的 4-lane 追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#table-layout-and-invariants"><span class="toc-number">3.</span> <span class="toc-text">3. 表布局与不变量：装载率、乘法哈希、哨兵与 4 槽尾填充</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#low-load-factor"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 低装载率公式与高频 miss 假设</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#unsigned-mul-hash"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 无符号乘法哈希与 2 的幂掩码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-and-sorted-values"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 kEmptyMarker 哨兵撤离与排序后的 values_</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tail-padding-invariant"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 表尾 4 个 padding 为什么复制末槽而非表头</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#two-phase-simd-probe"><span class="toc-number">4.</span> <span class="toc-text">4. 两阶段 SIMD 探测逐行拆解与哨兵混合批缺陷</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-range-and-fallback"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 范围早退与哨兵回退（L1279–L1286）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-first-gather"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 第一阶段：首槽 maskGather 与 unresolved 切分（L1287–L1304）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-collision-loop"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 第二阶段：对齐落盘、连续加载与回绕（L1305–L1335）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-mixed-batch-boundary"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 05d349e1e 实查：混合 batch 含 kEmptyMarker 的边界缺陷</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#xsimd-to-avx2-and-width-bounds"><span class="toc-number">5.</span> <span class="toc-text">5. xsimd 到 AVX2 指令映射与多宽度 &#x2F; 跨架构边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#avx2-instruction-mapping"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 AVX2 指令映射、寄存器 lane 语义与微架构代价</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#int32-and-int16-overloads"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 int32 拆半扩展与 int16 标量回退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cross-arch-and-avx512-constraint"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 跨架构行为与 kPaddingElements &#x3D; 4 对 AVX-512 的真实约束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs-and-validation"><span class="toc-number">6.</span> <span class="toc-text">6. 设计取舍、缓存层级拐点与基准验证框架</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#representation-tradeoffs"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 Bitmask vs HashTable vs BloomFilter 的表示边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cache-and-hitrate-inflection"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Cache 驻留与命中率 &#x2F; 冲突率拐点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#test-and-benchmark-framework"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 FilterTest &#x2F; FilterBenchmark 覆盖维度与审视</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#further-reading"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 站内延伸阅读与参考资料</span></a></li></ol></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&text=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&is_video=false&description=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=SIMD in Velox - BigintValuesUsingHashTable&body=Check out this article: https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&title=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&name=SIMD in Velox - BigintValuesUsingHashTable&description="><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2023/08/19/simd-in-velox-filter/&t=SIMD in Velox - BigintValuesUsingHashTable"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

@@ -1,252 +1,316 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.paimon-article) #header-post #toc .toc-level-2::before, body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; } .paimon-article { font-size: 16px; line-height: 1.9; ov">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描">
-<meta property="og:url" content="https://duanmeng.github.io/2027/01/02/velox-paimon-connector/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.paimon-article) #header-post #toc .toc-level-2::before, body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; } .paimon-article { font-size: 16px; line-height: 1.9; ov">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/five-layer-reader-stack.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/reader-base-triangle-and-skipping.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/handle-and-split-architecture.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/three-stage-filter-pipeline.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/split-reader-composition-and-mor.svg">
-<meta property="article:published_time" content="2027-01-02T06:00:00.000Z">
-<meta property="article:modified_time" content="2027-01-02T09:35:13.549Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="C++">
-<meta property="article:tag" content="Nimble">
-<meta property="article:tag" content="Velox">
-<meta property="article:tag" content="DataSource">
-<meta property="article:tag" content="Paimon">
-<meta property="article:tag" content="Lakehouse">
-<meta property="article:tag" content="Parquet">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/velox-paimon-connector/five-layer-reader-stack.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="Apache Paimon 原生连接器（ velox/connectors/paimon ）位于 Velox 通用文件扫描底座（ velox/connectors/common ）与多格式列存解码层（ velox/dwio ）之间，负责将 Paimon 的 Partition -&amp;gt; Bucket -&amp;gt; LSM-Tree 多文件可变表语义 接入 V">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描 | Macduan Notes">
+  <meta property="og:description" content="Apache Paimon 原生连接器（ velox/connectors/paimon ）位于 Velox 通用文件扫描底座（ velox/connectors/common ）与多格式列存解码层（ velox/dwio ）之间，负责将 Paimon 的 Partition -&amp;gt; Bucket -&amp;gt; LSM-Tree 多文件可变表语义 接入 V">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描">Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2026/12/28/nimble-encoding-index/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&text=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&is_video=false&description=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&body=Check out this article: https://duanmeng.github.io/2027/01/02/velox-paimon-connector/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&name=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&description=&lt;style&gt;
-body:has(.paimon-article) #header-post #toc .toc-level-2::before,
-body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; }
-.paimon-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
-.paimon-article h2 { margin-top: 2.75rem; scroll-margin-top: 84px; }
-.paimon-article h3 { margin-top: 1.9rem; scroll-margin-top: 84px; }
-.paimon-article h4 { margin-top: 1.4rem; scroll-margin-top: 84px; }
-.paimon-article p { margin: 1rem 0; }
-.paimon-article ul, .paimon-article ol { margin: .8rem 0 1.1rem; padding-left: 1.45rem; }
-.paimon-article li { margin: .32rem 0; }
-.paimon-article :not(pre) &gt; code { white-space: normal; overflow-wrap: anywhere; }
-.paimon-article .pm-toc { margin: 1.6rem 0 2.1rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
-.paimon-article .pm-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
-.paimon-article .pm-toc ol { margin: 0; padding-left: 1.1rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
-.paimon-article .pm-toc li { break-inside: avoid; list-style: none; margin: .26rem 0; }
-.paimon-article .pm-note { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.82; border-radius: 3px; }
-.paimon-article .pm-note p { margin: .35rem 0; }
-.paimon-article .pm-warn { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #fbf4ef; border-left: 3px solid #c2410c; color: #4a3b32; line-height: 1.82; border-radius: 3px; }
-.paimon-article .pm-warn p { margin: .35rem 0; }
-.paimon-article .pm-example { margin: 1.3rem 0 1.65rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.82; border-radius: 3px; }
-.paimon-article .pm-example p { margin: .35rem 0; }
-.paimon-article .doc-table { position: relative; max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
-article.post .paimon-article .doc-table &gt; table { display: table; border-collapse: collapse; width: 100%; max-width: none; min-width: 780px; font-size: 14px; line-height: 1.75; }
-.paimon-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
-.paimon-article th, .paimon-article td { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; min-width: 100px; }
-.paimon-article .blog-diagram { margin: 1.9rem 0; }
-.paimon-article .blog-diagram-scroll { position: relative; overflow-x: auto; max-width: 100%; background: #fff; }
-.paimon-article .blog-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; margin: 0; }
-.paimon-article .blog-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
-.paimon-article figcaption { font-size: 13px; color: #657386; margin-top: .65rem; line-height: 1.72; }
-.paimon-article .code-label { color: #6b665e; font-size: .84rem; font-weight: 600; margin: 1.25rem 0 .38rem; }
-.paimon-article pre { max-width: 100%; overflow-x: auto; font-size: 13.8px; line-height: 1.72; }
-.paimon-article pre code { font-family: &#34;JetBrains Mono&#34;, &#34;DejaVu Sans Mono&#34;, SFMono-Regular, Consolas, Menlo, monospace; white-space: pre; word-break: normal; overflow-wrap: normal; }
-@media (max-width: 720px) {
-  .paimon-article { font-size: 15px; }
-  .paimon-article .pm-toc ol { columns: 1; }
-  article.post .paimon-article .doc-table &gt; table { font-size: 13px; }
-}
-@media print {
-  .paimon-article .blog-diagram img,
-  article.post .paimon-article .doc-table &gt; table { min-width: 0; }
-}
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body paimon-article&#34;&gt;
-
-&lt;p&gt;Apache Paimon 原生连接器（&lt;code&gt;velox/connectors/paimon&lt;/code&gt;）位于 Velox 通用文件扫描底座（&lt;code&gt;velox/connectors/common&lt;/code&gt;）与多格式列存解码层（&lt;code&gt;velox/dwio&lt;/code&gt;）之间，负责将 Paimon 的 &lt;strong&gt;&lt;code&gt;Partition -&amp;gt; Bucket -&amp;gt; LSM-Tree&lt;/code&gt; 多文件可变表语义&lt;/strong&gt;接入 Velox 向量化扫描管线。它需要正面化解一对尖锐的系统级矛盾：物理存储侧，单个 Paimon 分桶（Bucket）往往跨越多个 LSM 层级文件，同时混杂跨文件同主键覆写、行内逻辑撤回（&lt;code&gt;-D&lt;/code&gt; / &lt;code&gt;-U&lt;/code&gt;）、旁路 &lt;code&gt;.index&lt;/code&gt; 位置删除向量（Deletion Vector）、单分片内多格式混排（Parquet / Nimble / ORC）以及历史多版本 Schema 演化；执行引擎侧，Velox 扫描热路径又要求尽可能在单文件内部完成 Footer 整文件跳过、RowGroup / Stripe / Chunk 物理跳块、分区列 &lt;strong&gt;0 字节磁盘 I/O&lt;/strong&gt; 的 &lt;code&gt;ConstantVector&lt;/code&gt; 注入，以及非过滤宽列仅对最终幸存行按需点读的 &lt;code&gt;LazyVector&lt;/code&gt; 延迟物化。&lt;/p&gt;
-
-&lt;p&gt;如果直接在连接器层把一个 Bucket 的所有文件全部全列读入内存、合并后再做过滤投影，列存选择性解码与延迟物化的物理带宽收益会荡然无存；反过来，如果不区分表类型粗暴地把非主键过滤条件下推到单文件内部，主键表新层级中的更新或删除行一旦被提前滤除，老层级里的过期记录就会“僵尸复活”，直接破坏查询正确性。因此，Velox Paimon Connector 的&lt;strong&gt;唯一架构主轴&lt;/strong&gt;非常清晰：&lt;strong&gt;在严格守住 LSM 跨文件合并语义与 Schema 演化正确性边界的前提下，通过零耦合的分层契约与组合式 &lt;code&gt;SplitReader&lt;/code&gt;，把每一个可直读或已完成键归并的物理文件重新压回单文件选择性解码与延迟物化快路径&lt;/strong&gt;。&lt;/p&gt;
-
-&lt;div class=&#34;pm-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准、演进脉络与系列导航&lt;/strong&gt;：本文类层次、结构体成员与源码链接均核对自 Velox &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;（涵盖 &lt;code&gt;#19652&lt;/code&gt; 多文件读取原型、&lt;code&gt;#19694&lt;/code&gt; &lt;code&gt;FileScanState&lt;/code&gt; 抽离、&lt;code&gt;#19729&lt;/code&gt; 原生 &lt;code&gt;PaimonTableHandle&lt;/code&gt;、&lt;code&gt;#19802&lt;/code&gt; &lt;code&gt;FileTableHandle&lt;/code&gt; 公共契约下沉、&lt;code&gt;#19978/#20046/#20112&lt;/code&gt; 通用扫描底座独立于 Hive，以及最新合入的 &lt;code&gt;#21456&lt;/code&gt; Field ID 绑定、&lt;code&gt;#21465&lt;/code&gt; 嵌套缺列 &lt;code&gt;ROW&lt;/code&gt; 置空、&lt;code&gt;#21472/#21526&lt;/code&gt; 历史 Schema 列类型转换与 &lt;code&gt;#21530/#21531&lt;/code&gt; &lt;code&gt;audit_log&lt;/code&gt; 系统列读取），并同步涵盖紧随其后的 &lt;code&gt;connector::SplitReader&lt;/code&gt; 零状态接口抽离与扁平组合重构（&lt;code&gt;7a02a8ddee9d&lt;/code&gt;）。为便于读者对照演进前后的真实工程动机，文中在涉及多文件桥接与 &lt;code&gt;SplitReader&lt;/code&gt; 层次处均完整保留了继承期与组合期的对比剖析。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;关联阅读&lt;/strong&gt;：通用多 Connector 扫描主干见 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;《Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描》&lt;/a&gt;；Parquet 页级选择性解码见 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;《Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度》&lt;/a&gt;；Nimble 容器布局与五层索引体系见 &lt;a href=&#34;/2026/09/19/nimble-design/&#34;&gt;《Nimble 设计解读》&lt;/a&gt; 与 &lt;a href=&#34;/2026/12/28/nimble-encoding-index/&#34;&gt;《Nimble 内核深潜》&lt;/a&gt;。&lt;/p&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&t=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#ch1-five-readers"><span class="toc-number">1.</span> <span class="toc-text">1. 全局执行链路与最易混淆的“五层 Reader”彻底辨析</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-1-ownership-chain"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 从 TableScanNode 到磁盘字节的完整对象持有链</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-2-five-readers"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 五层 Reader 深度辨析与“先验 Footer、后建游标”两阶段协议</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-3-reader-base-triangle"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 同名防混淆：FileSplitReader::baseReader_ 与 DWIO 内部 readerBase_ 的三角共享机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-4-autonomous-block-skipping"><span class="toc-number">1.4.</span> <span class="toc-text">1.4 文件内物理跳块（RowGroup &#x2F; Stripe &#x2F; ClusterIndex &#x2F; Chunk）：100% 自治于 baseRowReader_</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.4.1.</span> <span class="toc-text">（1）Parquet 代表实现（ParquetRowReader）：构造期一次性 RowGroup 裁剪与 Thrift 内存即时归还</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.4.2.</span> <span class="toc-text">（2）Nimble 代表实现（SelectiveNimbleRowReader）：跨构造期、切 Stripe 期与动态过滤期的三级跳块</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch2-e2e-walkthroughs"><span class="toc-number">2.</span> <span class="toc-text">2. 两条端到端（E2E）SQL 读取全链路代码级推演</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-1-e2e-append-only"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 推演一：多文件异构格式 + Deletion Vector 的 Append-Only 表扫描</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-2-e2e-mor"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 推演二：多文件 Primary-Key 表 Merge-on-Read（防“僵尸行复活”）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch3-table-handle"><span class="toc-number">3.</span> <span class="toc-text">3. 为什么要抽象 FileTableHandle 与 PaimonTableHandle？</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-1-cardinality-gap"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 第一层：1 vs 10,000+ 的基数鸿沟：为什么不能把表元数据塞进 Split？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-2-file-table-handle"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 第二层：为什么要在基类抽离通用的 connector::FileTableHandle？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-3-why-not-inherit-hive"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 第三层：为什么 PaimonTableHandle 绝对不能继承 HiveTableHandle？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-4-covariance-and-serde"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 第四层：#19802 实体基类下沉中的两个 C++ 兼容性技巧</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch4-column-handle"><span class="toc-number">4.</span> <span class="toc-text">4. FileColumnHandle 与 PaimonColumnHandle 的五项运行时职责</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-1-alias-and-field-id"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 职责一：解耦“算子输出别名”与“表物理列名 + 永久 Field ID”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-2-six-way-routing"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 职责二：按 ColumnType 执行 6 路物理取值分流（分区列 0 字节磁盘读）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-3-filter-only-columns"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 职责三：为“仅过滤不输出（Filter-Only）”列补齐元数据闭环</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-4-subfields-vs-extractions"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 职责四：驱动复杂类型（ROW &#x2F; MAP &#x2F; ARRAY）的保型裁剪与变型抽取</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-5-post-processor"><span class="toc-number">4.5.</span> <span class="toc-text">4.5 职责五：挂载扫描后原地向量转换钩子 postProcessor_</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch5-split-and-dv"><span class="toc-number">5.</span> <span class="toc-text">5. PaimonConnectorSplit 多文件防线、Deletion Vector 与 Schema 演化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-1-why-not-file-split"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 为什么 PaimonConnectorSplit 拒绝继承单文件 FileConnectorSplit？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-2-three-safety-lines"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 多文件生命周期的“三道安全防线”（含单文件引子桥接到直持演进）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-3-deletion-vector"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 外挂 PaimonDeletionFile 二进制帧结构与零展开跳行机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-4-schema-evolution"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 逐文件 Schema Evolution、嵌套缺列置空与读后类型转换闭环</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch6-filters-and-evaluator"><span class="toc-number">6.</span> <span class="toc-text">6. ExpressionEvaluator 四点驱动与三级物理过滤流水线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-1-expression-evaluator"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 core::ExpressionEvaluator 的解耦动机、生成坐标与 4 个精确调用点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-2-three-filter-gates"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 subfieldFilters、remainingFilter 与 DynamicFilter 的三级关卡协同账本</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch7-split-reader-mor"><span class="toc-number">7.</span> <span class="toc-text">7. SplitReader 扁平组合演进与三路读取 &#x2F; MOR 败者树全景</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-1-inheritance-to-composition"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 架构演进深潜：为什么从“三层单文件继承”走向“零状态接口 + 扁平组合”？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-2-layer-by-layer-members"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 各层真实 C++ 状态成员与核心算法全拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.1.</span> <span class="toc-text">（1）零状态协议 connector::SplitReader 与通用单文件底座 connector::FileSplitReader</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.2.</span> <span class="toc-text">（2）Paimon 单物理文件叶子层 PaimonFileReader final</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.3.</span> <span class="toc-text">（3）路径 A：串行多文件直读引擎 PaimonSplitReader final</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.4.</span> <span class="toc-text">（4）MOR 公共多路有序流底座：PaimonMergeLayout、PaimonMergeStream 与内联比较加速</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.5.</span> <span class="toc-text">（5）路径 B：二阶段位图 MOR 引擎 PaimonMergeSplitReader final（deduplicate &#x2F; first-row）</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.6.</span> <span class="toc-text">（6）路径 C：流式列合成 MOR 引擎 PaimonFieldMergeSplitReader final（partial-update &#x2F; aggregation）</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-3-design-tradeoffs-summary"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 深模块与接缝标尺下的核心设计不变量与工程取舍</span></a></li></ol></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 10 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描
-    </h1>
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2027-01-02T06:00:00.000Z" itemprop="datePublished">2027-01-02</time>
+      <span class="md-sep">·</span>
+      <span>17.0k 字（约 40 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2027-01-02T06:00:00.000Z" itemprop="datePublished">2027-01-02</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/C/">#C++</a>
+          
+            <a class="md-meta-tag" href="/tags/Nimble/">#Nimble</a>
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+            <a class="md-meta-tag" href="/tags/DataSource/">#DataSource</a>
+          
+            <a class="md-meta-tag" href="/tags/Paimon/">#Paimon</a>
+          
+            <a class="md-meta-tag" href="/tags/Lakehouse/">#Lakehouse</a>
+          
+            <a class="md-meta-tag" href="/tags/Parquet/">#Parquet</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/C/" rel="tag">C++</a>, <a class="tag-link-link" href="/tags/DataSource/" rel="tag">DataSource</a>, <a class="tag-link-link" href="/tags/Lakehouse/" rel="tag">Lakehouse</a>, <a class="tag-link-link" href="/tags/Nimble/" rel="tag">Nimble</a>, <a class="tag-link-link" href="/tags/Paimon/" rel="tag">Paimon</a>, <a class="tag-link-link" href="/tags/Parquet/" rel="tag">Parquet</a>, <a class="tag-link-link" href="/tags/Velox/" rel="tag">Velox</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     
@@ -1145,225 +1209,64 @@ PaimonFileReader::~<span class="built_in">PaimonFileReader</span>() {
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2026/09/29/velox-hive-data-source/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox HiveDataSource：从查询语义到文件扫描</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2026/09/26/velox-parquet-selective-reader/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#ch1-five-readers"><span class="toc-number">1.</span> <span class="toc-text">1. 全局执行链路与最易混淆的“五层 Reader”彻底辨析</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-1-ownership-chain"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 从 TableScanNode 到磁盘字节的完整对象持有链</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-2-five-readers"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 五层 Reader 深度辨析与“先验 Footer、后建游标”两阶段协议</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-3-reader-base-triangle"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 同名防混淆：FileSplitReader::baseReader_ 与 DWIO 内部 readerBase_ 的三角共享机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-4-autonomous-block-skipping"><span class="toc-number">1.4.</span> <span class="toc-text">1.4 文件内物理跳块（RowGroup &#x2F; Stripe &#x2F; ClusterIndex &#x2F; Chunk）：100% 自治于 baseRowReader_</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.4.1.</span> <span class="toc-text">（1）Parquet 代表实现（ParquetRowReader）：构造期一次性 RowGroup 裁剪与 Thrift 内存即时归还</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.4.2.</span> <span class="toc-text">（2）Nimble 代表实现（SelectiveNimbleRowReader）：跨构造期、切 Stripe 期与动态过滤期的三级跳块</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch2-e2e-walkthroughs"><span class="toc-number">2.</span> <span class="toc-text">2. 两条端到端（E2E）SQL 读取全链路代码级推演</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-1-e2e-append-only"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 推演一：多文件异构格式 + Deletion Vector 的 Append-Only 表扫描</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-2-e2e-mor"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 推演二：多文件 Primary-Key 表 Merge-on-Read（防“僵尸行复活”）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch3-table-handle"><span class="toc-number">3.</span> <span class="toc-text">3. 为什么要抽象 FileTableHandle 与 PaimonTableHandle？</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-1-cardinality-gap"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 第一层：1 vs 10,000+ 的基数鸿沟：为什么不能把表元数据塞进 Split？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-2-file-table-handle"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 第二层：为什么要在基类抽离通用的 connector::FileTableHandle？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-3-why-not-inherit-hive"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 第三层：为什么 PaimonTableHandle 绝对不能继承 HiveTableHandle？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-4-covariance-and-serde"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 第四层：#19802 实体基类下沉中的两个 C++ 兼容性技巧</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch4-column-handle"><span class="toc-number">4.</span> <span class="toc-text">4. FileColumnHandle 与 PaimonColumnHandle 的五项运行时职责</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-1-alias-and-field-id"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 职责一：解耦“算子输出别名”与“表物理列名 + 永久 Field ID”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-2-six-way-routing"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 职责二：按 ColumnType 执行 6 路物理取值分流（分区列 0 字节磁盘读）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-3-filter-only-columns"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 职责三：为“仅过滤不输出（Filter-Only）”列补齐元数据闭环</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-4-subfields-vs-extractions"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 职责四：驱动复杂类型（ROW &#x2F; MAP &#x2F; ARRAY）的保型裁剪与变型抽取</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-5-post-processor"><span class="toc-number">4.5.</span> <span class="toc-text">4.5 职责五：挂载扫描后原地向量转换钩子 postProcessor_</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch5-split-and-dv"><span class="toc-number">5.</span> <span class="toc-text">5. PaimonConnectorSplit 多文件防线、Deletion Vector 与 Schema 演化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-1-why-not-file-split"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 为什么 PaimonConnectorSplit 拒绝继承单文件 FileConnectorSplit？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-2-three-safety-lines"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 多文件生命周期的“三道安全防线”（含单文件引子桥接到直持演进）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-3-deletion-vector"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 外挂 PaimonDeletionFile 二进制帧结构与零展开跳行机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-4-schema-evolution"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 逐文件 Schema Evolution、嵌套缺列置空与读后类型转换闭环</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch6-filters-and-evaluator"><span class="toc-number">6.</span> <span class="toc-text">6. ExpressionEvaluator 四点驱动与三级物理过滤流水线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-1-expression-evaluator"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 core::ExpressionEvaluator 的解耦动机、生成坐标与 4 个精确调用点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-2-three-filter-gates"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 subfieldFilters、remainingFilter 与 DynamicFilter 的三级关卡协同账本</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch7-split-reader-mor"><span class="toc-number">7.</span> <span class="toc-text">7. SplitReader 扁平组合演进与三路读取 &#x2F; MOR 败者树全景</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-1-inheritance-to-composition"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 架构演进深潜：为什么从“三层单文件继承”走向“零状态接口 + 扁平组合”？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-2-layer-by-layer-members"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 各层真实 C++ 状态成员与核心算法全拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.1.</span> <span class="toc-text">（1）零状态协议 connector::SplitReader 与通用单文件底座 connector::FileSplitReader</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.2.</span> <span class="toc-text">（2）Paimon 单物理文件叶子层 PaimonFileReader final</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.3.</span> <span class="toc-text">（3）路径 A：串行多文件直读引擎 PaimonSplitReader final</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.4.</span> <span class="toc-text">（4）MOR 公共多路有序流底座：PaimonMergeLayout、PaimonMergeStream 与内联比较加速</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.5.</span> <span class="toc-text">（5）路径 B：二阶段位图 MOR 引擎 PaimonMergeSplitReader final（deduplicate &#x2F; first-row）</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.6.</span> <span class="toc-text">（6）路径 C：流式列合成 MOR 引擎 PaimonFieldMergeSplitReader final（partial-update &#x2F; aggregation）</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-3-design-tradeoffs-summary"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 深模块与接缝标尺下的核心设计不变量与工程取舍</span></a></li></ol></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&text=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&is_video=false&description=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&body=Check out this article: https://duanmeng.github.io/2027/01/02/velox-paimon-connector/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&name=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&description=&lt;style&gt;
-body:has(.paimon-article) #header-post #toc .toc-level-2::before,
-body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; }
-.paimon-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
-.paimon-article h2 { margin-top: 2.75rem; scroll-margin-top: 84px; }
-.paimon-article h3 { margin-top: 1.9rem; scroll-margin-top: 84px; }
-.paimon-article h4 { margin-top: 1.4rem; scroll-margin-top: 84px; }
-.paimon-article p { margin: 1rem 0; }
-.paimon-article ul, .paimon-article ol { margin: .8rem 0 1.1rem; padding-left: 1.45rem; }
-.paimon-article li { margin: .32rem 0; }
-.paimon-article :not(pre) &gt; code { white-space: normal; overflow-wrap: anywhere; }
-.paimon-article .pm-toc { margin: 1.6rem 0 2.1rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
-.paimon-article .pm-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
-.paimon-article .pm-toc ol { margin: 0; padding-left: 1.1rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
-.paimon-article .pm-toc li { break-inside: avoid; list-style: none; margin: .26rem 0; }
-.paimon-article .pm-note { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.82; border-radius: 3px; }
-.paimon-article .pm-note p { margin: .35rem 0; }
-.paimon-article .pm-warn { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #fbf4ef; border-left: 3px solid #c2410c; color: #4a3b32; line-height: 1.82; border-radius: 3px; }
-.paimon-article .pm-warn p { margin: .35rem 0; }
-.paimon-article .pm-example { margin: 1.3rem 0 1.65rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.82; border-radius: 3px; }
-.paimon-article .pm-example p { margin: .35rem 0; }
-.paimon-article .doc-table { position: relative; max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
-article.post .paimon-article .doc-table &gt; table { display: table; border-collapse: collapse; width: 100%; max-width: none; min-width: 780px; font-size: 14px; line-height: 1.75; }
-.paimon-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
-.paimon-article th, .paimon-article td { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; min-width: 100px; }
-.paimon-article .blog-diagram { margin: 1.9rem 0; }
-.paimon-article .blog-diagram-scroll { position: relative; overflow-x: auto; max-width: 100%; background: #fff; }
-.paimon-article .blog-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; margin: 0; }
-.paimon-article .blog-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
-.paimon-article figcaption { font-size: 13px; color: #657386; margin-top: .65rem; line-height: 1.72; }
-.paimon-article .code-label { color: #6b665e; font-size: .84rem; font-weight: 600; margin: 1.25rem 0 .38rem; }
-.paimon-article pre { max-width: 100%; overflow-x: auto; font-size: 13.8px; line-height: 1.72; }
-.paimon-article pre code { font-family: &#34;JetBrains Mono&#34;, &#34;DejaVu Sans Mono&#34;, SFMono-Regular, Consolas, Menlo, monospace; white-space: pre; word-break: normal; overflow-wrap: normal; }
-@media (max-width: 720px) {
-  .paimon-article { font-size: 15px; }
-  .paimon-article .pm-toc ol { columns: 1; }
-  article.post .paimon-article .doc-table &gt; table { font-size: 13px; }
-}
-@media print {
-  .paimon-article .blog-diagram img,
-  article.post .paimon-article .doc-table &gt; table { min-width: 0; }
-}
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body paimon-article&#34;&gt;
-
-&lt;p&gt;Apache Paimon 原生连接器（&lt;code&gt;velox/connectors/paimon&lt;/code&gt;）位于 Velox 通用文件扫描底座（&lt;code&gt;velox/connectors/common&lt;/code&gt;）与多格式列存解码层（&lt;code&gt;velox/dwio&lt;/code&gt;）之间，负责将 Paimon 的 &lt;strong&gt;&lt;code&gt;Partition -&amp;gt; Bucket -&amp;gt; LSM-Tree&lt;/code&gt; 多文件可变表语义&lt;/strong&gt;接入 Velox 向量化扫描管线。它需要正面化解一对尖锐的系统级矛盾：物理存储侧，单个 Paimon 分桶（Bucket）往往跨越多个 LSM 层级文件，同时混杂跨文件同主键覆写、行内逻辑撤回（&lt;code&gt;-D&lt;/code&gt; / &lt;code&gt;-U&lt;/code&gt;）、旁路 &lt;code&gt;.index&lt;/code&gt; 位置删除向量（Deletion Vector）、单分片内多格式混排（Parquet / Nimble / ORC）以及历史多版本 Schema 演化；执行引擎侧，Velox 扫描热路径又要求尽可能在单文件内部完成 Footer 整文件跳过、RowGroup / Stripe / Chunk 物理跳块、分区列 &lt;strong&gt;0 字节磁盘 I/O&lt;/strong&gt; 的 &lt;code&gt;ConstantVector&lt;/code&gt; 注入，以及非过滤宽列仅对最终幸存行按需点读的 &lt;code&gt;LazyVector&lt;/code&gt; 延迟物化。&lt;/p&gt;
-
-&lt;p&gt;如果直接在连接器层把一个 Bucket 的所有文件全部全列读入内存、合并后再做过滤投影，列存选择性解码与延迟物化的物理带宽收益会荡然无存；反过来，如果不区分表类型粗暴地把非主键过滤条件下推到单文件内部，主键表新层级中的更新或删除行一旦被提前滤除，老层级里的过期记录就会“僵尸复活”，直接破坏查询正确性。因此，Velox Paimon Connector 的&lt;strong&gt;唯一架构主轴&lt;/strong&gt;非常清晰：&lt;strong&gt;在严格守住 LSM 跨文件合并语义与 Schema 演化正确性边界的前提下，通过零耦合的分层契约与组合式 &lt;code&gt;SplitReader&lt;/code&gt;，把每一个可直读或已完成键归并的物理文件重新压回单文件选择性解码与延迟物化快路径&lt;/strong&gt;。&lt;/p&gt;
-
-&lt;div class=&#34;pm-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准、演进脉络与系列导航&lt;/strong&gt;：本文类层次、结构体成员与源码链接均核对自 Velox &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;（涵盖 &lt;code&gt;#19652&lt;/code&gt; 多文件读取原型、&lt;code&gt;#19694&lt;/code&gt; &lt;code&gt;FileScanState&lt;/code&gt; 抽离、&lt;code&gt;#19729&lt;/code&gt; 原生 &lt;code&gt;PaimonTableHandle&lt;/code&gt;、&lt;code&gt;#19802&lt;/code&gt; &lt;code&gt;FileTableHandle&lt;/code&gt; 公共契约下沉、&lt;code&gt;#19978/#20046/#20112&lt;/code&gt; 通用扫描底座独立于 Hive，以及最新合入的 &lt;code&gt;#21456&lt;/code&gt; Field ID 绑定、&lt;code&gt;#21465&lt;/code&gt; 嵌套缺列 &lt;code&gt;ROW&lt;/code&gt; 置空、&lt;code&gt;#21472/#21526&lt;/code&gt; 历史 Schema 列类型转换与 &lt;code&gt;#21530/#21531&lt;/code&gt; &lt;code&gt;audit_log&lt;/code&gt; 系统列读取），并同步涵盖紧随其后的 &lt;code&gt;connector::SplitReader&lt;/code&gt; 零状态接口抽离与扁平组合重构（&lt;code&gt;7a02a8ddee9d&lt;/code&gt;）。为便于读者对照演进前后的真实工程动机，文中在涉及多文件桥接与 &lt;code&gt;SplitReader&lt;/code&gt; 层次处均完整保留了继承期与组合期的对比剖析。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;关联阅读&lt;/strong&gt;：通用多 Connector 扫描主干见 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;《Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描》&lt;/a&gt;；Parquet 页级选择性解码见 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;《Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度》&lt;/a&gt;；Nimble 容器布局与五层索引体系见 &lt;a href=&#34;/2026/09/19/nimble-design/&#34;&gt;《Nimble 设计解读》&lt;/a&gt; 与 &lt;a href=&#34;/2026/12/28/nimble-encoding-index/&#34;&gt;《Nimble 内核深潜》&lt;/a&gt;。&lt;/p&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&t=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

@@ -1,244 +1,306 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.task-driver-article) #header-post #toc .toc-level-2::before, body:has(.task-driver-article) #toc-footer .toc-level-2::before { display: none; } .task-driver-article h2 { margin-top: 2.5rem;">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Velox Task &amp; Driver">
-<meta property="og:url" content="https://duanmeng.github.io/2026/03/13/velox-task-driver/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.task-driver-article) #header-post #toc .toc-level-2::before, body:has(.task-driver-article) #toc-footer .toc-level-2::before { display: none; } .task-driver-article h2 { margin-top: 2.5rem;">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-task-driver/architecture.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-task-driver/batch-sequence.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-task-driver/driver-states.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-task-driver/wakeup-sequence.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-task-driver/off-thread-on-thread.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-task-driver/task-states.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-task-driver/ownership.svg">
-<meta property="article:published_time" content="2026-03-13T04:22:17.000Z">
-<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="QueryExecution">
-<meta property="article:tag" content="Velox">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/velox-task-driver/architecture.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Velox Task &amp; Driver</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="在一台 64 核分析型数据库 Worker 节点上，同一时刻往往并发跑着数十个查询片段（ Task ），每个 Task 拆成多条 Pipeline ，每条 Pipeline 再开出 4–16 个逻辑执行流（ Driver ），加起来动辄达到 数百到上千个并发流 。但 CPU 线程池（ folly::Executor ）规模必须锚定在物理核数附近（64–128">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox Task &amp; Driver | Macduan Notes">
+  <meta property="og:description" content="在一台 64 核分析型数据库 Worker 节点上，同一时刻往往并发跑着数十个查询片段（ Task ），每个 Task 拆成多条 Pipeline ，每条 Pipeline 再开出 4–16 个逻辑执行流（ Driver ），加起来动辄达到 数百到上千个并发流 。但 CPU 线程池（ folly::Executor ）规模必须锚定在物理核数附近（64–128">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox Task &amp; Driver | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2026/05/30/velox-hash-table/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Velox Task &amp; Driver">Velox Task &amp; Driver</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2026/03/02/velox-memory-pool-arbitration/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/03/13/velox-task-driver/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&text=Velox Task &amp; Driver"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&is_video=false&description=Velox Task &amp; Driver"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Task &amp; Driver&body=Check out this article: https://duanmeng.github.io/2026/03/13/velox-task-driver/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&name=Velox Task &amp; Driver&description=&lt;style&gt;
-body:has(.task-driver-article) #header-post #toc .toc-level-2::before,
-body:has(.task-driver-article) #toc-footer .toc-level-2::before { display: none; }
-.task-driver-article h2 { margin-top: 2.5rem; scroll-margin-top: 84px; }
-.task-driver-article h3 { margin-top: 1.8rem; scroll-margin-top: 84px; }
-.task-driver-article .td-toc { margin: 1.5rem 0 2rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
-.task-driver-article .td-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
-.task-driver-article .td-toc ol { margin: 0; padding-left: 1.35rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
-.task-driver-article .td-toc li { break-inside: avoid; list-style: none; margin: .22rem 0; }
-.task-driver-article .td-note { margin: 1.25rem 0 1.55rem; padding: .9rem 1.15rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.8; }
-.task-driver-article .td-note p { margin: .32rem 0; }
-.task-driver-article .td-example-box { margin: 1.25rem 0 1.6rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.8; }
-.task-driver-article .td-example-box p { margin: .32rem 0; }
-.task-driver-article .td-details { margin: 1.25rem 0 1.55rem; padding: .75rem 1.1rem; background: #faf8f4; border: 1px solid #e3ddd2; border-radius: 6px; }
-.task-driver-article .td-details &gt; summary { cursor: pointer; font-weight: 600; color: #3a5468; line-height: 1.6; }
-.task-driver-article .td-details[open] &gt; summary { margin-bottom: .75rem; padding-bottom: .5rem; border-bottom: 1px solid #e6e0d6; }
-.task-driver-article .td-figure { margin: 1.85rem 0; }
-.task-driver-article .td-diagram-scroll { max-width: 100%; overflow-x: auto; }
-.task-driver-article .td-diagram-scroll img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
-.task-driver-article .td-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
-.task-driver-article figcaption { margin-top: .6rem; color: #706B63; font-size: 13px; line-height: 1.7; }
-.task-driver-article .tbl-wrap { max-width: 100%; overflow-x: auto; margin: 1.4rem 0; }
-.task-driver-article .tbl-wrap table { width: 100%; min-width: 680px; border-collapse: collapse; table-layout: auto; }
-.task-driver-article .tbl-wrap td,
-.task-driver-article .tbl-wrap th { min-width: 115px; white-space: normal; word-break: normal; vertical-align: top; }
-.task-driver-article .td-code-label { color: #777169; font-size: .8rem; margin: 1.15rem 0 .35rem; }
-.task-driver-article pre { max-width: 100%; overflow-x: auto; }
-.task-driver-article code { overflow-wrap: anywhere; }
-.task-driver-article pre code { overflow-wrap: normal; }
-.task-driver-article .td-legacy-anchor { display: block; height: 0; scroll-margin-top: 84px; }
-@media (max-width: 720px) { .task-driver-article .td-toc ol { columns: 1; } }
-@media print { .task-driver-article .td-diagram-scroll img, .task-driver-article .tbl-wrap table { min-width: 0; } }
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body task-driver-article&#34;&gt;
-
-&lt;p&gt;在一台 64 核分析型数据库 Worker 节点上，同一时刻往往并发跑着数十个查询片段（&lt;code&gt;Task&lt;/code&gt;），每个 &lt;code&gt;Task&lt;/code&gt; 拆成多条 &lt;code&gt;Pipeline&lt;/code&gt;，每条 &lt;code&gt;Pipeline&lt;/code&gt; 再开出 4–16 个逻辑执行流（&lt;code&gt;Driver&lt;/code&gt;），加起来动辄达到&lt;strong&gt;数百到上千个并发流&lt;/strong&gt;。但 CPU 线程池（&lt;code&gt;folly::Executor&lt;/code&gt;）规模必须锚定在物理核数附近（64–128 线程），因为线程过多会被 1–8 MiB/线程的栈内存、上下文切换和 L1/L2 缓存颠簸拖垮。&lt;/p&gt;
-
-&lt;p&gt;由此立住 Velox Task/Driver 调度引擎的&lt;strong&gt;唯一物理主轴&lt;/strong&gt;：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;固定 CPU 线程池 × 毫秒级阻塞的 M:N 死锁悬崖&lt;/strong&gt;：等对象存储 Split、等远端 Shuffle 页、等 &lt;code&gt;HashBuild&lt;/code&gt; 建表或等下游消费 &lt;code&gt;OutputBuffer&lt;/code&gt;，单次等待长达 &lt;strong&gt;1 ms–10 s（10⁶–10¹⁰ cycles）&lt;/strong&gt;。在 64 线程的固定池里，只要有 64 个 &lt;code&gt;HashProbe&lt;/code&gt; 直接同步 &lt;code&gt;condvar.wait()&lt;/code&gt; 睡死在线程上，排在同一个线程池里的 &lt;code&gt;HashBuild&lt;/code&gt; 连 CPU 都抢不到，整台 Worker 立刻陷入 &lt;strong&gt;0% CPU 自死锁&lt;/strong&gt;。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;向量化批次 L2/L3 缓存热度 × 中间内存水位&lt;/strong&gt;：一批 1,024–4,096 行的列式向量（&lt;code&gt;RowVectorPtr&lt;/code&gt;）通常占 &lt;strong&gt;64–512 KiB&lt;/strong&gt;，刚产出时热腾腾地躺在单核 L2（256 KiB–1 MiB）里。若上游不顾下游是否排空就以 GB/s 持续吐批，几秒内就会把中间队列撑爆到几十 GiB 触发 OOM、把热向量挤出 L2/L3 跌回 DRAM（200–300 cycles/miss），还会让底层文件 Reader 提前翻页踩坏尚未加载的 &lt;code&gt;LazyVector&lt;/code&gt;。&lt;/li&gt;
-&lt;/ul&gt;
-
-&lt;p&gt;Velox 的整套 &lt;code&gt;Task&lt;/code&gt; / &lt;code&gt;Driver&lt;/code&gt; 设计正是这条物理主轴的三项必然推论：&lt;strong&gt;① 单栈帧 Push-Based（需求门控推送）主循环&lt;/strong&gt;，消除深调用栈以实现无栈挂起，并从下游倒扫、刚推批就紧盯下游排空以保住 L2/L3 热度；&lt;strong&gt;② 三层内生反压&lt;/strong&gt;，从单 Pipeline &lt;code&gt;needsInput()==false&lt;/code&gt;、跨 Pipeline 32 MiB &lt;code&gt;LocalExchangeQueue&lt;/code&gt; 到跨 Task 32 MiB &lt;code&gt;OutputBuffer&lt;/code&gt; 一路稳压回源头；&lt;strong&gt;③ Off-the-Thread 异步状态机 + Future/Promise 统一管理&lt;/strong&gt;，微秒级归还 OS 线程，靠锁外 RAII 兑现杜绝 AB-BA 死锁，并以 &lt;code&gt;Task::terminate()&lt;/code&gt; 总清算杜绝僵尸 Task 泄漏。&lt;/p&gt;
-
-&lt;div class=&#34;td-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准与阅读说明&lt;/strong&gt;：全文对照 Velox &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/963b0f74f559ba732fb14277908c67f3854c4bbf&#34;&gt;&lt;code&gt;963b0f74f&lt;/code&gt;&lt;/a&gt; 逐行核对并固定链接，采用&lt;strong&gt;沙漏结构（Hourglass E2E）&lt;/strong&gt;组织，7 张架构/时序/状态 SVG 与正文逐拍咬合。单机调度之外的主题见站内专文：&lt;a href=&#34;/2024/07/30/velox-query/&#34;&gt;Presto Worker Task 调度&lt;/a&gt;、&lt;a href=&#34;/2025/10/23/velox-join/&#34;&gt;Velox HashJoin&lt;/a&gt;、&lt;a href=&#34;/2026/05/30/velox-hash-table/&#34;&gt;Velox HashTable&lt;/a&gt;、&lt;a href=&#34;/2026/03/02/velox-memory-pool-arbitration/&#34;&gt;Memory Pool &amp;amp; Arbitrator&lt;/a&gt; 与 &lt;a href=&#34;/2026/01/18/velox-multi-round-local-merge/#connection-installation&#34;&gt;Multi-Round LocalMerge&lt;/a&gt;。&lt;/p&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/03/13/velox-task-driver/&t=Velox Task &amp; Driver"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-and-model"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：六层对象骨架与追踪样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#object-hierarchy"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 六层核心对象与所有权边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#counters-and-fixedpoint"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 读懂 Task 活跃度的三组独立计数</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#task-planning-coordination"><span class="toc-number">2.</span> <span class="toc-text">2. Push-Based Pipeline 与 LocalPlanner 切分</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#local-planner"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 四层映射、切刀规则与两种执行模式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#splits-store"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 SplitsStore 分级唤醒与同侪汇合屏障</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#driver-loop-and-contract"><span class="toc-number">3.</span> <span class="toc-text">3. 控制流与数据流：Driver::runInternal() 精确拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#operator-contract"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 算子六元接口契约：输入&#x2F;输出速率解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#demand-gated-push"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 顺着图 2 逐拍拆解 Driver::runInternal() 主循环</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#backpressure-panorama"><span class="toc-number">4.</span> <span class="toc-text">4. 算子反压全景：单 Pipeline、跨 Pipeline 与跨 Task</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#transitive-backpressure"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 单 Pipeline 与跨 Pipeline 反压：needsInput、32 MiB 本地队列与 Join 屏障</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cross-task-backpressure"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 跨 Task 网络反压：32 MiB &#x2F; 90% 迟滞水位与 ExchangeClient 闭环</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#operator-isblocked-patterns"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 六类算子的 isBlocked 模式与 collectAny vs collectAll</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-suspend-and-threading"><span class="toc-number">5.</span> <span class="toc-text">5. Off-the-Thread 经典时序、双阻塞入口与线程协作</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#thread-state"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 正交 ThreadState 与单写者线程注册协议</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#off-thread-on-thread-protocol"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 经典异步往返时序：按图 4 Step 1 → 8 泳道逐拍拆解</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#driver-ready-queued-running"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 两条阻塞入口的分野与跨线程五步状态交接</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#four-yield-modes"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 一套协议串通四种让出：Yield、Pause&#x2F;Resume、Terminate 与 Suspended（解仲裁死锁）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#termination-and-future-lifecycle"><span class="toc-number">6.</span> <span class="toc-text">6. 沙漏下口：终止漏斗、所有权与 Future&#x2F;Promise 统一管理</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#task-state-boundaries"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 TaskState、单一终止漏斗与四重完成边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#ownership-and-destructor"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 受控引用环拆解、MemoryPool 刻意保活与 ~Task() 销毁序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#promise-future-panorama"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 Future &#x2F; Promise × Task 统一管理架构（核心深挖）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-diagnostics-roadmap"><span class="toc-number">7.</span> <span class="toc-text">7. 深模块接缝评析、线上排障指南与源码阅读路线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#diagnostics"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 线上排障速查表与关键单测入口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#source-map"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 源码阅读路线与站内延伸阅读</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#appendix-lifecycle-doc"><span class="toc-number">8.</span> <span class="toc-text">8. 附录：TaskDriverOperatorLifecycle.md 中文翻译与源码评注</span></a></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 6 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Velox Task &amp; Driver
-    </h1>
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox Task &amp; Driver</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2026-03-13T04:22:17.000Z" itemprop="datePublished">2026-03-13</time>
+      <span class="md-sep">·</span>
+      <span>11.1k 字（约 27 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2026-03-13T04:22:17.000Z" itemprop="datePublished">2026-03-13</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/QueryExecution/" rel="tag">QueryExecution</a>, <a class="tag-link-link" href="/tags/Velox/" rel="tag">Velox</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     
@@ -996,220 +1058,64 @@ std::vector&lt;SplitGroupState&gt; splitGroupStates;
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2027/01/02/velox-expression-evaluation/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2024/07/30/velox-query/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox Query In the Presto Worker</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-and-model"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：六层对象骨架与追踪样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#object-hierarchy"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 六层核心对象与所有权边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#counters-and-fixedpoint"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 读懂 Task 活跃度的三组独立计数</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#task-planning-coordination"><span class="toc-number">2.</span> <span class="toc-text">2. Push-Based Pipeline 与 LocalPlanner 切分</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#local-planner"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 四层映射、切刀规则与两种执行模式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#splits-store"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 SplitsStore 分级唤醒与同侪汇合屏障</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#driver-loop-and-contract"><span class="toc-number">3.</span> <span class="toc-text">3. 控制流与数据流：Driver::runInternal() 精确拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#operator-contract"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 算子六元接口契约：输入&#x2F;输出速率解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#demand-gated-push"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 顺着图 2 逐拍拆解 Driver::runInternal() 主循环</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#backpressure-panorama"><span class="toc-number">4.</span> <span class="toc-text">4. 算子反压全景：单 Pipeline、跨 Pipeline 与跨 Task</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#transitive-backpressure"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 单 Pipeline 与跨 Pipeline 反压：needsInput、32 MiB 本地队列与 Join 屏障</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cross-task-backpressure"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 跨 Task 网络反压：32 MiB &#x2F; 90% 迟滞水位与 ExchangeClient 闭环</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#operator-isblocked-patterns"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 六类算子的 isBlocked 模式与 collectAny vs collectAll</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-suspend-and-threading"><span class="toc-number">5.</span> <span class="toc-text">5. Off-the-Thread 经典时序、双阻塞入口与线程协作</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#thread-state"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 正交 ThreadState 与单写者线程注册协议</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#off-thread-on-thread-protocol"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 经典异步往返时序：按图 4 Step 1 → 8 泳道逐拍拆解</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#driver-ready-queued-running"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 两条阻塞入口的分野与跨线程五步状态交接</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#four-yield-modes"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 一套协议串通四种让出：Yield、Pause&#x2F;Resume、Terminate 与 Suspended（解仲裁死锁）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#termination-and-future-lifecycle"><span class="toc-number">6.</span> <span class="toc-text">6. 沙漏下口：终止漏斗、所有权与 Future&#x2F;Promise 统一管理</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#task-state-boundaries"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 TaskState、单一终止漏斗与四重完成边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#ownership-and-destructor"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 受控引用环拆解、MemoryPool 刻意保活与 ~Task() 销毁序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#promise-future-panorama"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 Future &#x2F; Promise × Task 统一管理架构（核心深挖）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-diagnostics-roadmap"><span class="toc-number">7.</span> <span class="toc-text">7. 深模块接缝评析、线上排障指南与源码阅读路线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#diagnostics"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 线上排障速查表与关键单测入口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#source-map"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 源码阅读路线与站内延伸阅读</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#appendix-lifecycle-doc"><span class="toc-number">8.</span> <span class="toc-text">8. 附录：TaskDriverOperatorLifecycle.md 中文翻译与源码评注</span></a></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/03/13/velox-task-driver/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&text=Velox Task &amp; Driver"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&is_video=false&description=Velox Task &amp; Driver"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Task &amp; Driver&body=Check out this article: https://duanmeng.github.io/2026/03/13/velox-task-driver/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&title=Velox Task &amp; Driver"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/03/13/velox-task-driver/&name=Velox Task &amp; Driver&description=&lt;style&gt;
-body:has(.task-driver-article) #header-post #toc .toc-level-2::before,
-body:has(.task-driver-article) #toc-footer .toc-level-2::before { display: none; }
-.task-driver-article h2 { margin-top: 2.5rem; scroll-margin-top: 84px; }
-.task-driver-article h3 { margin-top: 1.8rem; scroll-margin-top: 84px; }
-.task-driver-article .td-toc { margin: 1.5rem 0 2rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
-.task-driver-article .td-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
-.task-driver-article .td-toc ol { margin: 0; padding-left: 1.35rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
-.task-driver-article .td-toc li { break-inside: avoid; list-style: none; margin: .22rem 0; }
-.task-driver-article .td-note { margin: 1.25rem 0 1.55rem; padding: .9rem 1.15rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.8; }
-.task-driver-article .td-note p { margin: .32rem 0; }
-.task-driver-article .td-example-box { margin: 1.25rem 0 1.6rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.8; }
-.task-driver-article .td-example-box p { margin: .32rem 0; }
-.task-driver-article .td-details { margin: 1.25rem 0 1.55rem; padding: .75rem 1.1rem; background: #faf8f4; border: 1px solid #e3ddd2; border-radius: 6px; }
-.task-driver-article .td-details &gt; summary { cursor: pointer; font-weight: 600; color: #3a5468; line-height: 1.6; }
-.task-driver-article .td-details[open] &gt; summary { margin-bottom: .75rem; padding-bottom: .5rem; border-bottom: 1px solid #e6e0d6; }
-.task-driver-article .td-figure { margin: 1.85rem 0; }
-.task-driver-article .td-diagram-scroll { max-width: 100%; overflow-x: auto; }
-.task-driver-article .td-diagram-scroll img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
-.task-driver-article .td-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
-.task-driver-article figcaption { margin-top: .6rem; color: #706B63; font-size: 13px; line-height: 1.7; }
-.task-driver-article .tbl-wrap { max-width: 100%; overflow-x: auto; margin: 1.4rem 0; }
-.task-driver-article .tbl-wrap table { width: 100%; min-width: 680px; border-collapse: collapse; table-layout: auto; }
-.task-driver-article .tbl-wrap td,
-.task-driver-article .tbl-wrap th { min-width: 115px; white-space: normal; word-break: normal; vertical-align: top; }
-.task-driver-article .td-code-label { color: #777169; font-size: .8rem; margin: 1.15rem 0 .35rem; }
-.task-driver-article pre { max-width: 100%; overflow-x: auto; }
-.task-driver-article code { overflow-wrap: anywhere; }
-.task-driver-article pre code { overflow-wrap: normal; }
-.task-driver-article .td-legacy-anchor { display: block; height: 0; scroll-margin-top: 84px; }
-@media (max-width: 720px) { .task-driver-article .td-toc ol { columns: 1; } }
-@media print { .task-driver-article .td-diagram-scroll img, .task-driver-article .tbl-wrap table { min-width: 0; } }
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body task-driver-article&#34;&gt;
-
-&lt;p&gt;在一台 64 核分析型数据库 Worker 节点上，同一时刻往往并发跑着数十个查询片段（&lt;code&gt;Task&lt;/code&gt;），每个 &lt;code&gt;Task&lt;/code&gt; 拆成多条 &lt;code&gt;Pipeline&lt;/code&gt;，每条 &lt;code&gt;Pipeline&lt;/code&gt; 再开出 4–16 个逻辑执行流（&lt;code&gt;Driver&lt;/code&gt;），加起来动辄达到&lt;strong&gt;数百到上千个并发流&lt;/strong&gt;。但 CPU 线程池（&lt;code&gt;folly::Executor&lt;/code&gt;）规模必须锚定在物理核数附近（64–128 线程），因为线程过多会被 1–8 MiB/线程的栈内存、上下文切换和 L1/L2 缓存颠簸拖垮。&lt;/p&gt;
-
-&lt;p&gt;由此立住 Velox Task/Driver 调度引擎的&lt;strong&gt;唯一物理主轴&lt;/strong&gt;：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;固定 CPU 线程池 × 毫秒级阻塞的 M:N 死锁悬崖&lt;/strong&gt;：等对象存储 Split、等远端 Shuffle 页、等 &lt;code&gt;HashBuild&lt;/code&gt; 建表或等下游消费 &lt;code&gt;OutputBuffer&lt;/code&gt;，单次等待长达 &lt;strong&gt;1 ms–10 s（10⁶–10¹⁰ cycles）&lt;/strong&gt;。在 64 线程的固定池里，只要有 64 个 &lt;code&gt;HashProbe&lt;/code&gt; 直接同步 &lt;code&gt;condvar.wait()&lt;/code&gt; 睡死在线程上，排在同一个线程池里的 &lt;code&gt;HashBuild&lt;/code&gt; 连 CPU 都抢不到，整台 Worker 立刻陷入 &lt;strong&gt;0% CPU 自死锁&lt;/strong&gt;。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;向量化批次 L2/L3 缓存热度 × 中间内存水位&lt;/strong&gt;：一批 1,024–4,096 行的列式向量（&lt;code&gt;RowVectorPtr&lt;/code&gt;）通常占 &lt;strong&gt;64–512 KiB&lt;/strong&gt;，刚产出时热腾腾地躺在单核 L2（256 KiB–1 MiB）里。若上游不顾下游是否排空就以 GB/s 持续吐批，几秒内就会把中间队列撑爆到几十 GiB 触发 OOM、把热向量挤出 L2/L3 跌回 DRAM（200–300 cycles/miss），还会让底层文件 Reader 提前翻页踩坏尚未加载的 &lt;code&gt;LazyVector&lt;/code&gt;。&lt;/li&gt;
-&lt;/ul&gt;
-
-&lt;p&gt;Velox 的整套 &lt;code&gt;Task&lt;/code&gt; / &lt;code&gt;Driver&lt;/code&gt; 设计正是这条物理主轴的三项必然推论：&lt;strong&gt;① 单栈帧 Push-Based（需求门控推送）主循环&lt;/strong&gt;，消除深调用栈以实现无栈挂起，并从下游倒扫、刚推批就紧盯下游排空以保住 L2/L3 热度；&lt;strong&gt;② 三层内生反压&lt;/strong&gt;，从单 Pipeline &lt;code&gt;needsInput()==false&lt;/code&gt;、跨 Pipeline 32 MiB &lt;code&gt;LocalExchangeQueue&lt;/code&gt; 到跨 Task 32 MiB &lt;code&gt;OutputBuffer&lt;/code&gt; 一路稳压回源头；&lt;strong&gt;③ Off-the-Thread 异步状态机 + Future/Promise 统一管理&lt;/strong&gt;，微秒级归还 OS 线程，靠锁外 RAII 兑现杜绝 AB-BA 死锁，并以 &lt;code&gt;Task::terminate()&lt;/code&gt; 总清算杜绝僵尸 Task 泄漏。&lt;/p&gt;
-
-&lt;div class=&#34;td-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准与阅读说明&lt;/strong&gt;：全文对照 Velox &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/963b0f74f559ba732fb14277908c67f3854c4bbf&#34;&gt;&lt;code&gt;963b0f74f&lt;/code&gt;&lt;/a&gt; 逐行核对并固定链接，采用&lt;strong&gt;沙漏结构（Hourglass E2E）&lt;/strong&gt;组织，7 张架构/时序/状态 SVG 与正文逐拍咬合。单机调度之外的主题见站内专文：&lt;a href=&#34;/2024/07/30/velox-query/&#34;&gt;Presto Worker Task 调度&lt;/a&gt;、&lt;a href=&#34;/2025/10/23/velox-join/&#34;&gt;Velox HashJoin&lt;/a&gt;、&lt;a href=&#34;/2026/05/30/velox-hash-table/&#34;&gt;Velox HashTable&lt;/a&gt;、&lt;a href=&#34;/2026/03/02/velox-memory-pool-arbitration/&#34;&gt;Memory Pool &amp;amp; Arbitrator&lt;/a&gt; 与 &lt;a href=&#34;/2026/01/18/velox-multi-round-local-merge/#connection-installation&#34;&gt;Multi-Round LocalMerge&lt;/a&gt;。&lt;/p&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/03/13/velox-task-driver/&t=Velox Task &amp; Driver"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

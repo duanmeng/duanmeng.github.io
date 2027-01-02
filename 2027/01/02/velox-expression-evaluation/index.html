@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="表达式求值框架（ velox/expression 与 velox/core ）是 Velox 向量化执行引擎的计算中枢，直接承接 FilterProject 、 TableScan （残余过滤与投影）、 HashJoin （连接过滤）、 Aggregation 等算子的标量计算请求。它必须正面化解现代 CPU 微架构下的一组刚性物理矛盾：一方面，传统火山模">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行 | Macduan Notes">
+  <meta property="og:description" content="表达式求值框架（ velox/expression 与 velox/core ）是 Velox 向量化执行引擎的计算中枢，直接承接 FilterProject 、 TableScan （残余过滤与投影）、 HashJoin （连接过滤）、 Aggregation 等算子的标量计算请求。它必须正面化解现代 CPU 微架构下的一组刚性物理矛盾：一方面，传统火山模">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
+<link rel="stylesheet" href="/css/style.css">
+
+<meta name="generator" content="Hexo 6.3.0"></head>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
+        
+          <span class="md-running-title" id="md-running-title" title="Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行">Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+        
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
+
+  <div class="content index md-main-shell">
+    
+
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 5 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
+        
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
+
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</h1>
+    <div class="meta md-post-meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      <span class="md-sep">·</span>
+      <time datetime="2027-01-02T14:00:00.000Z" itemprop="datePublished">2027-01-02</time>
+      <span class="md-sep">·</span>
+      <span>10.6k 字（约 25 分钟）</span>
+      
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
+        
+      
+      
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/Vectorization/">#Vectorization</a>
+          
+            <a class="md-meta-tag" href="/tags/C/">#C++</a>
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+            <a class="md-meta-tag" href="/tags/Expression/">#Expression</a>
+          
+        </span>
+      
+    </div>
+  </header>
+
+  <div class="content" itemprop="articleBody">
+    
+<style>
+body:has(.expr-article) #header-post #toc .toc-level-2::before,
+body:has(.expr-article) #toc-footer .toc-level-2::before { display: none; }
+.expr-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
+.expr-article h2 { margin-top: 2.75rem; scroll-margin-top: 84px; }
+.expr-article h3 { margin-top: 1.9rem; scroll-margin-top: 84px; }
+.expr-article h4 { margin-top: 1.4rem; scroll-margin-top: 84px; }
+.expr-article p { margin: 1rem 0; }
+.expr-article ul, .expr-article ol { margin: .8rem 0 1.1rem; padding-left: 1.45rem; }
+.expr-article li { margin: .32rem 0; }
+.expr-article :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+.expr-article .ex-toc { margin: 1.6rem 0 2.1rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.expr-article .ex-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
+.expr-article .ex-toc ol { margin: 0; padding-left: 1.1rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
+.expr-article .ex-toc li { break-inside: avoid; list-style: none; margin: .26rem 0; }
+.expr-article .ex-note { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.82; border-radius: 3px; }
+.expr-article .ex-note p { margin: .35rem 0; }
+.expr-article .ex-warn { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #fbf4ef; border-left: 3px solid #c2410c; color: #4a3b32; line-height: 1.82; border-radius: 3px; }
+.expr-article .ex-warn p { margin: .35rem 0; }
+.expr-article .ex-example { margin: 1.3rem 0 1.65rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.82; border-radius: 3px; }
+.expr-article .ex-example p { margin: .35rem 0; }
+.expr-article .doc-table { position: relative; max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+article.post .expr-article .doc-table > table { display: table; border-collapse: collapse; width: 100%; max-width: none; min-width: 780px; font-size: 14px; line-height: 1.75; }
+.expr-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
+.expr-article th, .expr-article td { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; min-width: 100px; }
+.expr-article .blog-diagram { margin: 1.9rem 0; }
+.expr-article .blog-diagram-scroll { position: relative; overflow-x: auto; max-width: 100%; background: #fff; }
+.expr-article .blog-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; margin: 0; }
+.expr-article .blog-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
+.expr-article figcaption { font-size: 13px; color: #657386; margin-top: .65rem; line-height: 1.72; }
+.expr-article .code-label { color: #6b665e; font-size: .84rem; font-weight: 600; margin: 1.25rem 0 .38rem; }
+.expr-article pre { max-width: 100%; overflow-x: auto; font-size: 13.8px; line-height: 1.72; }
+.expr-article pre code { font-family: "JetBrains Mono", "DejaVu Sans Mono", SFMono-Regular, Consolas, Menlo, monospace; white-space: pre; word-break: normal; overflow-wrap: normal; }
+@media (max-width: 720px) {
+  .expr-article { font-size: 15px; }
+  .expr-article .ex-toc ol { columns: 1; }
+  article.post .expr-article .doc-table > table { font-size: 13px; }
+}
+@media print {
+  .expr-article .blog-diagram img,
+  article.post .expr-article .doc-table > table { min-width: 0; }
+}
+</style>
+
+<div class="post-body expr-article">
+
+<p>表达式求值框架（<code>velox/expression</code> 与 <code>velox/core</code>）是 Velox 向量化执行引擎的计算中枢，直接承接 <code>FilterProject</code>、<code>TableScan</code>（残余过滤与投影）、<code>HashJoin</code>（连接过滤）、<code>Aggregation</code> 等算子的标量计算请求。它必须正面化解现代 CPU 微架构下的一组刚性物理矛盾：一方面，传统火山模型（Volcano）的逐行解释执行在每行每个节点上都要付出 10 至 20 个时钟周期的虚函数间接跳转与分支预测惩罚，远高于 L1 缓存内一次 AVX2 向量算术指令（1 至 3 周期吞吐 4 个 <code>double</code>）的算力成本；另一方面，若退回到朴素列式批处理，遇到上游 <code>Filter</code>、<code>HashJoin</code> 或列存字典页传入的 <code>DictionaryVector</code> / <code>ConstantVector</code> 就先展平（Flatten）再计算，不仅会把 128 项去重基表白白放大成 1024 项稠密数组、把工作集撑出 L1 缓存并放大数倍内存带宽，还会在 <code>AND</code> / <code>CASE WHEN</code> 短路分支与 <code>TRY(...)</code> 异常隔离上浪费大量无效算力，甚至因每条脏数据触发一次 C++ 栈展开（数千至上万周期）而击穿吞吐。</p>
+
+<p>因此，Velox 表达式求值框架的<strong>唯一架构主轴</strong>可以收束为一句话：<strong>以 1024 行量级的 <code>SelectivityVector</code> 活跃行位图为控制面，把一切能省掉的重复计算、编码展开、空值运算、死分支求值与异常栈展开，在进入紧密内层循环之前逐级剥离干净，再把最干净的连续数组交给零虚调用的向量内核或编译期特化模板</strong>。编译期靠 <code>ExprCompiler</code> 把逻辑 AST 压成去重共享的物理 DAG，运行期靠 <code>PeeledEncoding</code> 在字典基表上原位求值并零拷贝套壳，控制流靠 64-bit 字级位图收缩与自适应谓词重排，错误隔离靠按行位图替代 C++ <code>throw</code>，函数扩展靠 <code>VectorFunction</code> 与 <code>SimpleFunctionAdapter</code> 双轨并进。</p>
+
+<div class="ex-note">
+<p><strong>源码核对基准</strong>：本文所有类名、成员字段、算法分支与 GitHub 源码行号均核对自 Velox <code>origin/main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/expression"><code>c8cc57ab9602</code></a>（覆盖 <code>velox/core/ITypedExpr.h</code>、<code>Expressions.h</code>、<code>ExpressionEvaluator.h</code>，<code>velox/expression/Expr.{h,cpp}</code>、<code>ExprCompiler.{h,cpp}</code>、<code>ExprOptimizer.cpp</code>、<code>EvalCtx.{h,cpp}</code>、<code>PeeledEncoding.{h,cpp}</code>、<code>ConjunctExpr.{h,cpp}</code>、<code>CaseExprBase.cpp</code>、<code>TryExpr.cpp</code>、<code>VectorFunction.h</code>、<code>SimpleFunctionAdapter.h</code>，以及算子入口 <code>velox/exec/FilterProject.cpp</code>）。</p>
+</div>
+
+<span id="more"></span>
+
+<nav class="ex-toc" aria-label="文章目录">
+<p>阅读目录</p>
+<ol>
+<li><a href="#ch1-six-objects">1. 全局类层次与最易混淆的六类核心对象彻底辨析</a></li>
+<li><a href="#ch2-e2e-walkthrough">2. 一条复合查询的端到端（E2E）源码级执行推演</a></li>
+<li><a href="#ch3-expr-compiler">3. ExprCompiler 编译期管线：常量折叠、拍平、CSE 与元数据</a></li>
+<li><a href="#ch4-eval-and-peeling">4. Expr::eval() 七步主干与 PeeledEncoding 共享字典剥离</a></li>
+<li><a href="#ch5-short-circuit-and-try">5. 短路控制流、自适应谓词重排与 TRY 零栈展开错误隔离</a></li>
+<li><a href="#ch6-dual-track-functions">6. 双轨函数模型：VectorFunction 与 SimpleFunctionAdapter 模板特化</a></li>
+<li><a href="#ch7-design-evaluation">7. 深模块与接缝四把标尺评析与真实工程边界</a></li>
+</ol>
+</nav>
+
+<h2 id="ch1-six-objects">1. 全局类层次与最易混淆的六类核心对象彻底辨析</h2>
+
+<p>刚切入 <code>velox/expression</code> 源码时，读者常被一组名称相近的类型绕晕：<code>ITypedExpr</code> 和 <code>Expr</code> 都是表达式树节点，为什么要拆成两套类？<code>ExprSet</code> 和 <code>EvalCtx</code> 谁持有缓存、谁绑定输入批次？为什么 Connector 层拿不到 <code>ExprSet</code> 的构造细节，而要绕道 <code>core::ExpressionEvaluator</code>？把这六类对象按<strong>生命周期基数（Plan 级 / Per-Driver 级 / Per-Batch 级）</strong>纵切分层，整套框架的所有权与并发边界就清晰了（见图 1）。</p>
+
+<figure class="blog-diagram" id="fig-layered-arch">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 1：Velox 表达式求值框架六类核心对象与三层生命周期边界">
+    <img src="/images/velox-expression-evaluation/expr-layered-architecture.svg" alt="Velox 表达式求值框架六类核心对象与三层生命周期边界：L1 计划级静态层 ITypedExpr 与 ExpressionEvaluator，L2 线程级编译态 ExprSet 与 Expr DAG，L3 批次运行时 EvalCtx 与双轨内核 VectorFunction 和 SimpleFunctionAdapter" loading="lazy">
+  </div>
+  <figcaption>图 1：六类核心对象沿三层生命周期的职责切分。L1 跨所有并行 Driver 只读共享 1 份；跨越虚线进入 L2 后，每个 Driver 独立编译出自己的非线程安全 <code>ExprSet</code> 与 <code>Expr</code> DAG；L3 在每批 <code>RowVector</code> 到达时于栈上构造瞬态 <code>EvalCtx</code>，复用池化缓冲区并驱动双轨向量内核。</figcaption>
+</figure>
+
+<div class="doc-table" tabindex="0" role="region" aria-label="Velox 表达式求值框架六类核心对象对照表">
+<table>
+<thead>
+<tr>
+<th>核心对象（源码位置）</th>
+<th>生命周期与并发属性</th>
+<th>核心成员与状态</th>
+<th>唯一职责与调用边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>core::ITypedExpr</code><br><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/ITypedExpr.h#L65-L215"><code>ITypedExpr.h</code></a></td>
+<td>Plan 级（整个查询 1 份，不可变，线程安全共享）</td>
+<td><code>kind_</code>（9 种 <code>ExprKind</code>）、<code>type_</code>、<code>inputs_</code>、惰性缓存 <code>std::atomic&lt;size_t&gt; hash_</code></td>
+<td>携带类型信息与序列化能力的<strong>静态逻辑 AST/DAG</strong>（<code>CallTypedExpr</code>、<code>FieldAccessTypedExpr</code>、<code>ConstantTypedExpr</code>、<code>CastTypedExpr</code>、<code>ConcatTypedExpr</code>、<code>LambdaTypedExpr</code> 等）。零运行时状态、零内存池依赖。</td>
+</tr>
+<tr>
+<td><code>core::ExpressionEvaluator</code><br><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/ExpressionEvaluator.h#L35-L63"><code>ExpressionEvaluator.h</code></a></td>
+<td>Per-Driver（随 <code>ConnectorQueryCtx</code> 注入，非线程安全）</td>
+<td>纯虚接口：<code>compile()</code>、<code>evaluate()</code>、<code>pool()</code>；默认实现 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.h#L1106-L1150"><code>SimpleExpressionEvaluator</code></a> 延迟持有 <code>core::ExecCtx</code></td>
+<td>跨层隔离接缝：让 <code>velox/connectors</code> 等上游模块在不依赖 <code>velox/exec</code> 内部实现的前提下编译和求值残余谓词，同时允许实验性 GPU 后端（<code>cudf::ExpressionEvaluator</code>）替换实现。</td>
+</tr>
+<tr>
+<td><code>exec::ExprSet</code><br><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.h#L870-L999"><code>Expr.h</code></a></td>
+<td>Per-Driver（每个算子实例 1 份，跨成千上万个批次复用）</td>
+<td><code>exprs_</code>（顶层 DAG 根列表）、<code>distinctFields_</code>、<code>multiplyReferencedFields_</code>、<code>toReset_</code>（批末清理 CSE 列表）、<code>memoizingExprs_</code>（字典记忆化回收列表）</td>
+<td>一次编译一组关联表达式的<strong>根容器与生命周期总管</strong>。负责在批次切换时调用 <code>clearSharedSubexprs()</code>、内存仲裁时调用 <code>clearCache()</code>、算子关闭时向 <code>ExprSetListener</code> 汇报统计。</td>
+</tr>
+<tr>
+<td><code>exec::Expr</code><br><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.h#L135-L263"><code>Expr.h</code></a></td>
+<td>Per-Driver（由 <code>ExprSet</code> 拥有，可被多个父节点 <code>shared_ptr</code> 共享成 DAG）</td>
+<td>静态元信息（<code>propagatesNulls_</code>、<code>deterministic_</code>、<code>isMultiplyReferenced_</code>、<code>supportsFlatNoNullsFastPath_</code>）+ 动态状态（<code>inputValues_</code>、<code>sharedSubexprResults_</code>、<code>dictionaryCache_</code>、<code>stats_</code>）</td>
+<td>物理求值树节点。分为普通函数节点（持有 <code>vectorFunction_</code>）与 11 种 <code>SpecialForm</code> 子类（<code>ConjunctExpr</code>、<code>SwitchExpr</code>、<code>TryExpr</code>、<code>CastExpr</code>、<code>CoalesceExpr</code>、<code>FieldReference</code>、<code>ConstantExpr</code>、<code>LambdaExpr</code> 等）。</td>
+</tr>
+<tr>
+<td><code>exec::EvalCtx</code><br><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/EvalCtx.h#L219-L685"><code>EvalCtx.h</code></a></td>
+<td>Per-Batch（每批 <code>RowVector</code> 在栈上临时构造，批末析构）</td>
+<td><code>row_</code>（当前输入批次）、<code>inputFlatNoNulls_</code>、<code>peeledFields_</code>、<code>peeledEncoding_</code>、<code>errors_</code>、<code>throwOnError_</code>、<code>captureErrorDetails_</code>、<code>finalSelection_</code></td>
+<td>单批次求值的<strong>可变运行时上下文</strong>。通过 <code>ContextSaver</code> 支持编码剥离的嵌套压栈/恢复，通过 <code>ExecCtx</code> 借还池化的 <code>SelectivityVector</code> / <code>DecodedVector</code> / <code>BaseVector</code>。</td>
+</tr>
+<tr>
+<td><code>VectorFunction</code> / <code>SimpleFunctionAdapter</code><br><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/VectorFunction.h#L38-L126"><code>VectorFunction.h</code></a></td>
+<td>无状态单实例全局共享，或有状态按表达式节点实例 1 份</td>
+<td>统一虚入口 <code>apply(rows, args, outputType, context, result)</code>；<code>SimpleFunctionAdapter</code> 额外包裹用户标量 UDF 结构体 <code>fn_</code></td>
+<td>真正的<strong>底层算子计算内核</strong>。只关心对给定的 <code>rows</code> 和已剥离/去空的 <code>args</code> 算出 <code>result</code>，完全不感知上层的 DAG 调度、CSE 缓存或短路控制流。</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<p>这张分层里有一个容易踩坑的设计细节：<strong><code>ITypedExpr</code> 与 <code>Expr</code> 都有 <code>shared_ptr</code> 共享子表达式的能力，但二者共享的对象本质不同</strong>。<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/ITypedExpr.h#L188-L208"><code>ITypedExpr::hash()</code></a> 用 <code>std::atomic&lt;size_t&gt; hash_{0}</code> 做无锁懒计算，把每个节点的 <code>type_-&gt;hashKind()</code>、<code>localHash()</code> 和输入哈希混合缓存下来，使得 <code>ITypedExpr</code> 在多 Driver 并发读取时既安全又能在 O(N) 线性时间内完成结构比较和 DAG 序列化；而 <code>exec::Expr</code> 内部塞满了每个 Driver 自己的可变状态，包括跨批次演进的 <code>ConjunctExpr::inputOrder_</code>、单字典跨批缓存 <code>dictionaryCache_</code>、批内 CSE 结果表 <code>sharedSubexprResults_</code> 以及 <code>inputValues_</code> 临时向量槽位，因此绝不能在多个线程之间共享同一个 <code>ExprSet</code>。<code>ExprCompiler</code> 每次为新 <code>Driver</code> 编译时，甚至会针对复杂类型的 <code>ConstantTypedExpr</code> 单独切出一个 1 行的 <code>slice(wrappedIndex(0), 1)</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprCompiler.cpp#L477-L480"><code>ExprCompiler.cpp#L477-L480</code></a>），彻底消除多线程争抢常量底层向量引用计数缓存行的伪共享（False Sharing）。</p>
+
+<h2 id="ch2-e2e-walkthrough">2. 一条复合查询的端到端（E2E）源码级执行推演</h2>
+
+<p>在拆解每个子模块前，先用一条贯穿全文的具象查询（Running Example），把输入 <code>RowVector</code> 从进入 <code>FilterProject</code> 到输出下游算子的完整生命周期走通一遍（沙漏上口）。</p>
+
+<div class="ex-example">
+<p><strong>Running Example 设定</strong>：考虑电商订单明细流的过滤与净价计算算子（一个融合后的 <code>FilterProject</code>，上游 <code>HashJoin</code> 探测过滤后吐出一个 <strong>1024 行</strong>的 <code>RowVector</code>）：</p>
+<p><code>WHERE try(cast(raw_code AS BIGINT)) &gt; 0 AND (price * (1.0 - (0.05 + 0.05))) &gt; 100.0 AND region_tag = 'US'</code><br>
+<code>SELECT order_id, (price * (1.0 - (0.05 + 0.05))) * qty AS net_price</code></p>
+<p><strong>输入批次物理编码特征（1024 行）</strong>：<code>order_id</code>（<code>BIGINT</code>，直接透传的 Identity Projection）、<code>price</code>（<code>DOUBLE</code>）、<code>qty</code>（<code>DOUBLE</code>）、<code>raw_code</code>（<code>VARCHAR</code>，含少量非法字符串如 <code>"ERR"</code>）、<code>region_tag</code>（<code>VARCHAR</code>）。由于上游算子刚做过一次字典重排，<code>price</code> 与 <code>qty</code> 均为 <code>DictionaryVector</code>，长度 1024，且<strong>共享同一份 <code>indices</code> 缓冲区指针 <code>0x7f..a0</code></strong>（4 KB），底层各自指向一个只有 <strong>128 行</strong>的稠密 <code>FlatVector&lt;double&gt;</code>（各 1 KB）。</p>
+</div>
+
+<p>沿着 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/FilterProject.cpp#L128-L275"><code>FilterProject.cpp</code></a> 的真实调用链，这批 1024 行数据依次经历六个关键交接点：</p>
+
+<ol>
+<li><strong>阶段一 · 合并编译（<code>FilterProject::initialize()</code>）</strong>：<code>FilterProject</code> 识别出 <code>order_id</code> 是零计算开销的 <code>identityProjections_</code>，跳过编译；随后把 <code>WHERE</code> 谓词放进 <code>allExprs[0]</code>，把非透传投影 <code>net_price</code> 放进 <code>allExprs[1]</code>，一并交给 <code>makeExprSetFromFlag()</code> 构造<strong>唯一一个 <code>ExprSet</code></strong>。这样做的直接回报是跨算子 CSE：<code>ExprCompiler</code> 把 <code>1.0 - (0.05 + 0.05)</code> 折叠为常量 <code>0.9</code>，把嵌套二元 <code>AND</code> 拍平为三元 <code>ConjunctExpr([p0, p1, p2])</code>，并发现 <code>price * 0.9</code> 在 <code>allExprs[0]</code> 与 <code>allExprs[1]</code> 中结构完全一致，于是合并成同一个物理 <code>Expr</code> 节点（标记 <code>isMultiplyReferenced_ = true</code>，注册进 <code>ExprSet::toReset_</code>）。</li>
+<li><strong>阶段二 · 批次入口与上下文构建（<code>FilterProject::getOutput()</code>）</strong>：收到 1024 行 <code>input_</code> 后，先从 <code>ExecCtx</code> 池中借出一个 <code>LocalSelectivityVector</code>（<code>rows-&gt;setAll()</code>，1024 bits = 128 字节），再在栈上构造瞬态 <code>EvalCtx</code>。构造函数里调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/EvalCtx.cpp#L66-L75"><code>computeInputFlatNoNulls(*row)</code></a> 检查所有子列，因检测到 <code>DictionaryVector</code>，<code>inputFlatNoNulls_</code> 置为 <code>false</code>，关闭顶层无空平铺快路径。同时用 <code>SCOPE_EXIT</code> 兜底批末清空 <code>input_</code> 并调用 <code>exprs_-&gt;clearSharedSubexprs()</code>。</li>
+<li><strong>阶段三 · 过滤求值与短路重排（<code>FilterProject::filter()</code>）</strong>：调用 <code>exprs_-&gt;eval(0, 1, /*initialize=*/true, allRows, evalCtx, results)</code>，仅求值 <code>exprs_[0]</code>（即 <code>ConjunctExpr</code>）。首批次按初始顺序执行 <code>p0 -&gt; p1 -&gt; p2</code>：<code>TryExpr</code> 压入 <code>throwOnError_ = false</code> 与 <code>captureErrorDetails_ = false</code>，把非法 <code>raw_code</code> 记入 128 字节的 <code>EvalErrors::errorFlags_</code> 位图并原地置空，不触发异常展开；<code>p1</code> 求值 <code>price * 0.9</code> 时触发字典剥离，仅对 128 个基表项算乘法并将结果存入该共享节点的 <code>sharedSubexprResults_</code>。批次末 <code>ConjunctExpr::maybeReorderInputs()</code> 根据三个分支的每剔除行时钟代价排序，从第 2 批开始自动把最廉价高筛选的 <code>region_tag = 'US'</code> 调到第一位，<code>try(cast)</code> 退到最后，仅处理幸存的 128 行。</li>
+<li><strong>阶段四 · 过滤结果压缩为索引与位图（<code>processFilterResults()</code>）</strong>：把 <code>results[0]</code>（布尔向量）转换为 <code>filterEvalCtx_.selectedBits</code> 位图和紧致行号数组 <code>selectedIndices</code>。假设本批共有 <strong>320 行</strong>通过过滤（第 2 批后为 128 行）。</li>
+<li><strong>阶段五 · 投影求值与 CSE 零重算复用（<code>FilterProject::project()</code>）</strong>：把 <code>rows</code> 替换为幸存行位图，调用 <code>exprs_-&gt;eval(1, numExprs_, /*initialize=*/false, *rows, evalCtx, results)</code>。注意第三个参数 <strong><code>initialize = !hasFilter_</code> 为 <code>false</code></strong>！因此 <code>ExprSet::eval()</code> 跳过 <code>clearSharedSubexprs()</code>，求值 <code>net_price = #1 * qty</code> 时直接命中节点 <code>#1</code>（<code>price * 0.9</code>）在过滤阶段留下的缓存结果，零重复计算，接着对 <code>#1</code> 与 <code>qty</code> 共享的字典外壳剥离求值，只算去重后的基表乘法。</li>
+<li><strong>阶段六 · 零拷贝字典包装输出（<code>fillOutput()</code>）</strong>：<code>FilterProject</code> 不会把 320 行结果按行拷贝成新数组，而是用同一份 <code>filterEvalCtx_.selectedIndices</code> 缓冲区指针，同时把 <code>order_id</code> 与 <code>net_price</code> 包装成 <code>DictionaryVector</code> 输出给下游算子。这正好又为下一个 <code>FilterProject</code> 创造了共享 <code>wrapInfo()</code> 的字典剥离机会，形成整条流水线的零拷贝闭环。</li>
+</ol>
+
+<p class="code-label">代码锚点 2.1 · FilterProject 将 Filter 与 Project 编入同一 ExprSet 并跨阶段复用 CSE 缓存（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/FilterProject.cpp#L233-L275">FilterProject.cpp#L233-L275</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// FilterProject::getOutput()：先求值 exprs_[0] (initialize=true)，再求值 exprs_[1..N) (initialize=false)</span>
+<span class="keyword">auto</span> numOut = <span class="built_in">filter</span>(evalCtx, *rows);          <span class="comment">// 内部调用 exprs_-&gt;eval(0, 1, /*init=*/true, allRows, ...)</span>
+<span class="keyword">if</span> (numOut == <span class="number">0</span>) {
+  input_ = <span class="literal">nullptr</span>;
+  <span class="keyword">return</span> <span class="literal">nullptr</span>;
+}
+<span class="type">const</span> <span class="type">bool</span> allRowsSelected = (numOut == size);
+std::vector&lt;VectorPtr&gt; results;
+<span class="keyword">if</span> (!isIdentityProjection_) {
+  <span class="keyword">if</span> (!allRowsSelected) {
+    rows-&gt;<span class="built_in">setFromBits</span>(filterEvalCtx_.selectedBits-&gt;<span class="built_in">as</span>&lt;<span class="type">uint64_t</span>&gt;(), size);
+  }
+  results = <span class="built_in">project</span>(*rows, evalCtx);           <span class="comment">// 内部调用 exprs_-&gt;eval(1, numExprs_, /*init=*/false, *rows, ...)</span>
+}
+<span class="comment">// 输出阶段：用同一份 selectedIndices 字典包装所有输出列，避免物化拷贝</span>
+<span class="keyword">return</span> <span class="built_in">fillOutput</span>(
+    numOut,
+    allRowsSelected ? <span class="literal">nullptr</span> : filterEvalCtx_.selectedIndices,
+    results);</code></pre>
+
+<h2 id="ch3-expr-compiler">3. ExprCompiler 编译期管线：常量折叠、拍平、CSE 与元数据</h2>
+
+<p>当 <code>ExprSet</code> 构造函数调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprCompiler.cpp#L539-L564"><code>compileExpressions()</code></a> 时，编译期并不仅是把逻辑节点一对一翻译成物理节点，而是顺序执行四道静态变换，把能在查询执行前消除的冗余算力全部消化干净（见图 2）。</p>
+
+<figure class="blog-diagram" id="fig-compiler-pipeline">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 2：ExprCompiler 编译管线从逻辑 AST 到共享物理 DAG">
+    <img src="/images/velox-expression-evaluation/expr-compiler-pipeline.svg" alt="ExprCompiler 编译管线：Stage 1 ExprOptimizer 常量折叠与规则重写，Stage 2 flattenInput 嵌套 AND/OR 拍平，Stage 3 Scope::visited 跨表达式 CSE 合并，Stage 4 SpecialForm 与双轨函数绑定及 computeMetadata" loading="lazy">
+  </div>
+  <figcaption>图 2：Running Example 在 <code>compileExpressions()</code> 中的四阶段演进。Stage 1 折叠掉纯常量算术；Stage 2 将嵌套二元 <code>AND</code> 拍平为三元数组以解锁动态重排；Stage 3 借 <code>ITypedExpr</code> 稳定哈希将 Filter 与 Project 的公共子树合为单节点；Stage 4 完成函数绑定并自底向上推导空值传播与快路径资格。</figcaption>
+</figure>
+
+<h3 id="sec3-1-constant-folding">3.1 Stage 1：<code>ExprOptimizer</code> 常量折叠、冗余强转消除与异常延迟语义</h3>
+
+<p>在 <code>compileExpression()</code> 真正构造物理 <code>Expr</code> 前，只要 <code>enableConstantFolding</code> 为 <code>true</code>（默认开启，仅 <code>ExprSetSimplified</code> 与内部单行常量求值本身会关闭以防死递归），都会先走 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprOptimizer.cpp#L105-L161"><code>expression::optimize()</code></a>。它用 <code>core::ExprDag::Memo</code> 保证如果输入的 <code>ITypedExpr</code> 本身已是 DAG，共享节点只会被重写一次，不会因递归重写退化成指数级膨胀的树。</p>
+
+<p>每一层 <code>optimizeNode()</code> 按顺序做三件事：第一，消除目标类型与输入类型完全一致的无意义 <code>cast(x AS T)</code>；第二，自底向上优化完所有子节点后，若所有输入都是 <code>ExprKind::kConstant</code>，立刻调用 <code>tryConstantFold()</code>，通过 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L2511-L2540"><code>tryEvaluateConstantExpression()</code></a> 构造一个 1 行空 <code>RowVector</code> 现场算出常量向量，替换成新的 <code>ConstantTypedExpr</code>；第三，经过 <code>ExprRewriteRegistry</code> 执行代数重写（例如 <code>CoalesceRewrite</code>、<code>ConjunctRewrite</code>、<code>SwitchRewrite</code>，以及 <code>array_sort</code> 带比较器重写），若重写后只剩常量和无外部捕获的 <code>Lambda</code>，再折叠一次。</p>
+
+<div class="ex-warn">
+<p><strong>为什么常量折叠遇到 <code>VeloxUserError</code> 时不能直接编译期报错？</strong>假设查询写了 <code>CASE WHEN flag THEN 1 / 0 ELSE 42 END</code>，且运行时所有行的 <code>flag</code> 均为 <code>false</code>。如果编译期直接把 <code>1 / 0</code> 折叠失败当成查询异常抛出，就会破坏 SQL 短路语义。因此 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprOptimizer.cpp#L44-L58"><code>tryConstantFold()</code></a> 捕获 <code>VeloxUserError</code> 后默认原样保留未折叠的表达式，把报错推迟到真正有活跃行走到该分支的运行期。</p>
+</div>
+
+<h3 id="sec3-2-flattening-and-cse">3.2 Stage 2 与 Stage 3：嵌套逻辑拍平与词法作用域（<code>Scope</code>）下的结构哈希 CSE</h3>
+
+<p>常规 SQL 解析器通常会把 <code>p0 AND p1 AND p2</code> 解析成左深二元树 <code>AND(AND(p0, p1), p2)</code>。如果直接编译成两层嵌套的 <code>ConjunctExpr</code>，不仅每批多分配一次中间布尔向量，更致命的是外层 <code>AND</code> 只能看到两个子项，无法把 <code>p2</code> 调到 <code>p0</code> 前面。因此 <code>compileExpressions()</code> 启动时会先加一次读锁扫描所有函数名，收集标记了 <code>metadata.supportsFlattening</code> 的变参函数（例如字符串 <code>concat</code>），连同内置的 <code>kAnd</code> / <code>kOr</code> 一并在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprCompiler.cpp#L157-L180"><code>compileInputs()</code></a> 中通过 <code>flattenInput()</code> 递归展平为单层 N 元数组。</p>
+
+<p>紧接着，CSE 公共子表达式合并在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprCompiler.cpp#L400-L412"><code>compileRewrittenExpression()</code></a> 入口生效。每个词法作用域 <code>Scope</code> 维护一张 <code>F14FastMap&lt;const ITypedExpr*, std::shared_ptr&lt;Expr&gt;, ITypedExprHasher, ITypedExprComparer&gt; visited</code>：</p>
+
+<ul>
+<li><strong>确定性守卫</strong>：查找命中已有编译结果时，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprCompiler.cpp#L134-L149"><code>getAlreadyCompiled()</code></a> 强制检查 <code>alreadyCompiled-&gt;isDeterministic()</code>。像 <code>rand() + rand()</code> 这样的非确定性节点默认绝不合并（除非显式开启 <code>expr_dedup_non_deterministic</code>），防止两次随机采样被错误折叠成同一个随机数。</li>
+<li><strong>词法作用域隔离</strong>：顶层 <code>ExprSet</code> 内所有顶层表达式（如 <code>FilterProject</code> 的过滤 + 所有投影）共享同一个根 <code>Scope</code>，允许跨表达式 CSE；一旦遇到 <code>LambdaTypedExpr</code>（如 <code>transform(arr, x -&gt; x + price * 0.9)</code>），<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprCompiler.cpp#L225-L260"><code>compileLambda()</code></a> 必须新建子 <code>Scope</code>，防止引用了 Lambda 形参 <code>x</code> 的表达式与外层同名列错误合并，同时把引用了外层列的 <code>FieldReference</code> 收集到 <code>captureReferences</code> 中，供后续编码剥离使用。</li>
+<li><strong>复用标记与批末清理注册</strong>：某节点第二次被 <code>visited</code> 命中时，编译器才设置 <code>alreadyCompiled-&gt;setMultiplyReferenced()</code> 并调用 <code>scope-&gt;exprSet-&gt;addToReset(alreadyCompiled)</code>。这样只有真正被共享的节点才会在运行期维护 <code>sharedSubexprResults_</code> 并在批次结束后触发 <code>reset()</code>，单引用节点零额外开销。</li>
+</ul>
+
+<h3 id="sec3-3-binding-and-metadata">3.3 Stage 4：SpecialForm 优先分派与 <code>computeMetadata()</code> 静态推导</h3>
+
+<p>进入 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ExprCompiler.cpp#L279-L376"><code>compileCall()</code></a> 后，编译器严格按<strong>三级优先级</strong>查找执行实体：先查 <code>specialFormRegistry()</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/RegisterSpecialForm.cpp#L33-L61"><code>RegisterSpecialForm.cpp</code></a> 注册了 <code>and</code>、<code>or</code>、<code>cast</code>、<code>try_cast</code>、<code>coalesce</code>、<code>if</code>、<code>switch</code>、<code>case</code>、<code>try</code>、<code>row_constructor</code> 十种特殊形式）；未命中则查手写向量函数表 <code>getVectorFunctionWithMetadata()</code>；最后回落到模板函数表 <code>simpleFunctions().resolveFunction()</code>，通过工厂创建 <code>SimpleFunctionAdapter</code>。</p>
+
+<p>节点构造完毕后立即自底向上调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L250-L329"><code>Expr::computeMetadata()</code></a>，一次性算出决定整个运行期执行路径的五项静态不变量：</p>
+
+<ol>
+<li><strong><code>deterministic_</code></strong>：当前函数与所有子表达式（包括 Lambda 函数体）均确定时为 <code>true</code>。它是开启编码剥离、字典跨批记忆化与 CSE 缓存的前置条件。</li>
+<li><strong><code>distinctFields_</code> 与 <code>multiplyReferencedFields_</code></strong>：归并子树依赖的去重列指针集合。某列在多个子分支都被引用时记入 <code>multiplyReferencedFields_</code>，用于指导 <code>LazyVector</code> 避免在某一分支上只做局部加载而导致另一分支缺行。</li>
+<li><strong><code>propagatesNulls_</code></strong>：判断“只要依赖的任意输入列为 NULL，本子树结果是否必然为 NULL”。推导并非简单把子节点的标志相与，而是做集合包含判定：若所有非空传播子参数依赖的列集合是空传播子参数列集合的子集（例如 <code>coalesce(a, 0) + a</code> 中，虽然 <code>coalesce</code> 不传播 <code>a</code> 的空值，但右侧裸列 <code>a</code> 必然把 <code>a == NULL</code> 传播成整棵树为 <code>NULL</code>），依然能精确推导出 <code>propagatesNulls_ = true</code>！</li>
+<li><strong><code>sameAsParentDistinctFields_</code></strong>：如果子节点与父节点依赖的列集合完全相同且子节点不是 CSE 共享节点（<code>!isMultiplyReferenced_</code>），运行期会通过 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.h#L483-L491"><code>skipFieldDependentOptimizations()</code></a> 跳过子节点上重复的编码剥离和 <code>removeSureNulls()</code> 检查，因为父节点已经对完全相同的列做过一遍了。</li>
+<li><strong><code>supportsFlatNoNullsFastPath_</code></strong>：要求函数本身声明支持快路径、输出为定长原始类型（排除字符串与复杂类型）、且所有子节点递归满足该条件。</li>
+</ol>
+
+<h2 id="ch4-eval-and-peeling">4. Expr::eval() 七步主干与 PeeledEncoding 共享字典剥离</h2>
+
+<p>编译期铺好静态元数据后，运行期每批数据的核心计算全落在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L849-L932"><code>Expr::eval()</code></a> 这条递归主干上。为什么 Velox 不直接进循环算子节点、调函数，而是要拆出七层嵌套方法？因为每一层都在用极廉价的元数据或位图操作，剪掉后面数量级更重的计算与访存（见图 3）。</p>
+
+<figure class="blog-diagram" id="fig-eval-peeling">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 3：Expr::eval() 七步执行主干与 PeeledEncoding 共享字典剥离机制">
+    <img src="/images/velox-expression-evaluation/expr-eval-peeling-flow.svg" alt="左侧展示 Expr::eval 七步递归主干，右侧展示 PeeledEncoding 对共享同一 indices BufferPtr 的 price 与 qty 剥离字典、在 128 行基表上求值并零拷贝套回 DictionaryVector 外壳的内存视图" loading="lazy">
+  </div>
+  <figcaption>图 3：左半区为 <code>Expr::eval()</code> 的七步逐级降噪漏斗；右半区以 Running Example 中 1024 行共享 <code>indices</code>（底层 128 项去重基表）的 <code>price * 0.9 * qty</code> 为例，对照朴素展平（24 KB 流量与 1024 次乘加）与 <code>PeeledEncoding</code> 剥离求值（1 KB 常驻 L1 与 128 次乘加，零拷贝复挂原索引缓冲区）的物理内存差异。</figcaption>
+</figure>
+
+<h3 id="sec4-1-seven-step-funnel">4.1 七步执行漏斗：从 <code>evalFlatNoNulls</code> 到 <code>applyFunction</code></h3>
+
+<p>顺着图 3 左侧从上到下，七步各自把守一道成本关口：</p>
+
+<ol>
+<li><strong>Step 1 · <code>evalFlatNoNulls()</code> 极速通道</strong>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L854-L860"><code>Expr.cpp#L854-L860</code></a>）：当 <code>supportsFlatNoNullsFastPath_</code>、<code>context.throwOnError()</code>、<code>context.inputFlatNoNulls()</code> 与配置项同时满足时，直接绕开后续所有的字典检查、空值剥离和 <code>MutableRemainingRows</code> 分配，甚至连常量参数也不走 <code>ConstantExpr::eval</code>，直接把预存的 <code>constantInputs_[i]</code> 指针 <code>std::move</code> 进 <code>inputValues_[i]</code> 调整长度后立刻调 <code>applyFunction()</code>，算完再移回。它只对定长原始类型开放，避免未剥离常量的字符串或复杂类型在小批次外放大拷贝。</li>
+<li><strong>Step 2 · <code>LazyVector</code> 延迟加载守卫</strong>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L903-L922"><code>Expr.cpp#L903-L922</code></a>）：如果子树不含 <code>IF/AND/OR</code> 条件分支、或只依赖单列、或是 CSE 共享节点，就在当前层把关联的 <code>LazyVector</code> 一次性按 <code>rows</code> 加载出来（从而让接下来的字典剥离能看到真实的列编码）；反之若存在条件分支且为 <code>AND</code>（<code>evaluatesArgumentsOnNonIncreasingSelection() == true</code>），则推迟到具体子谓词执行时仅按收缩后的 <code>activeRows</code> 加载，防止白读被前面条件滤掉的宽列。</li>
+<li><strong>Step 3 · <code>evalEncodings()</code> 子树级编码剥离与跨批字典记忆化</strong>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L1136-L1190"><code>Expr.cpp#L1136-L1190</code></a>）：若当前子树所有依赖列都不为 Flat（全为 Dictionary/Constant），尝试通过 <code>peelEncodings()</code> 一次性剥掉整个子树共享的外壳；若是单字典列依赖（<code>distinctFields_.size() == 1</code>），还会进入 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L1281-L1386"><code>evalWithMemo()</code></a>，当连续多个 1024 行批次共享同一个列存字典基表（如 Parquet 字典页的 <code>base.get() == baseOfDictionaryRawPtr_</code>）且重复出现 2 次以上（<code>baseOfDictionaryRepeats_ &gt;= 1</code>，防一次性大字典污染内存），直接缓存基表求值结果 <code>dictionaryCache_</code>，后续批次命中字典下标零计算拷贝，只增量计算新出现的 <code>uncached</code> 字典项！</li>
+<li><strong>Step 4 · <code>evalWithNulls()</code> 必空行提前剪枝</strong>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L1236-L1273"><code>Expr.cpp#L1236-L1273</code></a>）：若 <code>propagatesNulls_ == true</code> 且任一输入列 <code>mayHaveNulls()</code>，调用 <code>removeSureNulls()</code> 把各列空位图按 64-bit 字做一次 <code>bits::andBits</code>，把任意一列为空的行直接从 <code>SelectivityVector</code> 剔除，用剩余非空行求值完后再调用 <code>addNulls()</code> 回填 NULL。哪怕子树深达 10 层，只要顶层提前剔掉 30% 的必空行，底下 10 层函数全部直接跳过这 30% 的行。</li>
+<li><strong>Step 5 · <code>evalAll()</code> 与 CSE 增量按需补算</strong>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L934-L1049"><code>Expr.cpp#L934-L1049</code></a>）：若当前节点是确定性 CSE 共享节点，进入 <code>evaluateSharedSubexpr()</code>。它以所有 <code>distinctFields_</code> 当前活向量指针数组（配合 <code>std::weak_ptr</code> 校验防地址复用）为键查 <code>sharedSubexprResults_</code>：若本次请求的 <code>rows</code> 是已算行集合 <code>sharedSubexprRows</code> 的子集（典型如 Running Example 中 <code>Project</code> 的 320 行是 <code>Filter</code> 1024 行的子集），零计算直接复用；若因前面有 <code>IF/CASE</code> 条件分支，第一支只算了行 <code>{0..399}</code>，第二支请求 <code>{300..699}</code>，它只计算差集 <code>missingRows = rows - sharedSubexprRows</code>（即 <code>{400..699}</code>），合并写回缓存并扩展 <code>sharedSubexprRows</code>！</li>
+<li><strong>Step 6 · <code>evalArgsDefaultNulls()</code> 逐参收缩与参数级二次剥离</strong>：对普通函数逐个求值 <code>inputs_[i]</code>。若函数为默认空值行为，每算完一个参数立刻把该参数产出的新 NULL 行从 <code>remainingRows</code> 中剔除，后继参数直接少算这些行；全部参数算完后，若所有 <code>inputValues_</code> 都是 Dictionary/Constant，还会调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L1569-L1661"><code>applyFunctionWithPeeling()</code></a> 做第二轮函数调用级剥离。</li>
+<li><strong>Step 7 · <code>applyFunction()</code> 内核执行与自适应采样</strong>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L1797-L1847"><code>Expr.cpp#L1797-L1847</code></a>）：若函数声明了 ASCII 感知，先计算并传播 <code>isAscii</code> 标记；随后通过 <code>invokeApplyWithListeners()</code> 触发 <code>vectorFunction_-&gt;apply()</code>；最后执行空值回填与自适应 CPU 采样校准（前 1 批 Warmup、后 5 批测 <code>CpuWallTimer</code> 自身开销占比，若计时器开销超过阈值如 1%，自动切换为每 N 批采样 1 次并按比例推算统计，避免短函数被监控计时拖慢）。</li>
+</ol>
+
+<h3 id="sec4-2-peeled-encoding">4.2 四步推导 <code>PeeledEncoding</code>：共享字典剥离的物理算账与退化边界</h3>
+
+<p><strong>问题场景</strong>：在 Running Example 中，上游 <code>Filter</code> 输出 1024 行，但 <code>price</code> 与 <code>qty</code> 底层实际指向来自同一张维度/商品页的 128 个去重基表项，外层套了同一份 <code>selectedIndices</code> 字典数组（1024 个 <code>int32_t</code>）。现在要计算 <code>(price * 0.9) * qty</code>。</p>
+
+<p><strong>朴素解崩在哪里</strong>：如果按行解码展平（Flatten），先按索引随机读取把 <code>price</code> 拷贝成 1024 个 <code>double</code>（8 KB），再把 <code>qty</code> 拷贝成 1024 个 <code>double</code>（8 KB），接着算 1024 次浮点乘法写出 8 KB 中间向量，再算 1024 次乘法写出 8 KB 结果。光是这一个表达式就要产生 32 KB 的内存读写流量和 2048 次算术运算；若遇到平均长度 64 字节的字符串列，展平一次就要拷贝 64 KB 字符串缓冲，直接冲刷掉 32 KB / 48 KB 的 L1 数据缓存。</p>
+
+<p><strong>字节与周期算账</strong>：剥离共享字典层后，<code>PeeledEncoding::translateToInnerRows()</code> 把 1024 个外层活跃行号映射成 128 个内层基表活跃行号（只需扫描一遍 4 KB 顺序 <code>indices</code> 并置位 16 字节内层位图）。随后两层乘法只对 128 个连续 <code>double</code> 执行：输入 2 x 1 KB + 中间 1 KB + 输出 1 KB = <strong>4 KB 全程常驻 L1 Cache</strong>，算术运算从 2048 次压到 256 次（压缩 8 倍）。算完后调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/PeeledEncoding.cpp#L243-L290"><code>PeeledEncoding::wrap()</code></a>，直接把原 <code>wrap_</code>（即 <code>0x7f..a0</code>）以智能指针引用计数 <code>+1</code> 的方式套在 128 行结果向量外面，<strong>值数组 0 字节拷贝</strong>！</p>
+
+<p><strong>源码级剥离判定与退化边界</strong>：打开 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/PeeledEncoding.cpp#L112-L237"><code>PeeledEncoding::peelInternal()</code></a>，可以看到这套机制之所以极快，是因为它不做昂贵的索引值数组逐项比对，而是直接比对<strong>缓冲区指针同一性</strong>：</p>
+
+<p class="code-label">代码锚点 4.1 · PeeledEncoding 逐层剥离共享字典与安全退化判定（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/PeeledEncoding.cpp#L150-L187">PeeledEncoding.cpp#L150-L187</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 剥离循环：只要所有非 Constant 列在当前层共享同一个 indices BufferPtr，就剥掉这一层继续向内探</span>
+<span class="keyword">do</span> {
+  peeled = <span class="literal">true</span>;
+  BufferPtr firstIndices;
+  <span class="keyword">for</span> (<span class="type">int</span> fieldIndex = <span class="number">0</span>; fieldIndex &lt; numFields; fieldIndex++) {
+    <span class="keyword">auto</span> leaf = peeledVectors.<span class="built_in">empty</span>() ? vectorsToPeel[fieldIndex] : peeledVectors[fieldIndex];
+    <span class="keyword">if</span> (numLevels == <span class="number">0</span> &amp;&amp; leaf-&gt;<span class="built_in">isConstantEncoding</span>()) {
+      <span class="built_in">setPeeled</span>(leaf, fieldIndex, maybePeeled); <span class="comment">// Constant 列被忽略，不妨碍其余列共享字典剥离</span>
+      constantFields.<span class="built_in">resize</span>(numFields);
+      constantFields.<span class="built_in">at</span>(fieldIndex) = <span class="literal">true</span>;
+      <span class="keyword">continue</span>;
+    }
+    nonConstant = <span class="literal">true</span>;
+    <span class="keyword">if</span> (leaf-&gt;<span class="built_in">encoding</span>() == VectorEncoding::Simple::DICTIONARY) {
+      <span class="keyword">if</span> (!canPeelsHaveNulls &amp;&amp; leaf-&gt;<span class="built_in">rawNulls</span>()) {
+        peeled = <span class="literal">false</span>; <span class="comment">// 非默认空行为的函数（如 coalesce）绝不能剥掉含空字典层！</span>
+        <span class="keyword">break</span>;
+      }
+      BufferPtr indices = leaf-&gt;<span class="built_in">wrapInfo</span>();
+      <span class="keyword">if</span> (!firstIndices) {
+        firstIndices = std::<span class="built_in">move</span>(indices);
+      } <span class="keyword">else</span> <span class="keyword">if</span> (indices != firstIndices) {
+        peeled = <span class="literal">false</span>; <span class="comment">// 两列字典来自不同包装层，指针不等 -&gt; 立刻停止剥离</span>
+        <span class="keyword">break</span>;
+      }
+      <span class="built_in">setPeeled</span>(leaf-&gt;<span class="built_in">valueVector</span>(), fieldIndex, maybePeeled);
+    } <span class="keyword">else</span> {
+      peeled = <span class="literal">false</span>;
+      <span class="keyword">break</span>;
+    }
+  }
+  <span class="keyword">if</span> (peeled) { ++numLevels; peeledVectors = std::<span class="built_in">move</span>(maybePeeled); }
+} <span class="keyword">while</span> (peeled &amp;&amp; nonConstant);</code></pre>
+
+<p>同样清晰的是它的四条诚实退化边界：</p>
+<ul>
+<li><strong>不同源字典无法合并剥离</strong>：如果 <code>price</code> 来自 Parquet 字典页 A、<code>qty</code> 来自 Parquet 字典页 B，二者 <code>wrapInfo()</code> 指针必然不等，<code>peelInternal()</code> 立即返回 <code>false</code>，安全降级交给下游函数经 <code>DecodedVector</code> 解码读取。</li>
+<li><strong>含空字典遇上非空传播函数</strong>：如果字典层自身携带了 <code>rawNulls()</code>（例如 Left Join 补出来的空行），而当前函数是非默认空行为（<code>canPeelsHaveNulls == false</code>，如 <code>IS NULL</code> 或 <code>COALESCE</code>），剥掉字典层会把 NULL 行丢掉导致语义错误，因此强制中止剥离。</li>
+<li><strong>小批次宁展平不剥离</strong>：当选中行数低于 <code>minRowsForPeeling</code> 时（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/EvalCtx.h#L598-L614"><code>EvalCtx::peelingEnabled()</code></a>），构造字典包装与映射行号的固定开销反而高于直接展平拷贝。此时对单字典列且平均行字节数 <code>&lt;= 4 KB</code>（<code>kMaxFlattenRowBytes</code>）的输入直接 <code>flattenVector</code>；只有宽行大于 4 KB 才继续剥离。</li>
+<li><strong>嵌套剥离与错误行号回映射</strong>：由于 <code>peelEncodings()</code> 会临时替换 <code>EvalCtx::peeledFields_</code> 并清空 <code>errors_</code>，必须包裹在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/EvalCtx.cpp#L179-L193"><code>withContextSaver()</code></a> 里。求值结束后 <code>EvalCtx::restore()</code> 通过 <code>peeledEncoding_-&gt;applyToNonNullInnerRows()</code>，把内层 128 项里记录的 <code>innerRow</code> 错误逐一映射回所有指向它的外层 <code>outerRow</code>，既保证异常行号精确无误，又不漏掉一处外层掩码。</li>
+</ul>
+
+<h2 id="ch5-short-circuit-and-try">5. 短路控制流、自适应谓词重排与 TRY 零栈展开错误隔离</h2>
+
+<p>普通标量函数总是“先把所有参数求值完，再调函数本身”，但 <code>AND</code> / <code>OR</code>、<code>CASE WHEN</code> / <code>SWITCH</code>、<code>COALESCE</code> 和 <code>TRY</code> 都打破了这一前提，因此它们全部实现为 <code>SpecialForm</code> 子类，接管整棵子树的求值控制流（见图 4）。</p>
+
+<figure class="blog-diagram" id="fig-conjunct-try">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 4：ConjunctExpr 自适应谓词重排、SwitchExpr 行掩码收缩与 TRY 零栈展开错误隔离">
+    <img src="/images/velox-expression-evaluation/conjunct-reorder-and-try-errors.svg" alt="左半区展示 ConjunctExpr 从 Batch 1 到 Batch 2+ 基于 timeClocks/(numIn-numOut) 动态重排谓词顺序及 SwitchExpr 分支收缩，右半区展示 TryExpr 切换 RAII 标志与 EvalErrors 双缓冲零异常分配布局" loading="lazy">
+  </div>
+  <figcaption>图 4：左半区呈现 Running Example 中 <code>ConjunctExpr</code> 在第 1 批采集时钟与过滤数后，第 2 批将廉价高筛选谓词提前使 <code>try(cast)</code> 工作量缩减 87.5%，以及 <code>CaseExprBase</code> 互斥分支的 <code>remainingRows</code> 剥离；右半区呈现 <code>TryExpr</code> 下 <code>EvalErrors::exceptions_</code> 保持 <code>nullptr</code> 零分配的物理内存结构。</figcaption>
+</figure>
+
+<h3 id="sec5-1-conjunct-and-reorder">5.1 <code>ConjunctExpr</code>：64-bit 字级三值位运算与自适应谓词重排</h3>
+
+<p>SQL 的 <code>AND</code> / <code>OR</code> 是带 <code>NULL</code> 的三值逻辑（<code>FALSE AND NULL = FALSE</code>，<code>TRUE AND NULL = NULL</code>，<code>FALSE AND ERROR = FALSE</code>）。<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ConjunctExpr.cpp#L93-L179"><code>ConjunctExpr::evalSpecialForm()</code></a> 维护一个不断收缩的位图 <code>activeRows</code>（代表尚未最终尘埃落定的行）：</p>
+
+<ul>
+<li><strong>字级并行更新</strong>：每算完一个子分支，先用 <code>getFlatBool()</code> 检查常量捷径（若整批全是 <code>kAllFalse</code>，对于 <code>AND</code> 直接清空 <code>activeRows</code> 当场 <code>break</code>，后续分支一行都不算）；混合结果则进入 <code>bits::forEachWord()</code>，通过 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ConjunctExpr.cpp#L222-L235"><code>updateAnd()</code></a> 用纯无分支位运算每条指令同时处理 64 行：凡是本分支算出确定 <code>FALSE</code>（<code>~testValue &amp; testPresent</code>）的行，立刻写入结果位并从 <code>active</code> 中清零；算出 <code>NULL</code> 的行则留在 <code>active</code> 里，期待后续分支若算出 <code>FALSE</code> 还能把 <code>NULL</code> 翻转成确定的 <code>FALSE</code>。</li>
+<li><strong>错误掩码与延迟重抛</strong>：进入循环前用 <code>ScopedVarSetter</code> 临时把 <code>throwOnError_</code> 设为 <code>false</code>。如果第 1 个分支某行报错，但第 2 个分支在该行算出了 <code>FALSE</code>，该行在退出循环前就被移出 <code>activeRows</code>，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ConjunctExpr.cpp#L66-L90"><code>finalizeErrors()</code></a> 会把“已被确定为 FALSE 覆盖的错误”直接抹掉；只有到最后仍留在 <code>activeRows</code> 里的报错行，才在原 <code>throwOnError == true</code> 时抛出。</li>
+<li><strong>自适应谓词重排</strong>：优化器在编译期很难猜准用户自定义函数或正则表达式的真实 CPU 代价与选择率。<code>ConjunctExpr</code> 在每个子分支外裹了一个轻量级 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/common/base/SelectivityInfo.h#L58-L77"><code>SelectivityTimer</code></a>（直接读 CPU <code>RDTSC</code> 硬件时间戳 <code>folly::hardware_timestamp()</code>），并在批次末尾按 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/common/base/SelectivityInfo.h#L31-L36"><code>SelectivityInfo::timeToDropValue()</code></a> 对 <code>inputOrder_</code> 升序重排：</li>
+</ul>
+
+<p>$$\text{timeToDropValue} = \begin{cases} \text{timeClocks\_}, &amp; \text{numIn\_} = \text{numOut\_} \\ \dfrac{\text{timeClocks\_}}{\text{numIn\_} - \text{numOut\_}}, &amp; \text{numIn\_} &gt; \text{numOut\_} \end{cases}$$</p>
+
+<p>这个指标的物理直觉非常直接：<strong>“每淘汰掉 1 行需要花多少 CPU 时钟周期”</strong>。回到 Running Example，第 1 批按 SQL 书写顺序先算 <code>try(cast(raw_code AS BIGINT)) &gt; 0</code>（字符串转整数，1024 行只淘汰 64 行，每淘汰 1 行花费约 520 时钟周期），再算 <code>net &gt; 100</code>（约 18 周期/淘汰行），最后算 <code>region_tag = 'US'</code>（短字符串定长比对，约 4 周期/淘汰行）。第 1 批一结束，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/ConjunctExpr.cpp#L181-L199"><code>maybeReorderInputs()</code></a> 立即把 <code>inputOrder_</code> 排成 <code>[p2, p1, p0]</code>。从第 2 批开始，<code>region_tag = 'US'</code> 先把 1024 行刷到 256 行，<code>net &gt; 100</code> 刷到 128 行，最贵的 <code>try(cast)</code> 只剩 128 行要算，CPU 消耗直接砍掉 87.5%。注意一点安全前提：因为 <code>AND</code> 重排在带副作用/报错谓词下可能改变哪一行的错误先暴露，Velox 通过 <code>adaptive_filter_reordering_enabled</code> 配置控制开关，且依靠 <code>finalizeErrors()</code> 维护三值逻辑等价性。</p>
+
+<h3 id="sec5-2-switch-and-coalesce">5.2 <code>SwitchExpr</code> / <code>CaseExprBase</code> 与 <code>CoalesceExpr</code>：部分写入保护与 <code>finalSelection</code> 契约</h3>
+
+<p>不同于 <code>AND</code> 的单调递减，<code>CASE WHEN c1 THEN t1 WHEN c2 THEN t2 ELSE e END</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/CaseExprBase.cpp#L49-L173"><code>CaseExprBase::evalSpecialForm()</code></a>）和 <code>COALESCE(a, b, c)</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/CoalesceExpr.cpp#L105-L144"><code>CoalesceExpr::evalSpecialForm()</code></a>）把输入行切割成互不相交的子集，依次把各分支结果拼装进同一个 <code>localResult</code> 向量。</p>
+
+<p>这里藏着一个极易引发内存破坏的微妙契约：求值 <code>t1</code> 时，<code>localResult</code> 刚写好第 <code>{0..409}</code> 行；轮到求值 <code>t2</code> 时，传入的活跃行只有 <code>{410..749}</code>。如果 <code>t2</code> 以为自己独占整个输出向量，直接 <code>result = localTemp</code> 替换了指针，<code>t1</code> 算好的前 410 行就会瞬间蒸发！Velox 的解法非常干脆：进入 <code>CaseExprBase</code> 或 <code>CoalesceExpr</code> 时，先挂上 <code>ScopedFinalSelectionSetter(context, &amp;rows)</code>，把 <code>EvalCtx::isFinalSelection_</code> 置为 <code>false</code>，同时把外层完整行集记入 <code>finalSelection_</code>。下游所有表达式在回写结果时都通过 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/EvalCtx.h#L480-L504"><code>EvalCtx::moveOrCopyResult()</code></a> 判断 <code>resultShouldBePreserved()</code>，一旦发现 <code>!isFinalSelection() &amp;&amp; *finalSelection() != rows</code>，就绝不替换指针，而是调用 <code>ensureWritable</code> 后只拷贝当前 <code>rows</code> 对应槽位，确保既有分支结果完好无损。</p>
+
+<h3 id="sec5-3-try-and-eval-errors">5.3 <code>TRY</code> 与 <code>EvalErrors</code>：如何把“脏数据异常风暴”压成 1 bit 写入</h3>
+
+<p><strong>问题场景</strong>：ETL 清洗中经常出现 <code>TRY(CAST(raw_code AS BIGINT))</code> 或 <code>TRY(a / b)</code>，一个 1024 行批次里可能有 200 行字符串无法解析成整数。如果每行都按标准 C++ <code>throw VeloxUserError</code> 走 Itanium ABI 栈展开（查 <code>.eh_frame</code> 表、加锁解析 DWARF、构造异常消息字符串与栈回溯），单次 throw/catch 就要消耗 <strong>3,000 至 15,000 个时钟周期</strong>，200 行脏数据就会吃掉数百万周期，且多线程并发展开时还会触发 libgcc 全局锁争用。</p>
+
+<p><strong>Velox 的双层零栈展开解法</strong>：</p>
+<ol>
+<li><strong>RAII 作用域关闭抛异常与详情捕获</strong>：进入 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/TryExpr.cpp#L21-L48"><code>TryExpr::evalSpecialForm()</code></a> 时，用 4 个 RAII 守卫同时做四件事：把 <code>throwOnError_</code> 置 <code>false</code>，把 <code>captureErrorDetails_</code> 置 <code>false</code>，开启线程局部标志 <code>ScopedThreadSkipErrorDetails(true)</code>（连底层抛异常时的栈回溯格式化都跳过），并把 <code>context.errorsPtr()</code> 临时置空以隔离嵌套 <code>TRY</code> 的外层错误。</li>
+<li><strong>双缓冲 <code>EvalErrors</code> 与 <code>Status</code> 返回码快路径</strong>：<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/EvalCtx.h#L38-L213"><code>EvalErrors</code></a> 把错误标记和异常对象彻底分离成两块缓冲。<code>errorFlags_</code> 是 1-bit-per-row 的紧致位图（1024 行仅占 128 字节）；<code>exceptions_</code> 是 <code>std::shared_ptr&lt;std::exception_ptr&gt;</code> 数组，<strong>惰性延迟分配</strong>。在 <code>TRY</code> 模式下（<code>captureErrorDetails_ == false</code>），支持无异常 <code>Status</code> 接口的函数（如 <code>CastExpr</code> 与现代 <code>SimpleFunction</code> 返回 <code>Status::UserError</code>）遇到坏行时直接调 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/EvalCtx.cpp#L223-L239"><code>EvalCtx::setStatus()</code></a>，走 <code>addError(index, errors_)</code> 只把 <code>errorFlags_</code> 里对应 1 个 bit 置 1：<strong>全程 0 次 <code>throw</code>，0 次堆分配，<code>exceptions_</code> 保持 <code>nullptr</code></strong>！</li>
+<li><strong>三路空值回填（<code>TryExpr::nullOutErrors()</code>）</strong>：子表达式算完后，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/TryExpr.cpp#L106-L167"><code>nullOutErrors()</code></a> 扫描 <code>errorFlags_</code>。若 <code>result</code> 唯一持有且空位图可写（<code>use_count() == 1 &amp;&amp; isNullsWritable()</code>），直接在原位写入 <code>mutableRawNulls()</code>；若 <code>result</code> 是常量或共享向量（<code>use_count() &gt; 1</code>），则构造恒等字典索引配错误空位图套壳，避免拷贝底层数据。</li>
+</ol>
+
+<p class="code-label">代码锚点 5.1 · TryExpr 四重 RAII 隔离与 EvalCtx::setStatus 零栈展开写位图（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/TryExpr.cpp#L21-L48">TryExpr.cpp#L21-L48</a> · <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/EvalCtx.cpp#L223-L239">EvalCtx.cpp#L223-L239</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 1. TryExpr::evalSpecialForm()：隔离嵌套错误，跳过所有异常对象构造</span>
+<span class="function">ScopedVarSetter <span class="title">throwOnError</span><span class="params">(context.mutableThrowOnError(), <span class="literal">false</span>)</span></span>;
+<span class="function">ScopedVarSetter <span class="title">captureErrorDetails</span><span class="params">(context.mutableCaptureErrorDetails(), <span class="literal">false</span>)</span></span>;
+<span class="function">ScopedThreadSkipErrorDetails <span class="title">skipErrorDetails</span><span class="params">(<span class="literal">true</span>)</span></span>;
+<span class="function">ScopedVarSetter&lt;EvalErrorsPtr&gt; <span class="title">errorsSetter</span><span class="params">(context.errorsPtr(), <span class="literal">nullptr</span>)</span></span>;
+context.<span class="built_in">ensureErrorsVectorSize</span>(rows.<span class="built_in">end</span>());
+inputs_[<span class="number">0</span>]-&gt;<span class="built_in">eval</span>(rows, context, result);
+<span class="built_in">nullOutErrors</span>(rows, context, result);
+
+<span class="comment">// 2. EvalCtx::setStatus()：TRY 模式下仅置位 1 bit，绝不触发 C++ throw</span>
+<span class="keyword">if</span> (status.<span class="built_in">isUserError</span>()) {
+  <span class="keyword">if</span> (throwOnError_) {
+    <span class="built_in">throwVeloxUserError</span>(status);
+  }
+  <span class="keyword">if</span> (captureErrorDetails_) {
+    <span class="built_in">addError</span>(index, std::<span class="built_in">make_exception_ptr</span>(<span class="built_in">makeVeloxUserError</span>(status)), errors_);
+  } <span class="keyword">else</span> {
+    <span class="built_in">addError</span>(index, errors_); <span class="comment">// 仅 bits::setBit(rawErrorFlags_, index)，exceptions_ 保持 nullptr</span>
+  }
+}</code></pre>
+
+<h2 id="ch6-dual-track-functions">6. 双轨函数模型：VectorFunction 与 SimpleFunctionAdapter 模板特化</h2>
+
+<p>任何可扩展的向量化查询引擎都会面临一个经典两难：如果只提供面向整批 <code>BaseVector</code> 的批处理接口（<code>VectorFunction</code>），虽然写核心算子能极致发挥 SIMD 和零拷贝，但全引擎上千个标量 UDF（Presto / Spark 数学、日期、字符串、正则、JSON 函数）的作者每个人都要重复手写 <code>DecodedVector</code> 解码、<code>Flat/Constant</code> 分支、<code>ensureWritable</code>、<code>isFinalSelection</code> 保护、NULL 位图维护和字符串缓冲引用转移，极易写出隐蔽 bug；反之，如果只提供面向单行标量的虚函数接口，每行调用一次虚函数又立刻退回火山模型的派发开销。</p>
+
+<p>Velox 的答案是把 <code>VectorFunction</code> 作为唯一的运行期多态接缝，同时用 <code>SimpleFunctionAdapter&lt;UDFHolder&gt;</code> 在 <strong>C++ 编译期</strong>把作者手写的单行标量结构体自动特化成零虚调用的向量化内核（见图 5）。</p>
+
+<figure class="blog-diagram" id="fig-dual-track">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 5：双轨函数模型 VectorFunction 批处理内核与 SimpleFunctionAdapter 模板特化矩阵">
+    <img src="/images/velox-expression-evaluation/dual-track-function-dispatch.svg" alt="统一经由 VectorFunction::apply 接缝执行，左侧为 VectorFunction 手写批处理内核，右侧为 SimpleFunctionAdapter 的三级编译期特化流水（原地结果复用、2^N 编码分流、四轨紧密热循环）" loading="lazy">
+  </div>
+  <figcaption>图 5：<code>VectorFunction</code> 与 <code>SimpleFunctionAdapter</code> 在统一 <code>apply()</code> 接缝下的双轨分工。右侧 <code>SimpleFunctionAdapter</code> 将参数编码判断、空值判断与 ASCII 编码判断全部提升到行循环外部，在编译期实例化出紧密无虚调用的专用循环。</figcaption>
+</figure>
+
+<h3 id="sec6-1-vector-function-contract">6.1 Track A：什么时候必须直接手写 <code>VectorFunction</code>？</h3>
+
+<p><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/VectorFunction.h#L38-L126"><code>VectorFunction</code></a> 只有一个核心虚方法 <code>apply(rows, args, outputType, context, result)</code>，配合框架给它的强前置契约（单参确定性函数绝不会收到 <code>DictionaryVector</code>，默认空行为函数在 <code>rows</code> 位置上绝不会看到 NULL），专门留给三类场景：一是需要手写 AVX2/NEON 跨行向量化指令的超高频算子（如 <code>Comparison</code>、<code>InPredicate</code>）；二是能直接透传或零拷贝重组底层向量结构的复杂类型算子（如 <code>MapKeys</code> 直接复用 <code>MapVector::mapKeys()</code> 指针、<code>ArraySort</code> 原地重排偏移）；三是需要跨行共享查找表或特殊编码感知的算子（如 <code>Cast</code>、<code>Subscript</code>）。</p>
+
+<h3 id="sec6-2-simple-function-adapter">6.2 Track B：<code>SimpleFunctionAdapter</code> 的四项编译期零开销黑科技</h3>
+
+<p>对于其余 90% 以上的标量函数，开发者只需写一个普通 C++ 模板结构体，实现 <code>call(out, arg0, arg1)</code>（及可选的 <code>callAscii</code> / <code>callNullFree</code> / <code>callNullable</code> / <code>initialize</code>），注册到 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionRegistry.h#L72-L103"><code>SimpleFunctionRegistry</code></a> 后，会被自动包装进 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionAdapter.h#L67-L168"><code>SimpleFunctionAdapter&lt;UDFHolder&gt;</code></a>。它在单次 <code>apply()</code> 中把所有本该在逐行循环里做的动态分发全部提升到批级与编译期：</p>
+
+<ol>
+<li><strong>原地复用输入缓冲（<code>findReusableArg</code>，零新分配）</strong>：在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionAdapter.h#L321-L344"><code>SimpleFunctionAdapter::apply()</code></a> 开头，如果输出是定长原始类型、函数不产 NULL、<code>result</code> 尚未分配，且某个同类型入参 <code>args[i]</code> 是 <code>FlatVector</code>、引用计数 <code>use_count() == 1</code> 且底层缓冲区可写，适配器直接把 <code>reusableResult</code> 指向 <code>&amp;args[i]</code>，就地覆写结果（例如 <code>(a + 1) * 2 - 3</code> 整条算术链全程只复用同一块 8 KB L1 缓冲，0 次额外分配）。同理，声明了 <code>reuse_strings_from_arg</code> 的字符串切片函数（如 <code>substr</code>）通过 <code>tryAcquireStringBuffer()</code> 直接共享入参字符串块，0 字节字符串拷贝。</li>
+<li><strong>2<sup>N</sup> 编码特化与防编译膨胀阈值</strong>：当所有原始类型入参均为 <code>Flat</code> 或 <code>Constant</code>，且参数个数 <code>FUNC::num_args &lt;= 3</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionAdapter.h#L157"><code>specializeForAllEncodings</code></a>）时，<code>unpackSpecializeForAllEncodings()</code> 在编译期递归展开所有 <code>FlatVectorReader</code> / <code>ConstantVectorReader</code> 组合（最多 2<sup>3</sup> = 8 条特化循环）。内层循环读取 <code>Flat</code> 参数就是裸指针 <code>rawValues[row]</code>，读取 <code>Constant</code> 参数直接读栈上寄存器标量，完全没有分支判断。当参数个数大于 3 时，自动退化到单份 <code>ConstantFlatVectorReader</code>，避免模板实例爆炸拖慢二进制体积与编译时间；含 <code>Dictionary</code> 或复杂类型则自动回落到 <code>LocalDecodedVector</code>。</li>
+<li><strong>四轨内联热循环与批量预清 NULL 位图</strong>：进入 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionAdapter.h#L570-L756"><code>iterate()</code></a> 前，对定长原始返回类型预先一次性调用 <code>clearNulls(rows)</code> 把活跃行全部标为非空，热循环里只在罕见的返回 NULL 时才懒加载 <code>mutableRawNulls()</code> 置空 1 bit。随后按批次特征精准路由到四条经 <code>FOLLY_ALWAYS_INLINE</code> 完全内联的循环之一：
+  <ul>
+    <li><strong><code>callAscii()</code></strong>：前置 <code>isAsciiArgs(rows, args)</code> 命中全 ASCII 字符串时，彻底跳过 UTF-8 变长字符解码状态机，按字节偏移 <code>O(1)</code> 切片或转换大小写；</li>
+    <li><strong><code>call()</code> 全非空快路径</strong>：<code>allNotNull == true</code>（默认空行为函数始终为真，因为外层已剪空），循环体里<strong>0 次空值判断</strong>、<strong>0 次虚函数调用</strong>，GCC/Clang 极易自动向量化（Auto-Vectorization）生成 SIMD 指令；</li>
+    <li><strong><code>callNullFree()</code></strong>：面向 <code>Array/Map/Row</code> 嵌套类型，批级检测 <code>!mayHaveNullsRecursive</code> 时走裸视图快路，省去嵌套元素逐项判空；</li>
+    <li><strong><code>callNullable()</code></strong>：非默认空行为函数在 <code>num_args &lt;= 5</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionAdapter.h#L814"><code>kSpecializeForNullArguments</code></a>）时按参数空/非空组合特化分支，使内联后的函数体能被编译器常量折叠掉死分支。</li>
+  </ul>
+</li>
+<li><strong>延迟初始化异常（<code>initializeException_</code>）</strong>：若带常量预编译参数的函数（如正则编译 <code>regexp_like(col, '[bad')</code>）在构造函数 <code>initialize()</code> 中抛出用户异常，适配器绝不当场抛出，而是存入 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionAdapter.h#L168"><code>initializeException_</code></a>，直到真正有非空活跃行执行 <code>apply()</code> 时才写入 <code>context.setErrors()</code>，完美兼容整列为 NULL 或被 <code>AND/CASE</code> 短路掉的 SQL 语义。</li>
+</ol>
+
+<p class="code-label">代码锚点 6.1 · SimpleFunctionAdapter 编译期展开 Flat/Constant Reader 与全非空内联热循环（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionAdapter.h#L380-L391">SimpleFunctionAdapter.h#L380-L391</a> · <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/SimpleFunctionAdapter.h#L664-L695">L664-L695</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 1. 批级编码分流：N &lt;= 3 且全为定长原始 Flat/Constant 时展开 2^N 特化 Reader</span>
+<span class="keyword">if</span> (<span class="built_in">allPrimitiveArgsFlatConstant</span>(args)) {
+  <span class="function"><span class="keyword">if</span> <span class="title">constexpr</span> <span class="params">(allArgsFlatConstantFastPathEligible() &amp;&amp; specializeForAllEncodings)</span> </span>{
+    <span class="built_in">unpackSpecializeForAllEncodings</span>&lt;<span class="number">0</span>&gt;(applyContext, args); <span class="comment">// FlatVectorReader / ConstantVectorReader</span>
+  } <span class="keyword">else</span> {
+    decoded.<span class="built_in">resize</span>(args.<span class="built_in">size</span>());
+    <span class="built_in">unpack</span>&lt;<span class="number">0</span>, <span class="literal">true</span>&gt;(applyContext, decoded, args);           <span class="comment">// ConstantFlatVectorReader</span>
+  }
+} <span class="keyword">else</span> {
+  decoded.<span class="built_in">resize</span>(args.<span class="built_in">size</span>());
+  <span class="built_in">unpack</span>&lt;<span class="number">0</span>, <span class="literal">false</span>&gt;(applyContext, decoded, args);            <span class="comment">// LocalDecodedVector 通用解码</span>
+}
+
+<span class="comment">// 2. iterate() 全非空定长快路径：循环内 0 虚调用、0 判空、优先 ASCII</span>
+} <span class="keyword">else</span> <span class="keyword">if</span> (allNotNull) {
+  <span class="keyword">if</span> <span class="built_in">constexpr</span> (FUNC::has_ascii) {
+    <span class="keyword">if</span> (applyContext.allAscii) {
+      applyContext.<span class="built_in">applyToSelectedNoThrow</span>([&amp;](<span class="keyword">auto</span> row) INLINE_LAMBDA {
+        <span class="keyword">typename</span> return_type_traits::NativeType out{};
+        <span class="type">bool</span> notNull;
+        <span class="keyword">auto</span> status = <span class="built_in">doApplyAsciiNotNull</span>&lt;<span class="number">0</span>&gt;(row, out, notNull, readers...);
+        <span class="keyword">if</span> <span class="built_in">UNLIKELY</span> (!status.<span class="built_in">ok</span>()) { applyContext.<span class="built_in">setError</span>(row, status); <span class="keyword">return</span>; }
+        <span class="built_in">writeResult</span>(row, notNull, out);
+      });
+      <span class="keyword">return</span>;
+    }
+  }
+  applyContext.<span class="built_in">applyToSelectedNoThrow</span>([&amp;](<span class="keyword">auto</span> row) INLINE_LAMBDA {
+    <span class="keyword">typename</span> return_type_traits::NativeType out{};
+    <span class="type">bool</span> notNull;
+    <span class="keyword">auto</span> status = <span class="built_in">doApplyNotNull</span>&lt;<span class="number">0</span>&gt;(row, out, notNull, readers...);
+    <span class="keyword">if</span> <span class="built_in">UNLIKELY</span> (!status.<span class="built_in">ok</span>()) { applyContext.<span class="built_in">setError</span>(row, status); <span class="keyword">return</span>; }
+    <span class="built_in">writeResult</span>(row, notNull, out);
+  });
+}</code></pre>
+
+<h2 id="ch7-design-evaluation">7. 深模块与接缝四把标尺评析与真实工程边界</h2>
+
+<p>把全流程收拢回端到端视角（沙漏下口），我们可以用模块设计的四把具体工程标尺，客观检验 Velox 表达式求值框架的架构成色与真实短板：</p>
+
+<h3>7.1 窄接口与深实现（Depth &amp; Leverage）</h3>
+<p>整套框架最深的两层模块是 <strong><code>ExprSet</code></strong> 与 <strong><code>SimpleFunctionAdapter</code></strong>。对于上游 <code>FilterProject</code> 或 <code>FileDataSource</code> 而言，<code>ExprSet</code> 暴露的接口面极窄：构造时喂入 <code>std::vector&lt;TypedExprPtr&gt;</code>，每批调一次 <code>eval(begin, end, init, rows, ctx, results)</code>，批末调 <code>clearSharedSubexprs()</code>，内存吃紧时调 <code>clearCache()</code>。在这寥寥数个方法背后，它把常量折叠、N 元拍平、词法作用域 CSE、<code>LazyVector</code> 延迟加载、两级字典剥离、跨批字典记忆化、自适应谓词重排、按行位图错误隔离与自适应 CPU 采样全部内部消化，N 个算子调用方零重复代码即可同时享受全部优化。同样，<code>SimpleFunctionAdapter</code> 让上千个标量 UDF 作者只需学习单行 <code>call()</code> 签名，就把 2<sup>N</sup> 编码特化、原地结果复用、字符串零拷贝引用和 ASCII 传播的杠杆免费放大到整个函数生态。</p>
+
+<h3>7.2 接缝真实性（Real Seam &gt;= 2 Adapters）</h3>
+<p>检视框架中的核心虚接口，它们都站稳了“至少存在两个行为差异显著的真实 Adapter”这一标准：</p>
+<ul>
+<li><strong><code>core::ExpressionEvaluator</code> 接缝</strong>：既有面向 CPU 向量化执行的 <code>exec::SimpleExpressionEvaluator</code>，也有面向 GPU 列存的实验性 <code>cudf::ExpressionEvaluator</code>（<code>velox/experimental/cudf/expression/ExpressionEvaluator.h</code>），并被 <code>FileDataSource</code> 与各大 Connector 用于残余谓词和常量折叠求值，绝非多余的透传壳。</li>
+<li><strong><code>VectorFunction::apply()</code> 接缝</strong>：同时承接手写批处理内核、<code>SimpleFunctionAdapter&lt;UDF&gt;</code> 模板适配器，以及延迟报错哨兵 <code>AlwaysFailingVectorFunction</code> 和死路径哨兵 <code>ApplyNeverCalled</code>，四类 Adapter 行为迥异却共用同一条执行主干。</li>
+<li><strong><code>ExprSet</code> vs <code>ExprSetSimplified</code> 接缝</strong>：正常路径走剥离/CSE/记忆化/快路径全套优化，而 <code>ExprSetSimplified</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/expression/Expr.cpp#L2441-L2467"><code>Expr.cpp#L2441-L2467</code></a>）关闭常量折叠并强制展平所有向量作为 Fuzzer 差分测试（<code>ExpressionFuzzer</code>）的黄金正确性基准（Oracle）！这正是“接口即测试面”的教科书范例：同一批随机生成的复杂嵌套字典与含空向量分别喂给 <code>ExprSet</code> 与 <code>ExprSetSimplified</code>，任何编码剥离、空值传播或 CSE 增量补算的细微 bug 都会在差分比对中瞬间原形毕露。</li>
+</ul>
+
+<h3>7.3 删除测试（Deletion Test）</h3>
+<p>设想删掉 <code>PeeledEncoding</code> 与 <code>ContextSaver</code>：原本收敛在 290 行代码中的共享字典剥离、跨层索引折叠、未选行防越界置空与内层错误行号回映射，会立刻被迫散落到几百个 <code>VectorFunction</code> 各自实现，或者逼迫所有算子退回全量 <code>flattenVector</code>，带宽与内存工作集直接放大数倍。再设想删掉 <code>EvalCtx</code> 把它的字段并入 <code>ExprSet</code>：由于 <code>FilterProject</code>、<code>SwitchExpr</code> 和 <code>PeeledEncoding</code> 需要频繁嵌套切换 <code>finalSelection_</code>、<code>throwOnError_</code> 和 <code>peeledFields_</code>，混合长生命周期状态（<code>stats_</code>、<code>dictionaryCache_</code>）与瞬态批次状态会让异常恢复变得极其脆弱。这两层抽象都在删除测试中证明了自身不可替代性。</p>
+
+<h3>7.4 修改局部性、与 JIT Codegen 的取舍以及诚实边界（Locality &amp; Honest Limitations）</h3>
+<p>在状态局部性方面，Velox 广泛依赖 RAII 守卫（<code>ScopedVarSetter</code>、<code>ScopedFinalSelectionSetter</code>、<code>withContextSaver</code>、<code>LocalSelectivityVector</code>、<code>VectorRecycler</code>、<code>SCOPE_EXIT</code>），把每一次上下文变更加锁和池化缓冲归还死死钉在栈帧作用域内，即便中途发生系统级异常也不会污染外层 <code>EvalCtx</code> 或泄漏 <code>ExecCtx</code> 向量池。</p>
+
+<p>同样必须诚实交代这套<strong>解释型向量化框架（Interpreted Vectorization）的真实工程边界与已知短板</strong>：</p>
+
+<ol>
+<li><strong>解释型向量化 vs LLVM / Gandiva JIT Codegen 的寄存器物化边界</strong>：Velox 选择基于预编译 C++ 算子库的向量化解释器，换来了<strong>零查询编译延迟</strong>（避免 LLVM IR 优化与 JIT 编译动辄几十至数百毫秒的冷启动开销，非常适合交互式短查询）以及极佳的 C++ 调试与 Fuzzer 可观测性。但它的代价体现在<strong>深层宽算术/位运算表达式链</strong>（例如 <code>a * 0.1 + b * 0.2 + c * 0.3 + ...</code> 连续 15 项加权求和）：即便 <code>SimpleFunctionAdapter</code> 能原地复用单个输入缓冲，每一层二元节点仍然必须把 1024 个中间结果写回 L1 缓存再由下一层读出（受限于 L1 读写带宽与每层一次循环控制开销）；而 LLVM JIT Codegen 可以把整条 15 项表达式融合成单层循环，把所有中间值留在 CPU 寄存器（YMM/ZMM）中零 L1 往返。</li>
+<li><strong>非共享字典退化与窄行阈值敏感性</strong>：<code>PeeledEncoding</code> 依赖严格的 <code>BufferPtr</code> 指针同一性判定。当多列分别来自不同列存页的独立字典编码时（例如 <code>dictA(col1) + dictB(col2)</code>），编码剥离完全失效，只能回退到 <code>DecodedVector</code> 按行间接寻址，无法在双字典笛卡尔积上做基表计算；此外，<code>evalFlatNoNulls()</code> 明确只针对定长非字符串类型，一旦批次混入哪怕 1 个 NULL 或 1 列字符串，整棵树就必须退出该极速通道。</li>
+<li><strong><code>ExprSet</code> 严格的 Per-Driver 非线程安全契约</strong>：<code>Expr</code> 节点内部复用 <code>inputValues_</code>、<code>sharedSubexprResults_</code>、<code>dictionaryCache_</code> 和 <code>ConjunctExpr::inputOrder_</code>，绝不可跨线程并发调用同一个 <code>ExprSet::eval()</code>。在高并行度（如 64 线程）场景下，每个 Driver 独立持有自己的 <code>ExprSet</code> 与 <code>dictionaryCache_</code>，若单查询包含超宽字典列或多层复杂 <code>ExprSet</code>，内存占用会随 Driver 并发度线性放大，需要依赖 <code>ExprSet::clearCache()</code> 配合内存仲裁器及时回收。</li>
+<li><strong><code>SimpleFunctionAdapter</code> 仅覆写单输入缓冲的局限</strong>：<code>findReusableArg()</code> 只在输出为定长且函数不产 NULL、且某入参 <code>use_count() == 1</code> 时生效；对于产生变长字符串新内容（非切片复用）、可能输出 NULL 或嵌套复杂类型的函数，仍需向 <code>VectorPool</code> 借用或分配新向量，并由外层 <code>EvalCtx</code> 负责批末回收。</li>
+</ol>
+
+</div>
+
+  </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2022/06/07/velox-types/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox Type System</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2026/03/13/velox-task-driver/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox Task &amp; Driver</span>
+      </a>
+    
+  </nav>
+</article>
+
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
+        
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
+        
+        
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
+        
+      </div>
+    </footer>
+  </div>
+
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
+    </div>
+  </div>
+
+  <script defer src="/js/main.js"></script>
+  
+</body>
+</html>

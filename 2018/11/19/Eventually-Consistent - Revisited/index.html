@@ -1,187 +1,262 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="译者注：这是AWS CTO Werner Vogels写的一致性模型的经典文章在其博客All Things Distributed上亦有发布。">
-<meta property="og:type" content="article">
-<meta property="og:title" content="[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)">
-<meta property="og:url" content="https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="译者注：这是AWS CTO Werner Vogels写的一致性模型的经典文章在其博客All Things Distributed上亦有发布。">
-<meta property="og:locale" content="en_US">
-<meta property="article:published_time" content="2018-11-19T11:08:21.000Z">
-<meta property="article:modified_time" content="2027-01-02T09:35:04.556Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="Distributed">
-<meta name="twitter:card" content="summary">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="译者注：这是AWS CTO Werner Vogels写的 一致性模型的经典文章 在其博客 All Things Distributed 上亦有发布。">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="[译] 最终一致性 - 修订版(Eventually Consistent - Revisited) | Macduan Notes">
+  <meta property="og:description" content="译者注：这是AWS CTO Werner Vogels写的 一致性模型的经典文章 在其博客 All Things Distributed 上亦有发布。">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>[译] 最终一致性 - 修订版(Eventually Consistent - Revisited) | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2019/01/18/borg-omega-kubernetes/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)">[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2018/11/08/byte-of-kubernetes/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&text=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&is_video=false&description=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)&body=Check out this article: https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&name=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)&description=&lt;p&gt;&lt;em&gt;译者注：这是AWS CTO Werner Vogels写的&lt;a href=&#34;http://www.allthingsdistributed.com/2008/12/eventually_consistent.html&#34;&gt;一致性模型的经典文章&lt;/a&gt;在其博客&lt;a href=&#34;http://www.allthingsdistributed.com/&#34;&gt;All Things Distributed&lt;/a&gt;上亦有发布。&lt;/em&gt;       &lt;/p&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&t=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%80%E7%BB%88%E4%B8%80%E8%87%B4%E6%80%A7%EF%BC%9A%E5%9C%A8%E5%85%A8%E7%90%83%E8%8C%83%E5%9B%B4%E6%9E%84%E5%BB%BA%E5%8F%AF%E9%9D%A0%E7%9A%84%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F%E9%9C%80%E8%A6%81%E5%9C%A8%E4%B8%80%E8%87%B4%E6%80%A7%E4%B8%8E%E5%8F%AF%E7%94%A8%E6%80%A7%E4%B9%8B%E9%97%B4%E6%9D%83%E8%A1%A1"><span class="toc-number">1.</span> <span class="toc-text">最终一致性：在全球范围构建可靠的分布式系统需要在一致性与可用性之间权衡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%86%E5%8F%B2%E8%A7%82%E7%82%B9"><span class="toc-number">2.</span> <span class="toc-text">历史观点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%80%E8%87%B4%E6%80%A7%EF%BC%9A%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%B8%8E%E6%9C%8D%E5%8A%A1%E7%AB%AF"><span class="toc-number">3.</span> <span class="toc-text">一致性：客户端与服务端</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%B8%80%E8%87%B4%E6%80%A7"><span class="toc-number">3.1.</span> <span class="toc-text">客户端一致性</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#%E6%9C%8D%E5%8A%A1%E7%AB%AF%E4%B8%80%E8%87%B4%E6%80%A7"><span class="toc-number">3.2.</span> <span class="toc-text">服务端一致性</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%9A%E9%A9%AC%E9%80%8A%E7%9A%84Dynamo"><span class="toc-number">4.</span> <span class="toc-text">亚马逊的Dynamo</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%80%BB%E7%BB%93"><span class="toc-number">5.</span> <span class="toc-text">总结</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E6%96%87%E7%8C%AE"><span class="toc-number">6.</span> <span class="toc-text">参考文献</span></a></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 9 / 16</span>
+          <span class="md-series-name">分布式计算框架与 Linux 系统底层基石</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (16 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2021/02/11/spark-sql-paper/">
+              <span class="md-sd-num">01.</span>
+              <span>Spark SQL: Relational Data Processing in Spark</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        [译] 最终一致性 - 修订版(Eventually Consistent - Revisited)
-    </h1>
+          <li class="">
+            <a href="/2020/07/19/spark-shuffle-rdd/">
+              <span class="md-sd-num">02.</span>
+              <span>Spark Shuffle Non-amateur First Look</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2020/03/19/spark-app-lifecycle/">
+              <span class="md-sd-num">03.</span>
+              <span>Spark Application Lifecycle</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/06/10/listener-html/">
+              <span class="md-sd-num">04.</span>
+              <span>Spark listener详解</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/09/14/kafka-paper/">
+              <span class="md-sd-num">05.</span>
+              <span>Kafka: a Distributed Messaging System for Log Processing</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/10/04/hive-warehouse/">
+              <span class="md-sd-num">06.</span>
+              <span>Hive A Warehousing Solution Over a MapReduce Framework</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/01/18/borg-omega-kubernetes/">
+              <span class="md-sd-num">07.</span>
+              <span>[译] Borg, Omega and Kubernetes</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/11/08/byte-of-kubernetes/">
+              <span class="md-sd-num">08.</span>
+              <span>简明Kubernetes教程</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2018/11/19/Eventually-Consistent%20-%20Revisited/">
+              <span class="md-sd-num">09.</span>
+              <span>[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/arrow-rust-multi-column-sorts/">
+              <span class="md-sd-num">10.</span>
+              <span>[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/08/22/simd-basic/">
+              <span class="md-sd-num">11.</span>
+              <span>SIMD Basic Using AVX and AVX2</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/05/19/zero-copy/">
+              <span class="md-sd-num">12.</span>
+              <span>[Back-To-Basic] - Zero Copy</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/04/05/mmap-suck/">
+              <span class="md-sd-num">13.</span>
+              <span>Are You Sure You Want to Use MMAP in Your Database Management System?</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/08/24/epoll-notes/">
+              <span class="md-sd-num">14.</span>
+              <span>[Back-To-Basic] - Epoll的一些事情</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/03/25/modern-effective-cpp/">
+              <span class="md-sd-num">15.</span>
+              <span>Effective Modern / Effective / More Effective C++ Notes</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/04/14/macduan-vim-cfg/">
+              <span class="md-sd-num">16.</span>
+              <span>Macduan&#39;s Vim的vimrc与YouCompleteMe配置</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2018-11-19T11:08:21.000Z" itemprop="datePublished">2018-11-19</time>
+      <span class="md-sep">·</span>
+      <span>4.8k 字（约 11 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2018-11-19T11:08:21.000Z" itemprop="datePublished">2018-11-19</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/Distributed/">#Distributed</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/Distributed/" rel="tag">Distributed</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     <p><em>译者注：这是AWS CTO Werner Vogels写的<a target="_blank" rel="noopener" href="http://www.allthingsdistributed.com/2008/12/eventually_consistent.html">一致性模型的经典文章</a>在其博客<a target="_blank" rel="noopener" href="http://www.allthingsdistributed.com/">All Things Distributed</a>上亦有发布。</em>       </p>
@@ -252,172 +327,64 @@
 </ol>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2018/11/08/byte-of-kubernetes/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">简明Kubernetes教程</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2027/01/02/arrow-rust-multi-column-sorts/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%80%E7%BB%88%E4%B8%80%E8%87%B4%E6%80%A7%EF%BC%9A%E5%9C%A8%E5%85%A8%E7%90%83%E8%8C%83%E5%9B%B4%E6%9E%84%E5%BB%BA%E5%8F%AF%E9%9D%A0%E7%9A%84%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F%E9%9C%80%E8%A6%81%E5%9C%A8%E4%B8%80%E8%87%B4%E6%80%A7%E4%B8%8E%E5%8F%AF%E7%94%A8%E6%80%A7%E4%B9%8B%E9%97%B4%E6%9D%83%E8%A1%A1"><span class="toc-number">1.</span> <span class="toc-text">最终一致性：在全球范围构建可靠的分布式系统需要在一致性与可用性之间权衡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%86%E5%8F%B2%E8%A7%82%E7%82%B9"><span class="toc-number">2.</span> <span class="toc-text">历史观点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%80%E8%87%B4%E6%80%A7%EF%BC%9A%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%B8%8E%E6%9C%8D%E5%8A%A1%E7%AB%AF"><span class="toc-number">3.</span> <span class="toc-text">一致性：客户端与服务端</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%B8%80%E8%87%B4%E6%80%A7"><span class="toc-number">3.1.</span> <span class="toc-text">客户端一致性</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#%E6%9C%8D%E5%8A%A1%E7%AB%AF%E4%B8%80%E8%87%B4%E6%80%A7"><span class="toc-number">3.2.</span> <span class="toc-text">服务端一致性</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%9A%E9%A9%AC%E9%80%8A%E7%9A%84Dynamo"><span class="toc-number">4.</span> <span class="toc-text">亚马逊的Dynamo</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%80%BB%E7%BB%93"><span class="toc-number">5.</span> <span class="toc-text">总结</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E6%96%87%E7%8C%AE"><span class="toc-number">6.</span> <span class="toc-text">参考文献</span></a></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&text=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&is_video=false&description=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)&body=Check out this article: https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&title=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&name=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)&description=&lt;p&gt;&lt;em&gt;译者注：这是AWS CTO Werner Vogels写的&lt;a href=&#34;http://www.allthingsdistributed.com/2008/12/eventually_consistent.html&#34;&gt;一致性模型的经典文章&lt;/a&gt;在其博客&lt;a href=&#34;http://www.allthingsdistributed.com/&#34;&gt;All Things Distributed&lt;/a&gt;上亦有发布。&lt;/em&gt;       &lt;/p&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2018/11/19/Eventually-Consistent%20-%20Revisited/&t=[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="在 Velox 执行引擎中， StreamingAggregation （ velox/exec/StreamingAggregation.h 与 StreamingAggregation.cpp ）是 core::AggregationNode 在全量预分组（pre-grouped）场景下的流式物理算子。当上游算子（例如 OrderBy 、 LocalMe">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用 | Macduan Notes">
+  <meta property="og:description" content="在 Velox 执行引擎中， StreamingAggregation （ velox/exec/StreamingAggregation.h 与 StreamingAggregation.cpp ）是 core::AggregationNode 在全量预分组（pre-grouped）场景下的流式物理算子。当上游算子（例如 OrderBy 、 LocalMe">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
+<link rel="stylesheet" href="/css/style.css">
+
+<meta name="generator" content="Hexo 6.3.0"></head>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
+        
+          <span class="md-running-title" id="md-running-title" title="Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用">Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+        
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
+
+  <div class="content index md-main-shell">
+    
+
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 17 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
+        
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
+
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</h1>
+    <div class="meta md-post-meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      <span class="md-sep">·</span>
+      <time datetime="2027-01-02T14:20:00.000Z" itemprop="datePublished">2027-01-02</time>
+      <span class="md-sep">·</span>
+      <span>9.3k 字（约 22 分钟）</span>
+      
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
+        
+      
+      
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/C/">#C++</a>
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+            <a class="md-meta-tag" href="/tags/Aggregation/">#Aggregation</a>
+          
+            <a class="md-meta-tag" href="/tags/Streaming/">#Streaming</a>
+          
+        </span>
+      
+    </div>
+  </header>
+
+  <div class="content" itemprop="articleBody">
+    
+<style>
+body:has(.sa-article) #header-post #toc .toc-level-2::before,
+body:has(.sa-article) #toc-footer .toc-level-2::before { display: none; }
+.sa-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
+.sa-article h2 { margin-top: 2.75rem; scroll-margin-top: 84px; }
+.sa-article h3 { margin-top: 1.9rem; scroll-margin-top: 84px; }
+.sa-article h4 { margin-top: 1.4rem; scroll-margin-top: 84px; }
+.sa-article p { margin: 1rem 0; }
+.sa-article ul, .sa-article ol { margin: .8rem 0 1.1rem; padding-left: 1.45rem; }
+.sa-article li { margin: .32rem 0; }
+.sa-article :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+.sa-article .sa-toc { margin: 1.6rem 0 2.1rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.sa-article .sa-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
+.sa-article .sa-toc ol { margin: 0; padding-left: 1.1rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
+.sa-article .sa-toc li { break-inside: avoid; list-style: none; margin: .26rem 0; }
+.sa-article .sa-note { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.82; border-radius: 3px; }
+.sa-article .sa-note p { margin: .35rem 0; }
+.sa-article .sa-warn { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #fbf4ef; border-left: 3px solid #c2410c; color: #4a3b32; line-height: 1.82; border-radius: 3px; }
+.sa-article .sa-warn p { margin: .35rem 0; }
+.sa-article .sa-example { margin: 1.3rem 0 1.65rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.82; border-radius: 3px; }
+.sa-article .sa-example p { margin: .35rem 0; }
+.sa-article .doc-table { position: relative; max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+article.post .sa-article .doc-table > table { display: table; border-collapse: collapse; width: 100%; max-width: none; min-width: 780px; font-size: 14px; line-height: 1.75; }
+.sa-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
+.sa-article th, .sa-article td { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; min-width: 100px; }
+.sa-article .blog-diagram { margin: 1.9rem 0; }
+.sa-article .blog-diagram-scroll { position: relative; overflow-x: auto; max-width: 100%; background: #fff; }
+.sa-article .blog-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; margin: 0; }
+.sa-article .blog-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
+.sa-article figcaption { font-size: 13px; color: #657386; margin-top: .65rem; line-height: 1.72; }
+.sa-article .code-label { color: #6b665e; font-size: .84rem; font-weight: 600; margin: 1.25rem 0 .38rem; }
+.sa-article pre { max-width: 100%; overflow-x: auto; font-size: 13.8px; line-height: 1.72; }
+.sa-article pre code { font-family: "JetBrains Mono", "DejaVu Sans Mono", SFMono-Regular, Consolas, Menlo, monospace; white-space: pre; word-break: normal; overflow-wrap: normal; }
+@media (max-width: 720px) {
+  .sa-article { font-size: 15px; }
+  .sa-article .sa-toc ol { columns: 1; }
+  article.post .sa-article .doc-table > table { font-size: 13px; }
+}
+@media print {
+  .sa-article .blog-diagram img,
+  article.post .sa-article .doc-table > table { min-width: 0; }
+}
+</style>
+
+<div class="post-body sa-article">
+
+<p>在 Velox 执行引擎中，<code>StreamingAggregation</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.h#L29-L163"><code>velox/exec/StreamingAggregation.h</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L26-L523"><code>StreamingAggregation.cpp</code></a>）是 <code>core::AggregationNode</code> 在全量预分组（pre-grouped）场景下的流式物理算子。当上游算子（例如 <code>OrderBy</code>、<code>LocalMerge</code>、<code>MergeExchange</code>、<code>MergeJoin</code>，或按聚簇键有序存储的列存 <code>TableScan</code>）已经保证相同分组键（grouping key）的所有输入行在数据流中连续到达时，继续把这批数据送入 <code>HashAggregation</code> 会支付三笔本可彻底省去的物理硬件账单：</p>
+
+<ul>
+<li><strong>哈希与随机访存账单</strong>：<code>VectorHasher</code> 必须对每一行重新计算哈希并编码值域，随后 <code>HashTable::groupProbe</code> 在超出 L2/L3 容量的哈希桶数组中触发随机内存探测；单次 DRAM 缓存未命中消耗 200–300 个时钟周期，而顺序扫描 L1 缓存中相邻两行做等值比较消耗约 1–3 个时钟周期，两者相差两个数量级。</li>
+<li><strong>全量驻留与管线阻塞账单</strong>：无序 <code>HashAggregation</code> 在收到 <code>noMoreInput()</code> 之前无法判定任何一个分组是否已集齐全部行，只能把所有分组的键与累加器常驻在 <code>RowContainer</code> 中（内存随总基数 <code>O(TotalGroups)</code> 线性增长），不仅把原本可以边读边吐的流水线变成全阻塞算子，高基数下还会触发磁盘 Spilling 写读放大。</li>
+<li><strong>变长数据逐行拷贝账单</strong>：面对 <code>ARRAY_AGG</code>、<code>ARBITRARY</code> 等变长聚合，哈希路径必须把每行元素逐一拷贝到 <code>HashStringAllocator</code> 管理的堆内存块中，即便同一分组的几百行在输入列向量里本来就是紧挨着的一段连续切片。</li>
+</ul>
+
+<p>然而，把聚合适配成流式算子同样面对两道反面陷阱。第一，如果在检测到每个分组切换时立刻产出一行 <code>RowVector</code>，遇到百万级小分组（每组 1–3 行）时，下游算子会被海量 1 行微批彻底击穿，向量化循环的 SIMD 宽度与每次 <code>getOutput()</code> 的虚函数和内存分配摊薄全部坍塌。第二，如果为了流式执行重写一百多个聚合函数，<code>sum</code>、<code>avg</code>、<code>COUNT(DISTINCT)</code>、<code>ORDER BY</code> 聚合和掩码过滤（<code>FILTER (WHERE ...)</code>）将立刻分裂成两套独立维护的内核代码。</p>
+
+<p><code>StreamingAggregation</code> 整套实现的<strong>唯一物理主轴</strong>就建立在这对剪刀差之上：<strong>用顺序相邻键比较与可循环复用的 <code>RowContainer</code> 槽位环（<code>groups_</code> + <code>std::rotate</code>）替代 <code>HashTable</code> 随机探测与全量驻留，把工作集内存锁定在 <code>O(OutputBatch)</code> 级别并免除 Spilling；借助行数与字节双阈值把零碎闭合分组重新合并成标准向量批次；同时通过 <code>exec::Aggregate</code> 窄接口零重复接入整套聚合函数生态，并在输入生命周期有界时开放零拷贝聚簇快路径（<code>addRawClusteredInput</code>）</strong>。</p>
+
+<div class="sa-note">
+<p><strong>源码基准与演进脉络</strong>：本文全部类成员、状态转换条件与 GitHub 源码链接均逐行核对自 Velox <code>origin/main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/exec"><code>c8cc57ab9602</code></a>，覆盖 <code>StreamingAggregation</code> 近年落地的全部关键工程演进：<code>#13836</code>（跨批混合组单吐与输入边界对齐）、<code>#15709</code>（<code>noGroupsSpanBatches</code> 零延迟整批刷出）、<code>#17941</code>（下游背压下的单批次 <code>needsInput()</code> 防丢批护栏）、<code>#18789</code> 与 <code>#19004</code>（<code>mayRetainInput</code> 聚簇零拷贝开关与内存边界界定）、<code>#19750</code>（<code>SortedAggregations::eraseInputs</code> 消除流式内存线性增长）以及 <code>#20611</code>（含 <code>globalGroupingSets</code> 的预分组查询退回 <code>HashAggregation</code>）。</p>
+<p><strong>关联阅读</strong>：哈希聚合底层桶布局与自适应探测见 <a href="/2026/05/30/velox-hash-table/">《Velox HashTable》</a>；上游归并排序流来源见 <a href="/2026/01/18/velox-multi-round-local-merge/">《Velox Multi-Round LocalMerge》</a>；Driver 调度循环与背压推进见 <a href="/2026/03/13/velox-task-driver/">《Velox Task &amp; Driver》</a>；阻塞算子落盘与内存仲裁见 <a href="/2025/11/30/velox-spiller/">《Velox Spiller》</a> 与 <a href="/2026/03/02/velox-memory-pool-arbitration/">《Velox Memory Pool and Arbitrator》</a>。</p>
+</div>
+
+<span id="more"></span>
+
+<nav class="sa-toc" aria-label="文章目录">
+<p>阅读目录</p>
+<ol>
+<li><a href="#ch1-routing-and-regimes">1. LocalPlanner 三态路由与类职责边界：三种聚合执行体制全辨析</a></li>
+<li><a href="#ch2-e2e-walkthrough">2. 跨三批次流式聚合端到端代码级推演（Running Example）</a></li>
+<li><a href="#ch3-state-machine-boundaries">3. StreamingAggregation 驱动状态机、跨批边界切分与混合组隔离</a></li>
+<li><a href="#ch4-coalescing-and-slot-ring">4. 双阈值输出合并与 RowContainer 槽位环零分配复用</a></li>
+<li><a href="#ch5-aggregate-reuse">5. exec::Aggregate、Distinct、Sorted 与 Masks 的零重复接入机制</a></li>
+<li><a href="#ch6-deep-module-and-limits">6. 深模块与接缝四把标尺评析及真实工程边界</a></li>
+</ol>
+</nav>
+
+<h2 id="ch1-routing-and-regimes">1. LocalPlanner 三态路由与类职责边界：三种聚合执行体制全辨析</h2>
+
+<p>在查询计划层（<code>velox/core</code>），无序聚合、前缀预分组聚合与完全流式聚合共用同一个静态计划节点 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.h#L1181-L1560"><code>core::AggregationNode</code></a>。计划节点只负责静态描述语义契约（<code>step_</code>、<code>groupingKeys_</code>、<code>preGroupedKeys_</code>、<code>aggregates_</code>、<code>globalGroupingSets_</code>、<code>noGroupsSpanBatches_</code> 与 <code>mayRetainInput_</code>），直到 <code>LocalPlanner</code> 将逻辑计划翻译为每个 <code>Driver</code> 独占的物理算子链时，系统才决定实例化 <code>StreamingAggregation</code> 还是 <code>HashAggregation</code>。</p>
+
+<h3 id="sec1-1-planner-routing">1.1 <code>LocalPlanner</code> 路由条件与 <code>isPreGrouped()</code> 的严格逐项匹配</h3>
+
+<p>打开 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L702-L716"><code>velox/exec/LocalPlanner.cpp</code></a>，物理算子分流只有十几行代码，却藏着两个决定正确性的硬条件：</p>
+
+<div class="code-label">源码锚点：LocalPlanner 对 AggregationNode 的物理路由（velox/exec/LocalPlanner.cpp#L702-L716）</div>
+<pre class="cpp-highlight"><code class="language-cpp">} <span class="keyword">else</span> <span class="keyword">if</span> (
+    <span class="keyword">auto</span> aggregationNode =
+        std::<span class="built_in">dynamic_pointer_cast</span>&lt;<span class="type">const</span> core::AggregationNode&gt;(planNode)) {
+  <span class="comment">// Streaming aggregation does not emit the default rows of global</span>
+  <span class="comment">// grouping sets over empty input.</span>
+  <span class="keyword">if</span> (aggregationNode-&gt;<span class="built_in">isPreGrouped</span>() &amp;&amp;
+      aggregationNode-&gt;<span class="built_in">globalGroupingSets</span>().<span class="built_in">empty</span>()) {
+    operators.<span class="built_in">push_back</span>(
+        std::<span class="built_in">make_unique</span>&lt;StreamingAggregation&gt;(
+            id, ctx.<span class="built_in">get</span>(), aggregationNode));
+  } <span class="keyword">else</span> {
+    operators.<span class="built_in">push_back</span>(
+        std::<span class="built_in">make_unique</span>&lt;HashAggregation&gt;(id, ctx.<span class="built_in">get</span>(), aggregationNode));
+  }
+}</code></pre>
+
+<p>第一个条件 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.h#L1466-L1477"><code>AggregationNode::isPreGrouped()</code></a> 的定义非常严格：它先断言 <code>!preGroupedKeys_.empty()</code>（因此不带 <code>GROUP BY</code> 的全局聚合绝不会走流式算子），再使用四迭代器版本的 <code>std::equal</code> 检查 <code>preGroupedKeys_</code> 与 <code>groupingKeys_</code> 是否<strong>长度一致且每个位置上的字段引用对象逐项相等</strong>（<code>*x == *y</code>）。这意味着只要 <code>preGroupedKeys_</code> 是 <code>groupingKeys_</code> 的真子集（哪怕只缺最后一列），或者两者的列排列顺序不同，<code>isPreGrouped()</code> 都返回 <code>false</code>。</p>
+
+<p>第二个条件 <code>aggregationNode-&gt;globalGroupingSets().empty()</code> 源自 PR <code>#20611</code> 修复的一类边界语义问题：在 <code>GROUPING SETS ((a), ())</code> 这类包含空集 <code>()</code> 的查询中，即使上游输入为 0 行，SQL 标准也要求全局分组集 <code>()</code> 输出一行默认聚合值（例如 <code>COUNT(*) = 0</code>）。<code>HashAggregation</code> 内置了跨并发 <code>Driver</code> 的最后一个线程选举屏障（<code>electDefaultGlobalGroupingSetDriver()</code>）来保证空输入下精准产出 1 行默认值；而 <code>StreamingAggregation</code> 专注于无状态流式切分，其构造函数（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L56-L63"><code>StreamingAggregation.cpp#L56-L63</code></a>）直接用 <code>VELOX_CHECK</code> 禁止非空 <code>globalGroupingSets()</code>，同时也对 <code>ignoreNullKeys()</code> 抛出 <code>VELOX_UNSUPPORTED</code>。</p>
+
+<p>在初始化阶段，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L83-L89"><code>StreamingAggregation::initialize()</code></a> 还会把全部 <code>groupingKeys_[i] -&gt; i</code> 注册到基类 <code>Operator::identityProjections_</code>。由于流式聚合不对分组键做任何变换而原样透传到输出列前缀，暴露恒等投影能让下游 <code>HashJoin</code> 产出的动态过滤条件（Dynamic Filter）穿透 <code>StreamingAggregation</code> 继续下推到上游 <code>TableScan</code>。</p>
+
+<h3 id="sec1-2-three-regimes">1.2 三种聚合执行体制对比：为什么 Velox 同时保留部分预分组与完全预分组？</h3>
+
+<p>很多读者看到 <code>HashAggregation</code> 内部也接收 <code>preGroupedKeys</code> 时容易产生困惑：既然 <code>HashAggregation</code> 已经支持预分组，为什么还要单独造一个 <code>StreamingAggregation</code>？答案在于 <code>GroupingSet</code> 与 <code>StreamingAggregation</code> 应对的是两种截然不同的输入有序度约束。</p>
+
+<p>假设查询为 <code>GROUP BY region, user_id</code>，而上游数据仅按 <code>region</code> 聚簇（<code>preGroupedKeys = [region]</code>），同一 <code>region</code> 内的 <code>user_id</code> 依然乱序。此时无法直接靠相邻行比较切出 <code>(region, user_id)</code> 分组，因为同一个 <code>user_id</code> 可能在当前 <code>region</code> 内部反复出现；但一旦 <code>region</code> 发生切换，旧 <code>region</code> 下的全部 <code>(region, user_id)</code> 分组便已彻底闭合。<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/GroupingSet.cpp#L196-L214"><code>GroupingSet::addInput()</code></a> 针对这种「前缀聚簇、后缀无序」场景实现了折中方案：每次收到一批数据，从末尾向前倒序扫描（<code>for (auto i = input-&gt;size() - 2; i &gt;= 0; --i)</code>），找到最后一个 <code>preGroupedKeyChannels_</code> 变化的切点 <code>i + 1</code>，先将 <code>[0, i + 1)</code> 插入 <code>HashTable</code> 聚合，把尾部尚未闭合的 <code>[i + 1, size)</code> 暂存进 <code>remainingInput_</code> 与 <code>firstRemainingRow_</code>，使 <code>GroupingSet::hasOutput()</code> 变为 <code>true</code>。随后 <code>HashAggregation::getOutput()</code> 把哈希表里已闭合的前缀分组全部吐出，清空重置哈希表（<code>resetTable(false)</code>），下一轮再通过 <code>addRemainingInput()</code> 回放暂存尾段。</p>
+
+<figure class="blog-diagram" id="fig-planner-routing">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 1：LocalPlanner 三态路由与 AggregationNode 物理执行体制">
+    <img src="/images/velox-streaming-aggregation/fig1-planner-routing-regimes.svg" alt="LocalPlanner 三态路由与 AggregationNode 物理执行体制：体制 1 无序 HashAggregation、体制 2 部分预分组 HashAggregation 与体制 3 完全预分组 StreamingAggregation 的路由条件、物理数据结构与内存落盘差异" loading="lazy">
+  </div>
+  <figcaption>图 1：<code>core::AggregationNode</code> 在 <code>LocalPlanner.cpp#L707</code> 处的三态物理路由。体制 1 依赖全量哈希表与磁盘 <code>Spiller</code>；体制 2 在 <code>GroupingSet</code> 中通过倒序切点与 <code>remainingInput_</code> 周期性清空局部哈希表；体制 3 则彻底移除 <code>VectorHasher</code>、<code>HashTable</code> 与 <code>Spiller</code>，转为顺序相邻比对与 <code>groups_[]</code> 槽位环复用。</figcaption>
+</figure>
+
+<p>把三种物理体制的路由谓词、访存模式、阻塞粒度和落盘能力并排对照，设计分工就完全透明：</p>
+
+<div class="doc-table">
+<table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>体制 1：无序 <code>HashAggregation</code></th>
+<th>体制 2：部分预分组 <code>HashAggregation</code></th>
+<th>体制 3：完全预分组 <code>StreamingAggregation</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>路由条件</strong></td>
+<td><code>preGroupedKeys_.empty()</code></td>
+<td><code>0 &lt; |pre| &lt; |group|</code>，或顺序不同，或 <code>!globalGroupingSets().empty()</code></td>
+<td><code>isPreGrouped() &amp;&amp; globalGroupingSets().empty()</code></td>
+</tr>
+<tr>
+<td><strong>典型上游</strong></td>
+<td>普通 <code>TableScan</code>、Hash Shuffle</td>
+<td>按前缀列分桶/排序的扫描或归并</td>
+<td>全键 <code>OrderBy</code> / <code>LocalMerge</code> / <code>MergeJoin</code> / 聚簇表</td>
+</tr>
+<tr>
+<td><strong>分组定位方式</strong></td>
+<td><code>VectorHasher</code> + <code>HashTable::groupProbe</code>（随机桶探测）</td>
+<td>倒序扫前缀切点 + 局部 <code>HashTable</code> 对全键哈希探测</td>
+<td><code>equalKeys()</code> 相邻行顺序比对（零哈希、零探测）</td>
+</tr>
+<tr>
+<td><strong>管线阻塞粒度</strong></td>
+<td>全输入阻塞（Partial 可按内存上限提前 Flush/Abandon）</td>
+<td>按预分组前缀分段阻塞，前缀切换即产出并 <code>resetTable</code></td>
+<td>纯流式非阻塞，攒够输出批阈值（行/字节）即吐出</td>
+</tr>
+<tr>
+<td><strong>内存占用量级</strong></td>
+<td><code>O(TotalGroups)</code></td>
+<td><code>O(max SinglePrefixGroups)</code></td>
+<td><code>O(OutputBatch)</code>（单组累加器自身无界场景除外）</td>
+</tr>
+<tr>
+<td><strong>磁盘 Spilling</strong></td>
+<td>支持（<code>canSpill() == true</code>，限 <code>kSingle</code> / <code>kFinal</code>）</td>
+<td>不支持（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.cpp#L306-L311"><code>PlanNode.cpp#L306-L311</code></a> 要求 <code>preGroupedKeys().empty()</code>）</td>
+<td>无 <code>Spiller</code>（流式槽位复用无需整表落盘）</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="sec1-3-class-composition">1.3 <code>StreamingAggregation</code> 内部成员与协作对象所有权边界</h3>
+
+<p>与 <code>HashAggregation</code> 把所有状态委托给中间层 <code>GroupingSet</code> 不同，<code>StreamingAggregation</code> 直接继承 <code>exec::Operator</code>，内部以扁平组合方式持有 9 个核心成员（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.h#L95-L163"><code>StreamingAggregation.h#L95-L163</code></a>）：</p>
+
+<div class="doc-table">
+<table>
+<thead>
+<tr>
+<th>成员变量</th>
+<th>类型</th>
+<th>生命周期与核心职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rows_</code></td>
+<td><code>std::unique_ptr&lt;RowContainer&gt;</code></td>
+<td>纯行内存分配器与固定偏移布局表（无哈希桶索引），存放分组键列、普通累加器列、<code>Sorted</code> 指针列、<code>Distinct</code> 去重集列及变长 <code>rowSize_</code>。</td>
+</tr>
+<tr>
+<td><code>aggregates_</code></td>
+<td><code>std::vector&lt;AggregateInfo&gt;</code></td>
+<td>由公共工厂 <code>toAggregateInfo(..., /*isStreaming=*/true)</code> 构建，封装每个 <code>exec::Aggregate</code> 实例、输入通道与常量参数。</td>
+</tr>
+<tr>
+<td><code>masks_</code></td>
+<td><code>std::unique_ptr&lt;AggregationMasks&gt;</code></td>
+<td>复用哈希路径的布尔掩码解码器，为带 <code>FILTER (WHERE ...)</code> 的聚合按批次构建过滤后 <code>SelectivityVector</code>。</td>
+</tr>
+<tr>
+<td><code>sortedAggregations_</code></td>
+<td><code>std::unique_ptr&lt;SortedAggregations&gt;</code></td>
+<td>管理所有带 <code>ORDER BY</code> 修饰的聚合输入行缓存（独立 <code>inputData_</code> <code>RowContainer</code>），闭合输出后立即 <code>eraseInputs()</code> 释放。</td>
+</tr>
+<tr>
+<td><code>distinctAggregations_</code></td>
+<td><code>std::vector&lt;std::unique_ptr&lt;DistinctAggregations&gt;&gt;</code></td>
+<td>按聚合下标对齐，每个 <code>DISTINCT</code> 聚合持有一个去重累加器管理器，输出期去重后喂给底层 <code>Aggregate</code>。</td>
+</tr>
+<tr>
+<td><code>prevInput_</code></td>
+<td><code>RowVectorPtr</code></td>
+<td>仅持有上一输入批次的智能指针引用，用于在 <code>assignGroups()</code> 中把上一批末行键值与当前批头部行做零拷贝比对。</td>
+</tr>
+<tr>
+<td><code>groups_</code> 与 <code>numGroups_</code></td>
+<td><code>std::vector&lt;char*&gt;</code> + <code>size_t</code></td>
+<td><code>groups_[0 .. numGroups_ - 1]</code> 为当前活跃分组的 <code>RowContainer</code> 行指针；<code>groups_[numGroups_ .. size - 1]</code> 为已吐出可复用的空闲槽指针。</td>
+</tr>
+<tr>
+<td><code>inputGroups_</code> 与 <code>groupBoundaries_</code></td>
+<td><code>std::vector&lt;char*&gt;</code> + <code>std::vector&lt;vector_size_t&gt;</code></td>
+<td>按批次复用的临时缓冲区：前者把本批第 <code>r</code> 行映射到目标分组 <code>char*</code>；后者记录批内每个连续分组段的半开结束下标。</td>
+</tr>
+<tr>
+<td><code>outputFirstGroup_</code></td>
+<td><code>bool</code></td>
+<td>仅在 <code>minOutputBatchSize_ == 1</code> 且存在跨批混合分组时置 <code>true</code>，通知 <code>Driver</code> 暂停喂新批并在下一次 <code>getOutput()</code> 单独吐出该混合组。</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="ch2-e2e-walkthrough">2. 跨三批次流式聚合端到端代码级推演（Running Example）</h2>
+
+<p>在钻入单个函数的状态分支前，先用一条贯穿全文的具象查询把 <code>StreamingAggregation</code> 跨批次运转的完整时间线立住。考虑一条按门店聚簇后的销售明细流聚合查询：</p>
+
+<div class="sa-example">
+<p><strong>Running Example 设定</strong>：执行 <code>SELECT store_id, COUNT(*), SUM(amount), ARRAY_AGG(item_tag) FROM sales_sorted_by_store GROUP BY store_id</code>（单阶段 <code>step_ = kSingle</code>，上游已按 <code>store_id</code>（<code>BIGINT</code>，channel 0）有序输出）。为在一页内展示合并攒批与跨批切分，本例将配置参数 <code>streaming_aggregation_min_output_batch_rows</code> 设为 <code>3</code>（生产默认值为 <code>0</code>，此时 <code>minOutputBatchSize_</code> 回落到 <code>maxOutputBatchSize_ = 1024</code>；字节兜底阈值 <code>maxOutputBatchBytes_ = 10 MiB</code>；<code>noGroupsSpanBatches_ = false</code>）。输入流由 3 个连续批次组成，其中大客户门店 <code>store_id = 40</code> 横跨 Batch 1、Batch 2 和 Batch 3。</p>
+</div>
+
+<figure class="blog-diagram" id="fig-e2e-trace">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 2：跨三批次流式聚合端到端状态演进">
+    <img src="/images/velox-streaming-aggregation/fig2-three-batch-e2e-trace.svg" alt="跨三批次流式聚合端到端状态演进：演示 Batch 1 首次分配 4 槽位、Batch 2 全批续接 40 并吐出 [10,20,30] 后 std::rotate 复用、Batch 3 收口 40 并原地复用槽位建立 50/60，以及 noMoreInput() 刷出剩余 3 组" loading="lazy">
+  </div>
+  <figcaption>图 2：Running Example 在 4 个阶段的完整状态追踪。每个阶段自上而下依次展示输入批次 <code>input_</code>、<code>assignGroups()</code> 判定行为、<code>groups_[]</code> 活跃/空闲槽位排布与 <code>getOutput()</code> 吐出决策。虚线橙色箭头表示跨批次的 <code>prevInput_[last]</code> 尾行键值比对。</figcaption>
+</figure>
+
+<ol>
+<li><strong>Phase 1：Batch 1 抵达（6 行，<code>store_id = [10, 10, 20, 30, 30, 40]</code>）</strong>
+  <p><code>Driver</code> 确认 <code>needsInput() == true</code> 后调用 <code>addInput(Batch 1)</code>，把指针存入 <code>input_</code>，此时 <code>needsInput()</code> 翻为 <code>false</code>。紧接着 <code>Driver</code> 调用 <code>getOutput()</code>：</p>
+  <ul>
+    <li>记录处理前活跃组数 <code>numPrevGroups = 0</code>。由于 <code>prevInput_ == nullptr</code>，<code>assignGroups()</code> 直接解码 <code>store_id</code>，从行 0 顺序扫到行 5，调用 4 次 <code>startNewGroup()</code> 经 <code>rows_-&gt;newRow()</code> 分配 4 个行槽 <code>G0(10)</code>、<code>G1(20)</code>、<code>G2(30)</code>、<code>G3(40)</code>，填入 <code>inputGroups_ = [G0, G0, G1, G2, G2, G3]</code> 与 <code>groupBoundaries_ = [2, 3, 5, 6]</code>，<code>numGroups_</code> 增至 <code>4</code>。</li>
+    <li><code>initializeNewGroups(0)</code> 对下标 <code>[0, 1, 2, 3]</code> 初始化所有累加器；<code>evaluateAggregates()</code> 一次性把 6 行送入 <code>COUNT</code>、<code>SUM</code>、<code>ARRAY_AGG</code> 累加。</li>
+    <li>来到输出判断（<code>StreamingAggregation.cpp#L409-L413</code>）：虽然 <code>numGroups_ (4) &gt; minOutputBatchSize_ (3)</code> 为真，但 <code>noGroupsSpanBatches_</code> 为假且 <strong><code>numPrevGroups == 0</code></strong>！条件短路为假，Batch 1 不立即吐出任何行（详见第 3.3 节的输入边界对齐设计）。函数末尾执行 <code>prevInput_ = input_</code>（仅递增 <code>shared_ptr</code> 引用计数，零字节拷贝）并清空 <code>input_ = nullptr</code>，返回 <code>nullptr</code>。此时 <code>G3(40)</code> 保持开放状态。</li>
+  </ul>
+</li>
+<li><strong>Phase 2：Batch 2 抵达（5 行，<code>store_id = [40, 40, 40, 40, 40]</code>，超大单分组横跨整批）</strong>
+  <p><code>addInput(Batch 2)</code> 后再次进入 <code>getOutput()</code>，记录 <code>numPrevGroups = 4</code>：</p>
+  <ul>
+    <li><code>assignGroups()</code> 发现 <code>prevInput_ != nullptr</code>，取 <code>prevInput_[5]</code>（值 <code>40</code>）逐行比对 <code>Batch 2[0..4]</code>。全部 5 行均相等，于是 <code>prevGroupAssigned = true</code>，<code>inputGroups_</code> 全指向 <code>groups_[3]</code>（即 <code>G3(40)</code>），循环结束时游标 <code>index == 5 == numInput</code>。正因 <code>index &lt; numInput</code> 为假，算子<strong>连 <code>decodedKeys_</code> 都不必解码，0 次调用 <code>startNewGroup()</code></strong>，直接生成 <code>groupBoundaries_ = [5]</code>。</li>
+    <li><code>initializeNewGroups(4)</code> 见 <code>numGroups_ == numPrevGroups</code> 直接返回；<code>evaluateAggregates()</code> 将本批 5 行继续累加到 <code>G3(40)</code>。</li>
+    <li>输出判断：<code>numPrevGroups (4) &gt; 0</code> 且 <code>numGroups_ (4) &gt; minOutputBatchSize_ (3)</code> 触发！计算安全吐出数 <code>numOutputGroups = std::min(numGroups_ - 1, numPrevGroups) = std::min(3, 4) = 3</code>（强制保留末尾可能尚未结束的第 4 组 <code>G3(40)</code>）。</li>
+    <li><code>createOutput(3)</code> 从 <code>groups_[0..2]</code> 提取 <code>[10, 20, 30]</code> 构造 3 行输出 <code>RowVector</code>，销毁并重置这 3 个槽位的累加器状态，最后执行 <code>std::rotate(groups_.begin(), groups_.begin() + 3, groups_.end())</code>，把仍在开放的 <code>G3(40)</code> 移到 <code>groups_[0]</code>，而 <code>G0, G1, G2</code> 三个空闲槽指针被旋转到 <code>groups_[1..3]</code> 等待复用。<code>numGroups_</code> 降为 <code>1</code>，<code>prevInput_</code> 更新为 <code>Batch 2</code>（<code>Batch 1</code> 随之释放），返回 3 行结果。</li>
+  </ul>
+</li>
+<li><strong>Phase 3：Batch 3 抵达（4 行，<code>store_id = [40, 40, 50, 60]</code>，大组收口并复用旧槽）</strong>
+  <p>进入 <code>getOutput()</code>，此时 <code>numPrevGroups = 1</code>（活跃槽只有 <code>groups_[0] = G3(40)</code>，但 <code>groups_.size() == 4</code> 保留着 3 个空闲槽）：</p>
+  <ul>
+    <li><code>assignGroups()</code> 比对 <code>prevInput_[4] (40)</code> 与 <code>Batch 3[0..3]</code>：行 0、1 匹配，归入 <code>G3(40)</code>；行 2（<code>50 != 40</code>）跳出前缀循环，标志着跨三批的超大分组 <code>40</code> 彻底闭合。</li>
+    <li>进入批内扫描分支：行 2 调用 <code>startNewGroup(2)</code>，发现 <code>numGroups_ (1) &lt; groups_.size() (4)</code>，直接取出空闲槽 <code>groups_[1]</code>，调用 <code>rows_-&gt;initializeRow(group, /*reuse=*/true)</code> 原地清理复写键 <code>50</code>；行 3 同理原地复用 <code>groups_[2]</code> 写入键 <code>60</code>。整个 Batch 3 <strong>没有向 <code>RowContainer</code> 新申请 1 字节内存</strong>，<code>numGroups_</code> 变为 <code>3</code>（<code>[40, 50, 60]</code>），<code>groupBoundaries_ = [2, 3, 4]</code>。</li>
+    <li><code>initializeNewGroups(1)</code> 仅初始化新启用的下标 <code>[1, 2]</code>；<code>evaluateAggregates()</code> 完成全部 4 行累加。</li>
+    <li>输出判断：<code>numGroups_ (3)</code> 不大于 <code>minOutputBatchSize_ (3)</code>，且估算字节数远低于 <code>10 MiB</code>，因此暂不输出（继续攒批以维持输出向量宽度），更新 <code>prevInput_ = Batch 3</code> 并返回 <code>nullptr</code>。</li>
+  </ul>
+</li>
+<li><strong>Phase 4：上游结束（<code>noMoreInput()</code>）</strong>
+  <p><code>Driver</code> 通知 <code>noMoreInput()</code> 后再次调用 <code>getOutput()</code>。此时 <code>input_ == nullptr</code> 且 <code>(noMoreInput_ || isDraining()) &amp;&amp; numGroups_ &gt; 0</code> 命中（<code>StreamingAggregation.cpp#L378-L380</code>），不再需要保留尾组，直接调用 <code>createOutput(3)</code> 一次性吐出 <code>[40, 50, 60]</code>，<code>numGroups_</code> 归零。下一次 <code>isFinished()</code> 检查 <code>noMoreInput_ &amp;&amp; input_ == nullptr &amp;&amp; numGroups_ == 0</code> 返回 <code>true</code>，算子在 <code>close()</code> 中调用 <code>rows_-&gt;clear()</code> 彻底归还内存池。</p>
+</li>
+</ol>
+
+<h2 id="ch3-state-machine-boundaries">3. StreamingAggregation 驱动状态机、跨批边界切分与混合组隔离</h2>
+
+<p>把端到端推演中涉及的控制流抽离出来，<code>StreamingAggregation</code> 的状态机紧凑到只有 5 个核心状态，却覆盖了单批次背压、跨批零拷贝边界切分、混合源组隔离与流式 Barrier Drain 四项生产级契约。</p>
+
+<figure class="blog-diagram" id="fig-state-machine">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 3：StreamingAggregation 驱动状态机、边界切分与 outputFirstGroup_ 隔离">
+    <img src="/images/velox-streaming-aggregation/fig3-state-machine-and-boundaries.svg" alt="StreamingAggregation 驱动状态机、assignGroups 游标切分与 minOutputBatchSize==1 时的 outputFirstGroup_ 混合组单吐隔离协议" loading="lazy">
+  </div>
+  <figcaption>图 3：左半区（A）为 <code>Driver</code> 驱动下的五态转换图与单批次背压不变量；右半区（B）展示 <code>assignGroups()</code> 如何把 <code>prevInput_[last]</code> 与当前批映射为 <code>inputGroups_[]</code> 和 <code>groupBoundaries_[]</code>，以及 <code>minOutputBatchSize_ == 1</code> 时如何将跨批混合组 <code>G2</code> 拆出单独吐出。</figcaption>
+</figure>
+
+<h3 id="sec3-1-backpressure-contract">3.1 <code>needsInput()</code> 单批次背压契约：为什么必须同时校验 <code>input_ == nullptr</code>？</h3>
+
+<p>Velox 的 <code>Driver::runInternal</code> 推拉混合循环会在下游算子暂时阻塞或施加背压时，反复询问上游算子 <code>needsInput()</code>。早期的 <code>StreamingAggregation</code> 仅在 <code>needsInput()</code> 中返回 <code>!outputFirstGroup_</code>，隐含假设每次 <code>addInput()</code> 后立刻会调用 <code>getOutput()</code> 消费掉 <code>input_</code>。一旦下游队列满导致调度器跳回上游继续推批，第二次 <code>addInput()</code> 就会直接覆写尚未消费的 <code>input_</code>，造成静默数据丢失。PR <code>#17941</code> 把单批次缓存契约显式锁死在两处（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.h#L42-L48"><code>StreamingAggregation.h#L42-L48</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L137-L144"><code>StreamingAggregation.cpp#L137-L144</code></a>）：</p>
+
+<ul>
+<li><code>needsInput()</code> 返回 <code>!outputFirstGroup_ &amp;&amp; input_ == nullptr</code>：只要手里还捏着未处理的 <code>input_</code>，或者还有待单吐的跨批混合首组，就拒绝接收新批次。</li>
+<li><code>addInput(RowVectorPtr input)</code> 首行断言 <code>VELOX_CHECK_NULL(input_)</code>：任何违反协议的重复喂入都会立即失败暴露，绝不静默覆盖。</li>
+</ul>
+
+<h3 id="sec3-2-assign-groups">3.2 <code>assignGroups()</code> 两段式零拷贝游标扫描与 <code>prevInput_</code> 持有策略</h3>
+
+<p>如何识别跨批次的分组延续，同时避免为保存「上一组的分组键」去逐列拷贝字符串或嵌套类型？<code>StreamingAggregation</code> 采用了极简策略：直接用 <code>RowVectorPtr prevInput_</code> 留住上一输入批次的智能指针引用，只在处理完下一批后替换之。由于同一时刻最多保留前一批次的 1 份引用（流结束或 Drain 完成时立即置空），引用开销与输入行数无关，且 <code>equalKeys()</code> 可以直接调用各列 <code>BaseVector::equalValueAt()</code> 完成跨向量逐列等值比较，兼容 Flat、Dictionary、Constant 等任意编码而无需预先展平。</p>
+
+<div class="code-label">源码锚点：跨批续接、批内分组切分与 groupBoundaries_ 构建（velox/exec/StreamingAggregation.cpp#L245-L294）</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">bool</span> <span class="title">StreamingAggregation::assignGroups</span><span class="params">()</span> </span>{
+  <span class="type">const</span> <span class="keyword">auto</span> numInput = input_-&gt;<span class="built_in">size</span>();
+  <span class="built_in">VELOX_CHECK_GT</span>(numInput, <span class="number">0</span>);
+  inputGroups_.<span class="built_in">resize</span>(numInput);
+
+  <span class="type">bool</span> prevGroupAssigned{<span class="literal">false</span>};
+  <span class="type">vector_size_t</span> index = <span class="number">0</span>;
+  <span class="keyword">if</span> (prevInput_ != <span class="literal">nullptr</span>) {
+    <span class="type">const</span> <span class="keyword">auto</span> prevIndex = prevInput_-&gt;<span class="built_in">size</span>() - <span class="number">1</span>;
+    <span class="keyword">auto</span>* prevGroup = groups_[numGroups_ - <span class="number">1</span>];
+    <span class="keyword">for</span> (; index &lt; numInput; ++index) {
+      <span class="keyword">if</span> (<span class="built_in">equalKeys</span>(groupingKeys_, prevInput_, prevIndex, input_, index)) {
+        prevGroupAssigned = <span class="literal">true</span>;
+        inputGroups_[index] = prevGroup;
+      } <span class="keyword">else</span> {
+        <span class="keyword">break</span>;
+      }
+    }
+  }
+
+  <span class="keyword">if</span> (index &lt; numInput) {
+    <span class="keyword">for</span> (<span class="keyword">auto</span> i = <span class="number">0</span>; i &lt; groupingKeys_.<span class="built_in">size</span>(); ++i) {
+      decodedKeys_[i].<span class="built_in">decode</span>(*input_-&gt;<span class="built_in">childAt</span>(groupingKeys_[i]), inputRows_);
+    }
+    <span class="keyword">auto</span>* newGroup = <span class="built_in">startNewGroup</span>(index);
+    inputGroups_[index] = newGroup;
+
+    <span class="keyword">for</span> (<span class="keyword">auto</span> i = index + <span class="number">1</span>; i &lt; numInput; ++i) {
+      <span class="keyword">if</span> (<span class="built_in">equalKeys</span>(groupingKeys_, input_, index, input_, i)) {
+        inputGroups_[i] = inputGroups_[index];
+      } <span class="keyword">else</span> {
+        newGroup = <span class="built_in">startNewGroup</span>(i);
+        inputGroups_[i] = newGroup;
+        index = i;
+      }
+    }
+  }
+
+  groupBoundaries_.<span class="built_in">clear</span>();
+  <span class="keyword">for</span> (<span class="type">vector_size_t</span> i = <span class="number">1</span>; i &lt; numInput; ++i) {
+    <span class="keyword">if</span> (inputGroups_[i] != inputGroups_[i - <span class="number">1</span>]) {
+      groupBoundaries_.<span class="built_in">push_back</span>(i);
+    }
+  }
+  groupBoundaries_.<span class="built_in">push_back</span>(numInput);
+  <span class="keyword">return</span> prevGroupAssigned;
+}</code></pre>
+
+<p>这段 45 行代码有两处容易被忽略的细节：</p>
+<ol>
+<li><strong>延迟解码分组键</strong>：前导跨批比对阶段（L254–L265）直接走 <code>equalValueAt()</code> 而不碰 <code>decodedKeys_</code>。只有在发现新分组（<code>index &lt; numInput</code>）需要把键值写入 <code>RowContainer</code>（<code>storeKeys()</code> 依赖 <code>DecodedVector</code>）时，才触发一次批量 <code>decodedKeys_[i].decode(...)</code>。面对跨几十个批次的超巨型单分组（例如 Running Example 中的 Batch 2），整个批次的键解码与新槽写入开销完全为 0。</li>
+<li><strong>批内锚点游标（<code>index</code>）</strong>：第二段循环始终拿当前分组的首行 <code>index</code> 去和后续行 <code>i</code> 比较（<code>equalKeys(..., index, input_, i)</code>），一旦不等才切换 <code>index = i</code> 并开启新槽。随后第三段扫描 <code>inputGroups_</code> 相邻指针不等处，生成严格递增的半开区间上界数组 <code>groupBoundaries_</code>（末元素恒为 <code>numInput</code>），为第 5 章的聚簇零拷贝切片提供区间坐标。</li>
+</ol>
+
+<h3 id="sec3-3-output-first-group-and-drain">3.3 <code>outputFirstGroup_</code> 跨批混合组单吐与 Barrier Drain</h3>
+
+<p>再看 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L412-L431"><code>StreamingAggregation::getOutput()</code></a> 中最耐人寻味的一段分支逻辑：</p>
+
+<div class="code-label">源码锚点：输入边界对齐与混合组单吐拆分（velox/exec/StreamingAggregation.cpp#L412-L431）</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="keyword">if</span> (noGroupsSpanBatches_ ||
+    (numPrevGroups &gt; <span class="number">0</span> &amp;&amp; (outputDueToBatchSize || outputDueToBatchBytes))) {
+  <span class="type">size_t</span> numOutputGroups{<span class="number">0</span>};
+  <span class="keyword">if</span> (noGroupsSpanBatches_) {
+    numOutputGroups = numGroups_;
+  } <span class="keyword">else</span> {
+    <span class="keyword">if</span> (!prevGroupAssigned || numPrevGroups == <span class="number">1</span> ||
+        minOutputBatchSize_ != <span class="number">1</span>) {
+      numOutputGroups = std::<span class="built_in">min</span>(numGroups_ - <span class="number">1</span>, numPrevGroups);
+    } <span class="keyword">else</span> {
+      numOutputGroups = std::<span class="built_in">min</span>(numGroups_ - <span class="number">1</span>, numPrevGroups - <span class="number">1</span>);
+      outputFirstGroup_ = (numGroups_ - numOutputGroups) &gt; <span class="number">1</span>;
+    }
+  }
+  <span class="built_in">VELOX_CHECK_GT</span>(numOutputGroups, <span class="number">0</span>);
+  output = <span class="built_in">createOutput</span>(numOutputGroups);
+}</code></pre>
+
+<p>这组公式同时解释了两个直觉上看起来颇为「反常」的现象：</p>
+<ul>
+<li><strong>为什么常规模式下总是用 <code>std::min(numGroups_ - 1, numPrevGroups)</code> 封顶，而不是直接吐出 <code>numGroups_ - 1</code>？</strong> 这来自 PR <code>#13836</code> 引入的输入源边界对齐策略：<code>groups_[0 .. numPrevGroups - 1]</code> 全部源于之前的输入批次（至多末尾第 <code>numPrevGroups - 1</code> 组和当前批混合），而 <code>groups_[numPrevGroups .. numGroups_ - 1]</code> 全部来自当前批次 <code>input_</code>。把单次吐出上限卡在 <code>numPrevGroups</code>，既保证了每次输出严格落在批次边界上（不会把上一批和本批的纯单批分组揉进同一个输出向量），又防止单次输入包含上万个微小组时一次性生成远超预期的超大输出向量；同时自然要求 <code>numPrevGroups &gt; 0</code>（这正是 Running Example 中 Batch 1 尽管已有 4 组大于阈值 3 却暂不吐出的根本原因）。</li>
+<li><strong>为什么 <code>minOutputBatchSize_ == 1</code> 时要再拆出 <code>outputFirstGroup_</code>？</strong> 当用户把 <code>streaming_aggregation_min_output_batch_rows</code> 显式设为 <code>1</code> 以追求极致低延迟急吐（eager streaming）时，假设处理前有 3 个组（<code>G0, G1, G2</code>），且当前批的前几行续接了 <code>G2</code>（<code>prevGroupAssigned == true</code>），随后又新建了 <code>G3, G4</code>。此时 <code>G0, G1</code> 纯属前一批次，<code>G2</code> 是跨两批的混合组，<code>G3, G4</code> 纯属本批次。如果一次吐出 <code>[G0, G1, G2]</code>，混合组 <code>G2</code> 会污染纯单批输出，妨碍某些要求同批输出全部源自单一输入向量的零拷贝路径。于是代码先把 <code>numOutputGroups</code> 缩减为 <code>numPrevGroups - 1 = 2</code>（仅吐出纯前批组 <code>[G0, G1]</code>），<code>std::rotate</code> 后跨批混合组 <code>G2</code> 恰好落在索引 <code>0</code>，同时把 <code>outputFirstGroup_</code> 置为 <code>true</code>（因为剩余组数 <code>5 - 2 = 3 &gt; 1</code>，说明 <code>G2</code> 已经闭合）。下一次 <code>Driver</code> 循环见 <code>needsInput() == false</code>，直接再次调用 <code>getOutput()</code>，命中 <code>!input_ &amp;&amp; outputFirstGroup_</code> 分支（L381–L384），通过 <code>createOutput(1)</code> 单独吐出 <code>G2</code>，并在 <code>SCOPE_EXIT</code> 中复位 <code>outputFirstGroup_ = false</code>，恢复接收新批。</li>
+</ul>
+
+<p>除了正常流尾 <code>noMoreInput_</code> 外，Velox 还支持微批/检查点语义下的 <strong>Barrier Drain</strong>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L352-L367"><code>startDrain()</code> 与 <code>maybeFinishDrain()</code></a>）。当上游发来 Drain 屏障时，<code>startDrain()</code> 仅在 <code>input_</code> 或 <code>numGroups_</code> 非空时返回 <code>true</code>；随后 <code>getOutput()</code> 的 <code>(noMoreInput_ || isDraining()) &amp;&amp; numGroups_ &gt; 0</code> 分支会把所有尚未闭合的组一并刷出，待 <code>numGroups_ == 0</code> 时 <code>maybeFinishDrain()</code> 清空 <code>prevInput_ = nullptr</code> 并调用 <code>Operator::finishDrain()</code>，确保跨 Barrier 的两个微批不会错误地发生跨批键拼接。</p>
+
+<h2 id="ch4-coalescing-and-slot-ring">4. 双阈值输出合并与 RowContainer 槽位环零分配复用</h2>
+
+<p>解决完边界判定，下一个核心物理问题是：<strong>闭合后的分组结果放在哪里、攒多少再吐、吐完后内存如何立刻回收？</strong></p>
+
+<h3 id="sec4-1-output-coalescing-math">4.1 四步推导与算账：为什么必须做双阈值输出合并？</h3>
+
+<p><strong>问题场景</strong>：上游有序流包含 1,000 万行数据、200 万个分组（平均每组 5 行），下游紧接 <code>FilterProject</code> 与 <code>PartitionedOutput</code>。</p>
+<p><strong>朴素解崩在哪里</strong>：如果每识别到一个分组切换就立刻构造一个 1 行 <code>RowVector</code> 发往下游，200 万个分组将触发 200 万次 <code>getOutput()</code> 虚函数调度、200 万次 <code>BaseVector::create</code> 内存分配、以及下游表达式引擎 200 万次 <code>EvalCtx</code> 初始化与单元素标量执行。即使每批固定框架开销仅有 1–2 微秒，200 万次也会白白吞掉 2–4 秒纯调度 CPU，彻底抹平消除哈希探测省下来的时间。</p>
+<p><strong>算账对照</strong>：若把闭合分组先留在 <code>RowContainer</code> 中，默认攒到 <code>minOutputBatchSize_ = 1024</code> 行再一次性调用 <code>extractValues</code> 导出，输出批次数从 200 万骤降到约 1,953 次（降幅 1024 倍），下游 SIMD 向量宽度回到标准 1024 行满载状态。但仅靠行数阈值存在反例：假如每组都执行 <code>ARRAY_AGG(large_json_blob)</code>，单组状态体积达 64 KB，攒满 1024 组就需要 64 MB 驻留内存；若并发 32 个 Driver 线程，仅输出缓冲就会吃掉 2 GB 内存。</p>
+<p><strong>真实解法（双阈值合并 + <code>noGroupsSpanBatches_</code> 直通）</strong>：<code>StreamingAggregation</code> 在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L401-L413"><code>StreamingAggregation.cpp#L401-L413</code></a> 中引入两道互相兜底的水位触发器：</p>
+
+<ul>
+<li><strong>行数水位</strong>：<code>outputDueToBatchSize = numGroups_ &gt; minOutputBatchSize_</code>。<code>minOutputBatchSize_</code> 取 <code>streaming_aggregation_min_output_batch_rows</code> 与 <code>maxOutputBatchSize_</code>（默认 <code>1024</code>，上限 <code>10,000</code>）的较小值；大于号严格保证至少有 <code>minOutputBatchSize_</code> 个已闭合组外加 1 个尾部开放组。</li>
+<li><strong>字节急刹水位</strong>：<code>outputDueToBatchBytes = numGroups_ &gt; 1 &amp;&amp; estimatedRowBytes.value_or(0) * rows_-&gt;numRows() &gt; maxOutputBatchBytes_</code>（默认 <code>preferred_output_batch_bytes = 10 MiB</code>）。一旦变长累加器把估算行字节推过 10 MiB，即使组数只有几十个（只要 <code>&gt; 1</code>，即至少存在 1 个可安全吐出的闭合组），也会立刻刷出。</li>
+<li><strong>计划级整批直通（<code>noGroupsSpanBatches_</code>，PR <code>#15709</code>）</strong>：当上游优化器明确知晓每个输入批次内部都是完整分组（例如按分组切分后的单批独立文件或分区输出）时，设置 <code>AggregationNode::noGroupsSpanBatches() = true</code>。此时算子绕过行数和字节两道等待，在每个批次末尾直接 <code>createOutput(numGroups_)</code> 吐出全部组并置空 <code>prevInput_</code>，实现最低延迟与最小常驻内存。</li>
+</ul>
+
+<figure class="blog-diagram" id="fig-slot-ring">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 4：RowContainer 轻量级槽位环复用与双阈值输出合并">
+    <img src="/images/velox-streaming-aggregation/fig4-rowcontainer-slot-ring-coalescing.svg" alt="RowContainer 单行物理字节布局、行数与 10 MiB 双阈值输出合并水位条，以及 createOutput 到 std::rotate 再到 startNewGroup 原地复用的槽位零分配闭环" loading="lazy">
+  </div>
+  <figcaption>图 4：<code>RowContainer</code> 单行布局（A）、行数与字节双阈值合并水位（B）与 <code>groups_[]</code> 槽位环复用闭环（C）。稳定运行期 <code>groups_.size()</code> 稳定在单个输出批次的槽数上限，不再向 <code>RowContainer</code> 申请新内存页。</figcaption>
+</figure>
+
+<h3 id="sec4-2-slot-ring-recycling">4.2 源码真相：<code>std::rotate</code> 槽位环与 <code>initializeRow(reuse=true)</code> 原地复写</h3>
+
+<p>初看流式聚合的内存复用，很容易误以为每次 <code>createOutput()</code> 都会调用 <code>rows_-&gt;clear()</code> 清空整个 <code>RowContainer</code>。但只要仔细思考就能发现 <code>rows_-&gt;clear()</code> 在此行不通：除了 <code>noGroupsSpanBatches_</code> 和流尾收口，常规流式输出时 <code>groups_</code> 尾部还留着至少 1 个尚未闭合的活跃分组（乃至整批尚未达到输出边界的后半段分组），整表 <code>clear()</code> 会把活跃累加器连带炸毁。</p>
+
+<p>Velox 的真实解法非常精巧，它把 <code>std::vector&lt;char*&gt; groups_</code> 改造成了一个<strong>前缀活跃、后缀空闲的指针循环池</strong>，闭环横跨 <code>createOutput()</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L188-L243"><code>StreamingAggregation.cpp#L188-L243</code></a>）与 <code>startNewGroup()</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L166-L180"><code>StreamingAggregation.cpp#L166-L180</code></a>）：</p>
+
+<div class="code-label">源码锚点：createOutput 析构重初始化 + std::rotate 回收与 startNewGroup 原地复用（StreamingAggregation.cpp#L166-L243 节选）</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">char</span>* <span class="title">StreamingAggregation::startNewGroup</span><span class="params">(<span class="type">vector_size_t</span> index)</span> </span>{
+  <span class="keyword">if</span> (numGroups_ &lt; groups_.<span class="built_in">size</span>()) {
+    <span class="keyword">auto</span>* group = groups_[numGroups_++];
+    rows_-&gt;<span class="built_in">initializeRow</span>(group, <span class="comment">/*reuse=*/</span><span class="literal">true</span>);
+    <span class="built_in">storeKeys</span>(group, index);
+    <span class="keyword">return</span> group;
+  }
+  <span class="keyword">auto</span>* newGroup = rows_-&gt;<span class="built_in">newRow</span>();
+  <span class="built_in">storeKeys</span>(newGroup, index);
+  groups_.<span class="built_in">resize</span>(numGroups_ + <span class="number">1</span>);
+  groups_[numGroups_++] = newGroup;
+  <span class="keyword">return</span> newGroup;
+}
+
+<span class="comment">// In createOutput(size_t numGroups):</span>
+<span class="keyword">if</span> (<span class="built_in">isPartialOutput</span>(step_)) {
+  function-&gt;<span class="built_in">extractAccumulators</span>(groups_.<span class="built_in">data</span>(), numGroups, &amp;result);
+} <span class="keyword">else</span> {
+  function-&gt;<span class="built_in">extractValues</span>(groups_.<span class="built_in">data</span>(), numGroups, &amp;result);
+}
+<span class="comment">// Clear any state the aggregations may be holding onto and return them</span>
+<span class="comment">// to a valid initial state.</span>
+function-&gt;<span class="built_in">destroy</span>(folly::<span class="built_in">Range</span>&lt;<span class="type">char</span>**&gt;(groups_.<span class="built_in">data</span>(), numGroups));
+<span class="function">std::vector&lt;<span class="type">vector_size_t</span>&gt; <span class="title">newGroups</span><span class="params">(numGroups)</span></span>;
+std::<span class="built_in">iota</span>(newGroups.<span class="built_in">begin</span>(), newGroups.<span class="built_in">end</span>(), <span class="number">0</span>);
+function-&gt;<span class="built_in">initializeNewGroups</span>(groups_.<span class="built_in">data</span>(), newGroups);
+...
+<span class="keyword">if</span> (sortedAggregations_) {
+  <span class="function"><span class="type">const</span> folly::Range&lt;<span class="type">char</span>**&gt; <span class="title">outputGroups</span><span class="params">(groups_.data(), numGroups)</span></span>;
+  sortedAggregations_-&gt;<span class="built_in">extractValues</span>(outputGroups, output);
+  sortedAggregations_-&gt;<span class="built_in">eraseInputs</span>(outputGroups);
+}
+...
+std::<span class="built_in">rotate</span>(groups_.<span class="built_in">begin</span>(), groups_.<span class="built_in">begin</span>() + numGroups, groups_.<span class="built_in">end</span>());
+numGroups_ -= numGroups;</code></pre>
+
+<p>这段闭环里有两个极易踩坑的 C++ 内存不变量：</p>
+<ol>
+<li><strong>为什么 <code>createOutput()</code> 在 <code>function-&gt;destroy()</code> 之后要立刻调一次 <code>function-&gt;initializeNewGroups()</code>？</strong> 这些槽位明明马上就要旋转到空闲区，为何不省掉这次重初始化？答案在于 <code>RowContainer::clear()</code> 与 <code>RowContainer::initializeRow(row, /*reuse=*/true)</code> 的析构不变量：<code>RowContainer</code> 自己并不知道 <code>StreamingAggregation</code> 在外部维护了 <code>numGroups_</code> 分界线，当查询异常取消触发 <code>close() -&gt; rows_-&gt;clear()</code>，或者未来复用该槽位调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/RowContainer.cpp#L358-L377"><code>RowContainer::initializeRow(group, true)</code></a> 时，<code>RowContainer</code> 会无条件对行上已标记 <code>initialized</code> 的聚合列执行 <code>freeAggregates()</code> 与 <code>freeVariableWidthValues()</code>。提前在 <code>createOutput()</code> 释放大块外置内存并放回一个空的有效初始态，既能第一时间把外置堆内存还给 <code>HashStringAllocator</code>（避免空闲槽长期占着大数组内存），又能保证无论何时析构或复用都不会发生二次释放（double free）或读取悬空指针。</li>
+<li><strong><code>std::rotate</code> 把常驻内存锁死在 <code>O(OutputBatch)</code></strong>：旋转操作仅搬移 <code>char*</code> 指针（每次吐出 1024 组约移动 8 KB 连续指针数组，L1 缓存内纳秒级完成），把剩余未闭合的活跃组指针紧凑排到 <code>groups_[0 .. numGroups_ - 1]</code>，被释放的 <code>numGroups</code> 个行指针排在数组后半段。后续新分组到来时，<code>startNewGroup()</code> 命中 <code>numGroups_ &lt; groups_.size()</code>，经 <code>rows_-&gt;initializeRow(group, true)</code> 清零固定字节、释放上一任分组的变长键值与 <code>Distinct</code> 集合，然后覆写新键。度过首个输出批次的冷启动后，整个查询无论处理 100 万还是 10 亿个分组，<code>rows_-&gt;newRow()</code> 几乎不再被调用，内存曲线呈平直锯齿而非单调爬升，这正是 <code>StreamingAggregation</code> 无需引入 <code>Spiller</code> 的物理基础。</li>
+</ol>
+
+<h2 id="ch5-aggregate-reuse">5. exec::Aggregate、Distinct、Sorted 与 Masks 的零重复接入机制</h2>
+
+<p>如果说 <code>groups_[]</code> 槽位环解决的是「分组状态存哪里」，那么 <code>exec::Aggregate</code> 接口复用的核心命题就是：<strong>如何让一百多个原本为 <code>HashAggregation</code> 编写的聚合函数，不改一行常规代码就能跑在流式算子上，同时还允许特定函数利用「输入已聚簇」这一额外先验知识跑出零拷贝快路径？</strong></p>
+
+<figure class="blog-diagram" id="fig-aggregate-reuse">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 5：exec::Aggregate 窄接口三方复用与聚簇零拷贝快路径">
+    <img src="/images/velox-streaming-aggregation/fig5-aggregate-reuse-and-clustered-fastpath.svg" alt="exec::Aggregate 窄接口在 GroupingSet、StreamingAggregation 与 AggregateWindow 三类算子间的复用，以及 evaluateAggregates 四路分派与 addRawClusteredInput 零拷贝快路径和内存记账盲区" loading="lazy">
+  </div>
+  <figcaption>图 5：上半区展示三类物理算子如何汇聚到同一道 <code>exec::Aggregate</code> 抽象接缝；下半区对比常规向量化路径（含 <code>AggregationMasks</code>、<code>DistinctAggregations</code>、<code>SortedAggregations</code>）与聚簇零拷贝快路径（<code>addRawClusteredInput</code>）的数据流动及 <code>mayRetainInput_</code> 内存边界。</figcaption>
+</figure>
+
+<h3 id="sec5-1-uniform-layout-setup">5.1 统一装配：<code>makeRowContainer()</code> 与 <code>initializeAggregates()</code></h3>
+
+<p>在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L91-L126"><code>StreamingAggregation::initialize()</code></a> 中，算子调用与 <code>HashAggregation</code> 完全相同的公共工厂 <code>toAggregateInfo(*aggregationNode_, *operatorCtx_, numKeys, expressionEvaluator, /*isStreaming=*/true)</code> 实例化全部 <code>exec::Aggregate</code> 对象。随后 <code>makeRowContainer()</code> 把三类状态排进同一张 <code>RowContainer</code> 的列布局中（顺序依次为：分组键列 <code>0..K-1</code>、每个普通 <code>Aggregate</code> 的累加器、可选的 <code>SortedAggregations</code> 链表头、每个 <code>DistinctAggregations</code> 的去重集合），最后 <code>initializeAggregates()</code> 逐一注入 <code>&amp;rows_-&gt;stringAllocator()</code> 以及每列的字节偏移 <code>rows_-&gt;columnAt(columnIndex)</code> 和 <code>rows_-&gt;rowSizeOffset()</code>。</p>
+
+<p>正因 <code>exec::Aggregate</code> 只认 <code>char* group</code> 行首地址加上初始化时拿到的 <code>offset_ / nullByte_ / initializedByte_ / rowSizeOffset_</code>，它根本无须关心这个 <code>char*</code> 是 <code>HashTable::groupProbe</code> 查桶查出来的，还是 <code>StreamingAggregation::assignGroups</code> 顺手比对出来的。</p>
+
+<h3 id="sec5-2-evaluate-four-paths">5.2 <code>evaluateAggregates()</code> 真实四路分派与 <code>addSingleGroupRawInput</code> 的真正归属</h3>
+
+<p>阅读 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L304-L350"><code>StreamingAggregation::evaluateAggregates()</code></a> 时，有一个常见的源码误区值得当场澄清：<strong><code>StreamingAggregation</code> 自己并不会在常规累加路径上调用 <code>addSingleGroupRawInput</code></strong>！无论当前批次包含 500 个小分组还是全部属于同一个跨批大分组，<code>StreamingAggregation</code> 都统一通过长度等于 <code>input_-&gt;size()</code> 的指针数组 <code>inputGroups_</code>，按以下四条路径驱动累加：</p>
+
+<div class="code-label">源码锚点：evaluateAggregates 四路分派（velox/exec/StreamingAggregation.cpp#L304-L350 节选）</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="keyword">for</span> (<span class="keyword">auto</span> i = <span class="number">0</span>; i &lt; aggregates_.<span class="built_in">size</span>(); ++i) {
+  <span class="type">const</span> <span class="keyword">auto</span>&amp; aggregate = aggregates_.<span class="built_in">at</span>(i);
+  <span class="keyword">if</span> (!aggregate.sortingKeys.<span class="built_in">empty</span>()) {
+    <span class="keyword">continue</span>; <span class="comment">// 统一交由循环末尾的 sortedAggregations_-&gt;addInput() 批处理</span>
+  }
+  <span class="type">const</span> <span class="keyword">auto</span>&amp; rows = <span class="built_in">getSelectivityVector</span>(i); <span class="comment">// 应用 AggregationMasks</span>
+  <span class="keyword">if</span> (!rows.<span class="built_in">hasSelections</span>()) {
+    <span class="keyword">continue</span>;
+  }
+  <span class="keyword">if</span> (aggregate.distinct) {
+    distinctAggregations_.<span class="built_in">at</span>(i)-&gt;<span class="built_in">addInput</span>(inputGroups_.<span class="built_in">data</span>(), input_, rows);
+    <span class="keyword">continue</span>;
+  }
+  <span class="comment">// 准备 args（含 kConstantChannel 常量包装）</span>
+  <span class="keyword">if</span> (<span class="built_in">isRawInput</span>(step_)) {
+    <span class="keyword">if</span> (function-&gt;<span class="built_in">supportsAddRawClusteredInput</span>()) {
+      function-&gt;<span class="built_in">addRawClusteredInput</span>(
+          inputGroups_.<span class="built_in">data</span>(), rows, args, groupBoundaries_);
+    } <span class="keyword">else</span> {
+      function-&gt;<span class="built_in">addRawInput</span>(inputGroups_.<span class="built_in">data</span>(), rows, args, <span class="literal">false</span>);
+    }
+  } <span class="keyword">else</span> {
+    function-&gt;<span class="built_in">addIntermediateResults</span>(inputGroups_.<span class="built_in">data</span>(), rows, args, <span class="literal">false</span>);
+  }
+}
+<span class="keyword">if</span> (sortedAggregations_) {
+  sortedAggregations_-&gt;<span class="built_in">addInput</span>(inputGroups_.<span class="built_in">data</span>(), input_, inputRows_);
+}</code></pre>
+
+<ol>
+<li><strong>掩码过滤复用（<code>AggregationMasks</code>）</strong>：<code>getOutput()</code> 开头统一执行 <code>masks_-&gt;addInput(input_, inputRows_)</code>，把 SQL 中每个 <code>FILTER (WHERE cond)</code> 对应的布尔列解码成 <code>SelectivityVector</code>。若本批所有行都被掩码滤空（<code>!rows.hasSelections()</code>），直接跳过该聚合函数的参数组装与调用。</li>
+<li><strong>常规向量化路径（<code>addRawInput</code> / <code>addIntermediateResults</code>）</strong>：绝大多数聚合函数（<code>sum</code>、<code>count</code>、<code>avg</code>、<code>min</code>、<code>max</code>、<code>approx_distinct</code> 等）直接走 <code>addRawInput(inputGroups_.data(), rows, args, /*mayPushdown=*/false)</code> 或中间态归并 <code>addIntermediateResults(...)</code>。这里 <code>mayPushdown</code> 固定传 <code>false</code>，因为分组键已解码扫描完毕且流式路径不走单列 <code>LazyVector</code> 聚合下推。对于跨批大分组，<code>inputGroups_</code> 中所有槽指针指向同一块 L1 缓存行，累加写完全命中热缓存，且免去了针对单组/多组切分两套外层分支的复杂度。</li>
+<li><strong>聚簇零拷贝快路径（<code>addRawClusteredInput</code> + <code>mayRetainInput_</code>）</strong>：这是 <code>StreamingAggregation</code> 独享于 <code>HashAggregation</code> 的深层优化！初始化时（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/StreamingAggregation.cpp#L113-L121"><code>StreamingAggregation.cpp#L113-L121</code></a>），若满足 <code>isRawInput(step_) &amp;&amp; mayRetainInput_</code>（其中 <code>mayRetainInput_</code> 默认等于 <code>noGroupsSpanBatches_</code>），算子会在建 <code>RowContainer</code> 之前对非排序、非去重的聚合调用 <code>function-&gt;setCanRetainInput(true)</code>。以 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/functions/prestosql/aggregates/ArrayAggAggregate.cpp#L50-L53"><code>ArrayAggAggregate</code></a>（以及 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/functions/prestosql/aggregates/ArbitraryAggregate.cpp#L295-L305"><code>ArbitraryAggregate</code></a>）为例：开启 <code>canRetainInput_</code> 后，其累加器类型直接切换为轻量级 <code>ClusteredAccumulator</code>，<code>supportsAddRawClusteredInput()</code> 返回 <code>true</code>。执行期 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/functions/prestosql/aggregates/ArrayAggAggregate.cpp#L284-L325"><code>ArrayAggAggregate::addRawClusteredInput()</code></a> 遍历 <code>groupBoundaries_</code>，只需向每个组的 <code>accumulator-&gt;sources</code> 追加一个三元组 <code>{args[0], groupStart, groupEnd - groupStart}</code>，<strong>整段连续数组元素零字节拷贝</strong>，直到 <code>extractValues()</code> 输出最终 <code>ArrayVector</code> 时才一次性拷出结果！</li>
+<li><strong><code>DistinctAggregations</code> 与 <code>SortedAggregations</code> 的即时内存回收（以及 <code>addSingleGroupRawInput</code> 在哪被调用）</strong>：
+  <ul>
+    <li>对于 <code>COUNT(DISTINCT x)</code> 等去重聚合，累加期 <code>distinctAggregations_[i]-&gt;addInput(...)</code> 只是把本批值写入每个分组行内嵌的去重集合；等到 <code>createOutput()</code> 闭合输出时，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/DistinctAggregations.cpp#L243-L292"><code>DistinctAggregations::extractValues()</code></a> 遍历每个闭合组，取出该组去重后的唯一值向量，在这里才调用底层函数的 <strong><code>aggregate.function-&gt;addSingleGroupRawInput(group, rows, inputForAggregation, false)</code></strong> 计算单组聚合值，提取结果后立即 <code>destroy(groups)</code> 并重新初始化函数状态；而分组行上的去重哈希集合本身，则在后续槽位被 <code>startNewGroup() -&gt; initializeRow(group, true)</code> 复用时由 <code>RowContainer::freeAggregates()</code> 彻底释放。</li>
+    <li>对于 <code>ARRAY_AGG(x ORDER BY ts)</code> 等排序聚合，累加期 <code>sortedAggregations_-&gt;addInput(...)</code> 把输入行拷贝到私有的 <code>inputData_</code>（另一个 <code>RowContainer</code>）并在分组行记录指针链表；提取期 <code>extractValues()</code> 按组对行指针排序后再通过 <code>addSingleGroupRawInput</code> 喂给底层聚合函数。历史上 <code>StreamingAggregation</code> 曾漏掉清理 <code>inputData_</code> 中已输出组的输入行，导致带 <code>ORDER BY</code> 的流式聚合内存随输入行数无限线性上涨；PR <code>#19750</code> 补上了 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/SortedAggregations.cpp#L201-L213"><code>SortedAggregations::eraseInputs(outputGroups)</code></a>，每次吐出闭合组后立刻从 <code>inputData_</code> 擦除对应行并释放指针链表，使排序聚合在流式场景下同样保持内存有界（单测 <code>StreamingAggregationTest.sortedAggregationsMemoryDoesNotGrowWithInput</code> 即验证此不变量）。</li>
+  </ul>
+</li>
+</ol>
+
+<h2 id="ch6-deep-module-and-limits">6. 深模块与接缝四把标尺评析及真实工程边界</h2>
+
+<p>脱离空泛的「解耦、灵活」式评语，用深模块与接缝设计的四把工程标尺来审视 <code>StreamingAggregation</code> 与 <code>exec::Aggregate</code> 的边界划分，能更准确地看清这套架构赚到了什么、又付出了哪些不可回避的代价。</p>
+
+<h3 id="sec6-1-four-rulers">6.1 四把标尺检验：为什么必须把 <code>StreamingAggregation</code> 与 <code>HashAggregation</code> 拆成两个算子？</h3>
+
+<ol>
+<li><strong>窄接口与深实现（Depth &amp; Leverage）</strong>：<code>exec::Aggregate</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Aggregate.h#L48-L383"><code>velox/exec/Aggregate.h</code></a>）暴露的调用面高度收束：初始化期只有 <code>setAllocator</code> / <code>setOffsets</code> / <code>setConstantInputs</code>，数据面只有 <code>initializeNewGroups</code>、<code>add*</code>、<code>extract*</code> 与 <code>destroy</code>。调用方无需了解某个聚合函数内部到底用定长 <code>int128_t</code>、<code>HashStringAllocator</code> 变长块、<code>HLL</code> 草图还是 <code>ClusteredAccumulator</code>，只需递给它一组对齐好的 <code>char*</code> 行指针即可。一次窄接口设计，让一百多个聚合函数零修改获得了全量流式执行能力。</li>
+<li><strong>接缝真实性（Real Seam &gt;= 2 Adapters）</strong>：核查整个代码库对 <code>exec::Aggregate::create()</code> 的调用点，这条接缝上真实存在至少三个行为差异极大的宿主：
+  <ul>
+    <li><code>GroupingSet</code> / <code>HashAggregation</code>（散列多组探测、全局聚合单组、Partial Abandon 与落盘恢复）；</li>
+    <li><code>StreamingAggregation</code>（顺序键比对、<code>std::rotate</code> 槽位环与聚簇零拷贝 <code>addRawClusteredInput</code>）；</li>
+    <li><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/window/AggregateWindow.cpp#L65-L98"><code>window::AggregateWindow</code></a>（甚至不建 <code>RowContainer</code>，直接在 <code>AlignedBuffer</code> 中手工按对齐字节拼出一块单行内存 <code>rawSingleGroupRow_</code>，反复用 <code>addSingleGroupRawInput</code> 与无副作用的 <code>extractValues</code> 增量推进滑动窗口帧）。</li>
+  </ul>
+  同理，流式专属的 <code>addRawClusteredInput</code> 接缝上也已落地 <code>ArrayAggAggregate</code> 与 <code>ArbitraryAggregate</code> 两个真实零拷贝适配器，并非为单一函数过度设计的虚接口。</li>
+<li><strong>删除测试（Deletion Test）</strong>：设想删掉 <code>StreamingAggregation</code>，强行在 <code>HashAggregation</code> + <code>GroupingSet</code> 内部用 <code>if (isFullyPreGrouped_)</code> 分支硬兼流式模式。结果并非复杂度消失，而是状态污染爆炸：<code>HashAggregation</code> 已经背负了 <code>HashTable</code> 自适应探测模式切换、<code>Spiller</code> 读写状态机、Partial Aggregation 内存膨胀与 Abandon 回退、<code>Distinct</code> 专用输出路径以及 <code>globalGroupingSets</code> 多 Driver 屏障选举，源码规模远超两千行；再往里硬塞 <code>prevInput_</code> 引用管理、<code>groups_</code> 槽位旋转、<code>outputFirstGroup_</code> 混合组单吐与 <code>noGroupsSpanBatches_</code> 直通，会让每个 <code>getOutput()</code> 和 <code>needsInput()</code> 条件交织成难以验证的笛卡尔积。把完全预分组拆成独立算子后，整个 <code>StreamingAggregation.cpp</code> 只有 524 行，既不依赖 <code>GroupingSet</code> 也不引入 <code>HashTable</code> 或 <code>Spiller</code>，局部不变量清晰到可以在单文件内一次读完。</li>
+<li><strong>修改局部性（Locality）</strong>：流式特有的优化与修复（如 <code>#13836</code> 混合组单吐、<code>#15709</code> 整批直通、<code>#17941</code> 单批背压护栏、<code>#19750</code> 排序行即时擦除）全部收敛在 <code>StreamingAggregation</code> 局部作用域内，零风险波及 <code>HashAggregation</code> 的海量线上路径；反过来，任意新增一个 <code>exec::Aggregate</code> 子类（如新统计函数），只要实现标准接口，立刻同时生效于散列聚合、流式聚合与窗口函数三处，修改点高度集中。</li>
+</ol>
+
+<h3 id="sec6-2-honest-boundaries">6.2 四条必须正视的真实工程边界</h3>
+
+<div class="sa-warn">
+<p><strong>生产落地避坑清单</strong>：<code>StreamingAggregation</code> 用「信任上游聚簇顺序」与「放弃 Spilling」换取了零哈希与恒定槽位内存，以下四条边界在查询规划与线上调优时必须显式兜底。</p>
+</div>
+
+<ol>
+<li><strong>边界 1：上游违背聚簇契约时静默产出重复分组（无运行时校验）</strong>。<code>StreamingAggregation::assignGroups()</code> 仅比较相邻行，不会维护全局已见键集合。如果上游计划错误地把未按全部 <code>groupingKeys</code> 聚簇的输入标记为 <code>preGroupedKeys == groupingKeys</code>（例如输入序列为 <code>[10, 20, 10]</code>），算子不会报错，而是静默输出两条 <code>store_id = 10</code> 的聚合结果。在热路径上校验全局唯一性会重新引入 <code>O(TotalGroups)</code> 哈希表，直接推翻流式聚合的存在前提，因此顺序正确性只能由上层优化器（Presto / Spark / Gluten）严格保证；若需要在流水线中显式防御重复键，应由计划层插入独立的 <code>StreamingEnforceDistinct</code> 或改走 <code>HashAggregation</code>。</li>
+<li><strong>边界 2：超巨型单分组携非缩减累加器时无 Spilling 兜底</strong>。虽然 <code>groups_.size()</code> 被锁死在输出批次大小，但如果某一个热键（数据倾斜）横跨上千个输入批次，且查询包含 <code>ARRAY_AGG</code>、<code>MAP_AGG</code>、<code>COUNT(DISTINCT)</code> 或 <code>ORDER BY</code> 排序聚合这类非缩减（<code>isReducing() == false</code>）操作，该尾组在键切换之前永远无法闭合，也无法像 <code>HashAggregation</code> 那样通过 <code>Spiller</code> 溢写到磁盘。极端倾斜下，这唯一一个开放分组就足以撑爆当前 Driver 的 <code>MemoryPool</code> 触发 OOM。</li>
+<li><strong>边界 3：跨批分组下手动开启 <code>mayRetainInput_</code> 的内存记账盲区（<code>#19004</code>）</strong>。正如 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.h#L1515-L1522"><code>PlanNode.h#L1515-L1522</code></a> 注释明确警告的：只有 <code>noGroupsSpanBatches_ == true</code> 时，<code>ClusteredAccumulator</code> 保留的输入向量引用才会在本批结束时立即释放；一旦在跨批场景手动强开 <code>mayRetainInput = true</code>，一个跨多批的分组就会通过 <code>VectorPtr</code> 钉住所有喂过它的整批基向量（即便该批只有 1 行属于它！），而且 <code>RowContainer::estimateRowSize()</code> <strong>完全看不到这些被外部引用的向量字节数</strong>，导致 10 MiB <code>outputDueToBatchBytes</code> 急刹失效。该选项只能在充分压测目标数据分布后谨慎启用。</li>
+<li><strong>边界 4：明确拒收的语义分支</strong>。<code>StreamingAggregation</code> 当前不支持 <code>ignoreNullKeys() == true</code>（构造函数直接抛出 <code>VELOX_UNSUPPORTED</code>），也不处理非空 <code>globalGroupingSets()</code>（已由 <code>LocalPlanner.cpp#L707</code> 拦截并路由给 <code>HashAggregation</code>）。对于「部分前缀有序 + 后缀无序」的混合计划，<code>LocalPlanner</code> 同样会自动落入体制 2 的 <code>GroupingSet</code> 前缀重置路径，并在当前版本（<code>velox#3264</code>）关闭该路径的落盘能力。</li>
+</ol>
+
+</div>
+
+  </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2027/01/02/velox-hash-aggregation/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2025/10/23/velox-join/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox HashJoin</span>
+      </a>
+    
+  </nav>
+</article>
+
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
+        
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
+        
+        
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
+        
+      </div>
+    </footer>
+  </div>
+
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
+    </div>
+  </div>
+
+  <script defer src="/js/main.js"></script>
+  
+</body>
+</html>

@@ -1,486 +1,281 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.aurora-translation) #header-post #toc .toc-level-2::before, body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; } .aurora-translation {   --paper: #FAF9F6;   --p">
-<meta property="og:type" content="article">
-<meta property="og:title" content="[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）">
-<meta property="og:url" content="https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.aurora-translation) #header-post #toc .toc-level-2::before, body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; } .aurora-translation {   --paper: #FAF9F6;   --p">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig1-mysql-vs-aurora-io.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig2-storage-node-and-az-quorum.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig3-aurora-cluster-birdseye-and-zdp.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig4-lsn-consistency-and-recovery.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig5-quorum-sets-epoch-and-hybrid-segments.svg">
-<meta property="article:published_time" content="2027-01-02T13:00:00.000Z">
-<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="Distributed">
-<meta property="article:tag" content="Database">
-<meta property="article:tag" content="CloudNative">
-<meta property="article:tag" content="Storage">
-<meta property="article:tag" content="Quorum">
-<meta property="article:tag" content="Consensus">
-<meta property="article:tag" content="Paper">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/amazon-aurora/fig1-mysql-vs-aurora-io.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="译者导读：贯穿两篇 SIGMOD 经典论文的同一道物理命题 把 Amazon Aurora 连续发表在 SIGMOD 2017 与 SIGMOD 2018 的两篇论文放在一起通读，最容易看清云原生关系型数据库的底层转折点。两篇文章讨论的并不是两套彼此孤立的技巧，而是同一道物理约束的正反两面：当 OLTP 数据库在公有云上将计算与存储解耦、并将数据多副本分散到">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18） | Macduan Notes">
+  <meta property="og:description" content="译者导读：贯穿两篇 SIGMOD 经典论文的同一道物理命题 把 Amazon Aurora 连续发表在 SIGMOD 2017 与 SIGMOD 2018 的两篇论文放在一起通读，最容易看清云原生关系型数据库的底层转折点。两篇文章讨论的并不是两套彼此孤立的技巧，而是同一道物理约束的正反两面：当 OLTP 数据库在公有云上将计算与存储解耦、并将数据多副本分散到">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18） | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2027/01/02/llm-pretraining-data-pipeline-old-dog/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）">[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2027/01/02/velox-paimon-connector/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&text=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&is_video=false&description=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）&body=Check out this article: https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&name=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）&description=&lt;style&gt;
-body:has(.aurora-translation) #header-post #toc .toc-level-2::before,
-body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; }
-.aurora-translation {
-  --paper: #FAF9F6;
-  --paper-2: #F2F1ED;
-  --border: #E5E2DC;
-  --ink: #1f2328;
-  --muted: #5c5850;
-  --accent: #b84a1b;
-  --link: #1c4fa0;
-  font-size: 16px;
-  line-height: 1.9;
-  color: var(--ink);
-  overflow-wrap: break-word;
-}
-.aurora-translation h2 {
-  margin-top: 2.85rem;
-  padding-top: 1.2rem;
-  border-top: 1px solid var(--border);
-  scroll-margin-top: 84px;
-}
-.aurora-translation h3 {
-  margin-top: 2.05rem;
-  scroll-margin-top: 84px;
-}
-.aurora-translation h4 {
-  margin-top: 1.5rem;
-  scroll-margin-top: 84px;
-}
-.aurora-translation p { margin: 1rem 0; }
-.aurora-translation ul,
-.aurora-translation ol { margin: .8rem 0 1.15rem; padding-left: 1.5rem; }
-.aurora-translation li { margin: .35rem 0; }
-.aurora-translation :not(pre) &gt; code {
-  background: var(--paper-2);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  padding: 1px 5px;
-  font-size: .88em;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.aurora-translation .aurora-intro-box,
-.aurora-translation .aurora-note {
-  margin: 1.35rem 0 1.7rem;
-  padding: 1.05rem 1.25rem;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  border-left: 3px solid #58758A;
-  border-radius: 4px;
-  line-height: 1.85;
-}
-.aurora-translation .aurora-intro-box p,
-.aurora-translation .aurora-note p { margin: .45rem 0; }
-.aurora-translation .aurora-callout {
-  margin: 1.35rem 0 1.7rem;
-  padding: 1rem 1.25rem;
-  background: var(--paper-2);
-  border-left: 3px solid var(--accent);
-  border-radius: 4px;
-  line-height: 1.85;
-}
-.aurora-translation .aurora-callout p { margin: .4rem 0; }
-.aurora-translation .paper-source {
-  margin: 1.15rem 0 1.6rem;
-  padding: .95rem 1.2rem;
-  background: var(--paper-2);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--link);
-  border-radius: 4px;
-  font-size: 14.5px;
-  line-height: 1.75;
-  color: #36342f;
-}
-.aurora-translation .paper-source p { margin: .3rem 0; }
-.aurora-translation .aurora-abstract {
-  margin: 1.25rem 0 1.6rem;
-  padding: 1rem 1.25rem;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  line-height: 1.85;
-}
-.aurora-translation .aurora-abstract p { margin: .4rem 0; }
-.aurora-translation .aurora-toc {
-  margin: 1.6rem 0 2.2rem;
-  padding: 1.1rem 1.3rem;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.aurora-translation .aurora-toc-title {
-  margin: 0 0 .7rem;
-  font-weight: 700;
-  color: #2b4458;
-  font-size: 15.5px;
-}
-.aurora-translation .aurora-toc-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.1rem 2rem;
-}
-.aurora-translation .aurora-toc-col h4 {
-  margin: 0 0 .45rem;
-  font-size: 14.5px;
-  color: #1f2328;
-}
-.aurora-translation .aurora-toc-col ol {
-  margin: 0;
-  padding-left: 1.2rem;
-  line-height: 1.8;
-  font-size: 14.2px;
-}
-.aurora-translation .aurora-toc-col li { margin: .2rem 0; }
-.aurora-translation .aurora-toc-footer {
-  margin-top: .85rem;
-  padding-top: .65rem;
-  border-top: 1px dashed var(--border);
-  font-size: 14.5px;
-  font-weight: 600;
-}
-.aurora-translation .doc-table {
-  position: relative;
-  max-width: 100%;
-  overflow-x: auto;
-  margin: 1.5rem 0;
-}
-article.post .aurora-translation .doc-table &gt; table,
-.aurora-translation .doc-table &gt; table {
-  display: table;
-  border-collapse: collapse;
-  width: 100%;
-  max-width: none;
-  min-width: 680px;
-  font-size: 14px;
-  line-height: 1.72;
-  background: #ffffff;
-}
-.aurora-translation th {
-  background: var(--paper-2);
-  color: #2b4458;
-  text-align: left;
-  font-weight: 600;
-}
-.aurora-translation th,
-.aurora-translation td {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  vertical-align: top;
-}
-.aurora-translation tbody tr:nth-child(even) { background: var(--paper); }
-.aurora-translation .blog-diagram,
-.aurora-translation .aurora-figure {
-  margin: 1.9rem 0;
-}
-.aurora-translation .blog-diagram-scroll {
-  position: relative;
-  overflow-x: auto;
-  max-width: 100%;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.aurora-translation .blog-diagram img,
-.aurora-translation .aurora-figure img {
-  display: block;
-  width: 100%;
-  min-width: 880px;
-  max-width: none;
-  height: auto;
-  margin: 0;
-}
-.aurora-translation .blog-diagram-scroll:focus-visible {
-  outline: 1px solid #58758A;
-  outline-offset: 4px;
-}
-.aurora-translation figcaption {
-  font-size: 13.2px;
-  color: var(--muted);
-  margin-top: .65rem;
-  line-height: 1.72;
-}
-.aurora-translation .aurora-refs {
-  font-size: 14px;
-  line-height: 1.75;
-  color: #3f3c36;
-  padding-left: 0;
-  list-style: none;
-}
-.aurora-translation .aurora-refs li {
-  margin: .45rem 0;
-  padding-left: 2.3rem;
-  text-indent: -2.3rem;
-}
-.aurora-translation .commentary-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-  margin: 1.2rem 0 1.6rem;
-}
-@media (max-width: 760px) {
-  .aurora-translation { font-size: 15px; }
-  .aurora-translation .aurora-toc-grid { grid-template-columns: 1fr; }
-  .aurora-translation .blog-diagram img,
-  .aurora-translation .aurora-figure img { min-width: 0; }
-  article.post .aurora-translation .doc-table &gt; table,
-  .aurora-translation .doc-table &gt; table { min-width: 0; font-size: 13px; }
-}
-@media print {
-  .aurora-translation .blog-diagram img,
-  .aurora-translation .aurora-figure img,
-  article.post .aurora-translation .doc-table &gt; table,
-  .aurora-translation .doc-table &gt; table { min-width: 0; }
-}
-.aurora-translation .tbl-wrap {
-  position: relative;
-  max-width: 100%;
-  overflow-x: auto;
-  margin: 1.5rem 0;
-}
-article.post .aurora-translation .tbl-wrap &gt; table,
-.aurora-translation .tbl-wrap &gt; table {
-  display: table;
-  border-collapse: collapse;
-  width: 100%;
-  max-width: none;
-  min-width: 640px;
-  font-size: 14px;
-  line-height: 1.72;
-  background: #ffffff;
-}
-.aurora-translation .aurora-diagram-scroll {
-  position: relative;
-  overflow-x: auto;
-  max-width: 100%;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.aurora-translation .translator-note {
-  margin: 1.15rem 0 1.45rem;
-  padding: .85rem 1.15rem;
-  background: var(--paper-2);
-  border-left: 3px solid #58758A;
-  border-radius: 4px;
-  font-size: 14.5px;
-  line-height: 1.8;
-  color: #3a3732;
-}
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body aurora-translation&#34;&gt;
-
-&lt;div class=&#34;aurora-intro-box&#34;&gt;
-&lt;p&gt;&lt;strong&gt;译者导读：贯穿两篇 SIGMOD 经典论文的同一道物理命题&lt;/strong&gt;&lt;/p&gt;
-&lt;p&gt;把 Amazon Aurora 连续发表在 SIGMOD 2017 与 SIGMOD 2018 的两篇论文放在一起通读，最容易看清云原生关系型数据库的底层转折点。两篇文章讨论的并不是两套彼此孤立的技巧，而是同一道物理约束的正反两面：当 OLTP 数据库在公有云上将计算与存储解耦、并将数据多副本分散到多可用区（AZ）的共享存储集群后，系统主瓶颈不再是单机 CPU 或本地磁盘，而是&lt;strong&gt;计算层与存储层之间的网络 I/O（包速率 PPS、带宽、写放大）以及大规模分布式节点上的长尾抖动&lt;/strong&gt;。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;第一篇（SIGMOD &#39;17）正面击穿写入放大与相关性故障&lt;/strong&gt;：传统镜像主备 MySQL 不仅在网络上重复传输重做日志、二进制日志、脏数据页、双写缓冲区与元数据文件，还被迫串联多跳同步写入（等效于脆弱的 &lt;code&gt;4/4&lt;/code&gt; 写仲裁）。Aurora 提出 &lt;em&gt;The Log is the Database&lt;/em&gt;（日志即数据库），把重做日志应用、数据页物化、垃圾回收与 S3 持续备份整体下推到多租户分布式存储服务，网络上只传增量重做日志；在容错模型上，面向机队级的背景故障噪声叠加单可用区整体宕机（&lt;code&gt;AZ+1&lt;/code&gt; 故障），将卷切分为 10GB 分段并跨 3 个 AZ 复制 6 份（&lt;code&gt;V=6, Vw=4, Vr=3&lt;/code&gt;），把 10GB 分段修复窗口压短到 10 秒级。在 &lt;code&gt;r3.8xlarge&lt;/code&gt; 的 30 分钟 SysBench 写负载实测中，Aurora 将计算节点每事务网络 I/O 从 &lt;code&gt;7.4&lt;/code&gt; 降至 &lt;code&gt;0.95&lt;/code&gt;，吞吐达到镜像 MySQL 的 &lt;code&gt;35&lt;/code&gt; 倍（&lt;code&gt;2737.8 万&lt;/code&gt; 对 &lt;code&gt;78 万&lt;/code&gt; 事务）。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;第二篇（SIGMOD &#39;18）进一步回答“为何分布式仲裁存储不必付出共识协议的代价”&lt;/strong&gt;：多数基于仲裁集的分布式存储习惯引入两阶段提交（2PC）、Paxos 或 Raft 来处理提交、读取与成员变更，代价是多轮网络往返、写路径停顿和成员变更时的 I/O 冻结。Aurora 利用“单写节点分配全局单调递增 LSN”这一核心不变量，在正常路径上仅靠本地可观测状态推进一致性点（&lt;code&gt;SCL -&amp;gt; PGCL -&amp;gt; VCL -&amp;gt; VDL&lt;/code&gt;）与异步提交线程（&lt;code&gt;SCN &amp;lt;= VCL&lt;/code&gt;），并在读取端结合记账路由与低延迟对冲读绕开仲裁读、在只读副本端以微事务（MTR）原子应用和保护组最小读点 LSN（&lt;code&gt;PGMRPL&lt;/code&gt;）维持结构一致性与快照隔离。崩溃恢复时再用卷世代号（Volume Epoch）直接“换门锁”隔离旧主节点而不必等待租约过期；成员变更时借助布尔仲裁集组合与成员世代号（Membership Epoch）实现无阻塞、可逆的平滑过渡；最后更用 &lt;code&gt;3 全量分段 + 3 尾部分段&lt;/code&gt; 的异构仲裁集，在不牺牲 &lt;code&gt;AZ+1&lt;/code&gt; 容错的前提下，把 6 副本的存储空间成本拉回接近 3 副本。&lt;/p&gt;
-&lt;p&gt;为保留两篇论文的全部工程细节与论证脉络，本文对两篇原文做&lt;strong&gt;全文逐段忠实汉化&lt;/strong&gt;，重绘了 5 张高精度架构与协议矢量图，并在文末附上基于“深模块与接缝”四把标尺的架构评注，拆解 Aurora 的设计杠杆与客观演进边界。&lt;/p&gt;
-&lt;/div&gt;
-
-&lt;div class=&#34;doc-table&#34; tabindex=&#34;0&#34; role=&#34;region&#34; aria-label=&#34;Amazon Aurora SIGMOD 2017 与 2018 双篇论文元信息对照&#34;&gt;
-&lt;table&gt;
-&lt;thead&gt;
-&lt;tr&gt;
-&lt;th&gt;篇目&lt;/th&gt;
-&lt;th&gt;论文题目与作者&lt;/th&gt;
-&lt;th&gt;会议与 DOI&lt;/th&gt;
-&lt;th&gt;核心议题与关键机制&lt;/th&gt;
-&lt;/tr&gt;
-&lt;/thead&gt;
-&lt;tbody&gt;
-&lt;tr&gt;
-&lt;td&gt;&lt;strong&gt;第一篇&lt;/strong&gt;&lt;/td&gt;
-&lt;td&gt;&lt;em&gt;Amazon Aurora: Design Considerations for High Throughput Cloud-Native Relational Databases&lt;/em&gt;&lt;br&gt;Alexandre Verbitski, Anurag Gupta, Debanjan Saha, Murali Brahmadesam, Kamal Gupta, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvili, Xiaofeng Bao (AWS)&lt;/td&gt;
-&lt;td&gt;SIGMOD &#39;17, pp. 1041–1052&lt;br&gt;&lt;a href=&#34;https://doi.org/10.1145/3035918.3056101&#34;&gt;10.1145/3035918.3056101&lt;/a&gt;&lt;/td&gt;
-&lt;td&gt;云原生存储计算分离、&lt;code&gt;AZ+1&lt;/code&gt; 容错与 &lt;code&gt;V=6/Vw=4/Vr=3&lt;/code&gt; 仲裁、10GB 分段与保护组、日志即数据库、异步一致性点（&lt;code&gt;VCL/CPL/VDL/SCL/PGMRPL&lt;/code&gt;）、SysBench/TPC-C 与生产客户基准、零停机热补丁（ZDP）与在线 DDL&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;&lt;strong&gt;第二篇&lt;/strong&gt;&lt;/td&gt;
-&lt;td&gt;&lt;em&gt;Amazon Aurora: On Avoiding Distributed Consensus for I/Os, Commits, and Membership Changes&lt;/em&gt;&lt;br&gt;Alexandre Verbitski, Anurag Gupta, Debanjan Saha, James Corey, Kamal Gupta, Murali Brahmadesam, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvilli, Xiaofeng Bao (AWS)&lt;/td&gt;
-&lt;td&gt;SIGMOD &#39;18, pp. 789–796&lt;br&gt;&lt;a href=&#34;https://doi.org/10.1145/3183713.3196937&#34;&gt;10.1145/3183713.3196937&lt;/a&gt;&lt;/td&gt;
-&lt;td&gt;三重反向链表与无抖动攒批、无共识推进 &lt;code&gt;SCL/PGCL/VCL&lt;/code&gt; 与独立提交线程、崩溃参差尾部截断与卷世代号换锁、免仲裁单分段读与对冲读、只读副本三项不变量与快照锚点、布尔仲裁集无阻塞可逆成员变更、&lt;code&gt;3 全量 + 3 尾部&lt;/code&gt;异构降本&lt;/td&gt;
-&lt;/tr&gt;
-&lt;/tbody&gt;
-&lt;/table&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&t=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">第一篇：日志即数据库与高吞吐架构（SIGMOD &#39;17）</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">2.</span> <span class="toc-text">第二篇：规避分布式共识的读写、提交与成员变更（SIGMOD &#39;18）</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part1-sigmod17"><span class="toc-number"></span> <span class="toc-text">第一篇：[译] Amazon Aurora：高吞吐云原生关系型数据库的设计考量（SIGMOD 2017）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-abstract"><span class="toc-number"></span> <span class="toc-text">摘要与关键词</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec1"><span class="toc-number"></span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec2"><span class="toc-number"></span> <span class="toc-text">2. 云规模下的持久性</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-1"><span class="toc-number">1.</span> <span class="toc-text">2.1 复制与相关性故障</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-2"><span class="toc-number">2.</span> <span class="toc-text">2.2 分段存储</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-3"><span class="toc-number">3.</span> <span class="toc-text">2.3 弹性带来的运维优势</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec3"><span class="toc-number"></span> <span class="toc-text">3. 日志即数据库</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-1"><span class="toc-number">1.</span> <span class="toc-text">3.1 写放大的重负</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-2"><span class="toc-number">2.</span> <span class="toc-text">3.2 将 Redo 处理卸载至存储层</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-3"><span class="toc-number">3.</span> <span class="toc-text">3.3 存储服务的设计要点</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec4"><span class="toc-number"></span> <span class="toc-text">4. 日志滚滚向前</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-1"><span class="toc-number">1.</span> <span class="toc-text">4.1 方案概览：异步处理</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-2"><span class="toc-number">2.</span> <span class="toc-text">4.2 常规运行</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-1"><span class="toc-number">2.1.</span> <span class="toc-text">4.2.1 写入</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-2"><span class="toc-number">2.2.</span> <span class="toc-text">4.2.2 提交</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-3"><span class="toc-number">2.3.</span> <span class="toc-text">4.2.3 读取</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-4"><span class="toc-number">2.4.</span> <span class="toc-text">4.2.4 只读副本</span></a></li></ol></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-3"><span class="toc-number">3.</span> <span class="toc-text">4.3 崩溃恢复</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec5"><span class="toc-number"></span> <span class="toc-text">5. 全局架构拼图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec6"><span class="toc-number"></span> <span class="toc-text">6. 性能评测结果</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec6-1"><span class="toc-number">1.</span> <span class="toc-text">6.1 标准基准测试</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-1"><span class="toc-number">1.1.</span> <span class="toc-text">6.1.1 随实例规格线性扩展</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-2"><span class="toc-number">1.2.</span> <span class="toc-text">6.1.2 不同数据规模下的吞吐量</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-3"><span class="toc-number">1.3.</span> <span class="toc-text">6.1.3 随用户连接数扩展</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-4"><span class="toc-number">1.4.</span> <span class="toc-text">6.1.4 只读副本扩展与延迟</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-5"><span class="toc-number">1.5.</span> <span class="toc-text">6.1.5 热点行争用场景下的吞吐量</span></a></li></ol></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec6-2"><span class="toc-number">2.</span> <span class="toc-text">6.2 真实客户生产负载</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-1"><span class="toc-number">2.1.</span> <span class="toc-text">6.2.1 应用响应时间</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-2"><span class="toc-number">2.2.</span> <span class="toc-text">6.2.2 语句延迟</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-3"><span class="toc-number">2.3.</span> <span class="toc-text">6.2.3 多只读副本场景下的复制延迟</span></a></li></ol></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec7"><span class="toc-number"></span> <span class="toc-text">7. 生产运营经验与教训</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-1"><span class="toc-number">1.</span> <span class="toc-text">7.1 多租户与数据库整合</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-2"><span class="toc-number">2.</span> <span class="toc-text">7.2 高并发弹性伸缩负载</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-3"><span class="toc-number">3.</span> <span class="toc-text">7.3 Schema 在线演化</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-4"><span class="toc-number">4.</span> <span class="toc-text">7.4 高可用与零停机热补丁（ZDP）</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec8"><span class="toc-number"></span> <span class="toc-text">8. 相关工作</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec9"><span class="toc-number"></span> <span class="toc-text">9. 结论</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec10"><span class="toc-number"></span> <span class="toc-text">10. 致谢</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec11"><span class="toc-number"></span> <span class="toc-text">11. 参考文献</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part2-sigmod18"><span class="toc-number"></span> <span class="toc-text">第二篇：[译] Amazon Aurora：如何在 I&#x2F;O、事务提交与成员变更中规避分布式共识（SIGMOD 2018）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec1"><span class="toc-number"></span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec2"><span class="toc-number"></span> <span class="toc-text">2. 让写入高效执行</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-1"><span class="toc-number">1.</span> <span class="toc-text">2.1 Aurora 系统架构</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-2"><span class="toc-number">2.</span> <span class="toc-text">2.2 Aurora 中的写入</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-3"><span class="toc-number">3.</span> <span class="toc-text">2.3 存储一致性点与事务提交</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-4"><span class="toc-number">4.</span> <span class="toc-text">2.4 Aurora 中的崩溃恢复</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec3"><span class="toc-number"></span> <span class="toc-text">3. 让读取高效执行</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-1"><span class="toc-number">1.</span> <span class="toc-text">3.1 规避仲裁读</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-2"><span class="toc-number">2.</span> <span class="toc-text">3.2 利用只读副本扩展读吞吐</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-3"><span class="toc-number">3.</span> <span class="toc-text">3.3 Aurora 只读副本中的结构一致性</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-4"><span class="toc-number">4.</span> <span class="toc-text">3.4 Aurora 只读副本中的快照隔离与读视图锚点</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec4"><span class="toc-number"></span> <span class="toc-text">4. 故障处理与仲裁成员变更</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec4-1"><span class="toc-number">1.</span> <span class="toc-text">4.1 基于仲裁集变更成员</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec4-2"><span class="toc-number">2.</span> <span class="toc-text">4.2 利用异构仲裁集降低成本</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec5"><span class="toc-number"></span> <span class="toc-text">5. 相关工作</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec6"><span class="toc-number"></span> <span class="toc-text">6. 结论</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-ack"><span class="toc-number">1.</span> <span class="toc-text">致谢</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-refs"><span class="toc-number">2.</span> <span class="toc-text">参考文献</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part3-commentary"><span class="toc-number"></span> <span class="toc-text">译后评注：深模块与接缝四把标尺下的 Aurora 架构得失与演进边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#c-depth"><span class="toc-number"></span> <span class="toc-text">1. 深度与杠杆（Depth &amp; Leverage）：把整套分布式容错压缩进“重做日志 + 读点”窄接口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-seam"><span class="toc-number"></span> <span class="toc-text">2. 真实接缝（Real Seam）：双适配器验证的存算解耦位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-deletion"><span class="toc-number"></span> <span class="toc-text">3. 删除测试（The Deletion Test）：抽掉任意一项核心不变量会发生什么？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-locality"><span class="toc-number"></span> <span class="toc-text">4. 局部性与诚实的演进边界（Locality &amp; Honest Limitations）</span></a>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 1 / 17</span>
+          <span class="md-series-name">云原生数据库、查询引擎与湖仓经典论文</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (17 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="is-current">
+            <a href="/2027/01/02/amazon-aurora-cloud-native-database/">
+              <span class="md-sd-num">01.</span>
+              <span>[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        [译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）
-    </h1>
+          <li class="">
+            <a href="/2021/04/03/snowflake-elastic-data-warehouse/">
+              <span class="md-sd-num">02.</span>
+              <span>The Snowflake Elastic Data Warehouse</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/10/02/redshift/">
+              <span class="md-sd-num">03.</span>
+              <span>Amazon Redshift Re-invented</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/03/14/dremel-paper/">
+              <span class="md-sd-num">04.</span>
+              <span>Dremel: A Decade of Interactive SQL Analysis at Web Scale</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/01/30/firebolt/">
+              <span class="md-sd-num">05.</span>
+              <span>How To Assemble Firebolt</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/12/14/umbra/">
+              <span class="md-sd-num">06.</span>
+              <span>Umbra: A Disk-Based System with In-Memory Performance</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/10/03/morsel-driven/">
+              <span class="md-sd-num">07.</span>
+              <span>Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/11/11/photon/">
+              <span class="md-sd-num">08.</span>
+              <span>Photon: A Fast Query Engine for Lakehouse Systems</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/01/13/table-scan/">
+              <span class="md-sd-num">09.</span>
+              <span>Everything You Always Wanted To Do in Table Scan</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/06/05/presto-decade/">
+              <span class="md-sd-num">10.</span>
+              <span>Presto: A Decade of SQL Analytics at Meta</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/07/14/presto-sql/">
+              <span class="md-sd-num">11.</span>
+              <span>Presto: SQL on Everything</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/05/28/shared-foundations/">
+              <span class="md-sd-num">12.</span>
+              <span>Shared Foundations: Modernizing Meta’s Data Lakehouse</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/02/11/Composable-Data-Management/">
+              <span class="md-sd-num">13.</span>
+              <span>The Composable Data Management System Manifesto</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/08/11/lakehouse-paper/">
+              <span class="md-sd-num">14.</span>
+              <span>Lakehouse : A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/01/05/iceberg-look-under/">
+              <span class="md-sd-num">15.</span>
+              <span>Apache Iceberg: An Architectural Look Under the Covers</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2020/05/11/delta-lake/">
+              <span class="md-sd-num">16.</span>
+              <span>Delta Lake: HighPerformance ACID Table Storage over Cloud Object Stores</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/03/05/analyzing-compare-lakehouse/">
+              <span class="md-sd-num">17.</span>
+              <span>Analyzing and Comparing Lakehouse Storage Systems</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2027-01-02T13:00:00.000Z" itemprop="datePublished">2027-01-02</time>
+      <span class="md-sep">·</span>
+      <span>36.1k 字（约 86 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2027-01-02T13:00:00.000Z" itemprop="datePublished">2027-01-02</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/Distributed/">#Distributed</a>
+          
+            <a class="md-meta-tag" href="/tags/Database/">#Database</a>
+          
+            <a class="md-meta-tag" href="/tags/CloudNative/">#CloudNative</a>
+          
+            <a class="md-meta-tag" href="/tags/Storage/">#Storage</a>
+          
+            <a class="md-meta-tag" href="/tags/Quorum/">#Quorum</a>
+          
+            <a class="md-meta-tag" href="/tags/Consensus/">#Consensus</a>
+          
+            <a class="md-meta-tag" href="/tags/Paper/">#Paper</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/CloudNative/" rel="tag">CloudNative</a>, <a class="tag-link-link" href="/tags/Consensus/" rel="tag">Consensus</a>, <a class="tag-link-link" href="/tags/Database/" rel="tag">Database</a>, <a class="tag-link-link" href="/tags/Distributed/" rel="tag">Distributed</a>, <a class="tag-link-link" href="/tags/Paper/" rel="tag">Paper</a>, <a class="tag-link-link" href="/tags/Quorum/" rel="tag">Quorum</a>, <a class="tag-link-link" href="/tags/Storage/" rel="tag">Storage</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     
@@ -1718,459 +1513,64 @@ article.post .aurora-translation .tbl-wrap > table,
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2027/01/02/llm-pretraining-data-pipeline-old-dog/">
+        <span class="md-pager-dir">&larr; 上一篇</span>
+        <span class="md-pager-title">[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2021/04/03/snowflake-elastic-data-warehouse/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">The Snowflake Elastic Data Warehouse</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">第一篇：日志即数据库与高吞吐架构（SIGMOD &#39;17）</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">2.</span> <span class="toc-text">第二篇：规避分布式共识的读写、提交与成员变更（SIGMOD &#39;18）</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part1-sigmod17"><span class="toc-number"></span> <span class="toc-text">第一篇：[译] Amazon Aurora：高吞吐云原生关系型数据库的设计考量（SIGMOD 2017）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-abstract"><span class="toc-number"></span> <span class="toc-text">摘要与关键词</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec1"><span class="toc-number"></span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec2"><span class="toc-number"></span> <span class="toc-text">2. 云规模下的持久性</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-1"><span class="toc-number">1.</span> <span class="toc-text">2.1 复制与相关性故障</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-2"><span class="toc-number">2.</span> <span class="toc-text">2.2 分段存储</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-3"><span class="toc-number">3.</span> <span class="toc-text">2.3 弹性带来的运维优势</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec3"><span class="toc-number"></span> <span class="toc-text">3. 日志即数据库</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-1"><span class="toc-number">1.</span> <span class="toc-text">3.1 写放大的重负</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-2"><span class="toc-number">2.</span> <span class="toc-text">3.2 将 Redo 处理卸载至存储层</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-3"><span class="toc-number">3.</span> <span class="toc-text">3.3 存储服务的设计要点</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec4"><span class="toc-number"></span> <span class="toc-text">4. 日志滚滚向前</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-1"><span class="toc-number">1.</span> <span class="toc-text">4.1 方案概览：异步处理</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-2"><span class="toc-number">2.</span> <span class="toc-text">4.2 常规运行</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-1"><span class="toc-number">2.1.</span> <span class="toc-text">4.2.1 写入</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-2"><span class="toc-number">2.2.</span> <span class="toc-text">4.2.2 提交</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-3"><span class="toc-number">2.3.</span> <span class="toc-text">4.2.3 读取</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-4"><span class="toc-number">2.4.</span> <span class="toc-text">4.2.4 只读副本</span></a></li></ol></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-3"><span class="toc-number">3.</span> <span class="toc-text">4.3 崩溃恢复</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec5"><span class="toc-number"></span> <span class="toc-text">5. 全局架构拼图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec6"><span class="toc-number"></span> <span class="toc-text">6. 性能评测结果</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec6-1"><span class="toc-number">1.</span> <span class="toc-text">6.1 标准基准测试</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-1"><span class="toc-number">1.1.</span> <span class="toc-text">6.1.1 随实例规格线性扩展</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-2"><span class="toc-number">1.2.</span> <span class="toc-text">6.1.2 不同数据规模下的吞吐量</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-3"><span class="toc-number">1.3.</span> <span class="toc-text">6.1.3 随用户连接数扩展</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-4"><span class="toc-number">1.4.</span> <span class="toc-text">6.1.4 只读副本扩展与延迟</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-5"><span class="toc-number">1.5.</span> <span class="toc-text">6.1.5 热点行争用场景下的吞吐量</span></a></li></ol></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec6-2"><span class="toc-number">2.</span> <span class="toc-text">6.2 真实客户生产负载</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-1"><span class="toc-number">2.1.</span> <span class="toc-text">6.2.1 应用响应时间</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-2"><span class="toc-number">2.2.</span> <span class="toc-text">6.2.2 语句延迟</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-3"><span class="toc-number">2.3.</span> <span class="toc-text">6.2.3 多只读副本场景下的复制延迟</span></a></li></ol></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec7"><span class="toc-number"></span> <span class="toc-text">7. 生产运营经验与教训</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-1"><span class="toc-number">1.</span> <span class="toc-text">7.1 多租户与数据库整合</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-2"><span class="toc-number">2.</span> <span class="toc-text">7.2 高并发弹性伸缩负载</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-3"><span class="toc-number">3.</span> <span class="toc-text">7.3 Schema 在线演化</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-4"><span class="toc-number">4.</span> <span class="toc-text">7.4 高可用与零停机热补丁（ZDP）</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec8"><span class="toc-number"></span> <span class="toc-text">8. 相关工作</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec9"><span class="toc-number"></span> <span class="toc-text">9. 结论</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec10"><span class="toc-number"></span> <span class="toc-text">10. 致谢</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec11"><span class="toc-number"></span> <span class="toc-text">11. 参考文献</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part2-sigmod18"><span class="toc-number"></span> <span class="toc-text">第二篇：[译] Amazon Aurora：如何在 I&#x2F;O、事务提交与成员变更中规避分布式共识（SIGMOD 2018）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec1"><span class="toc-number"></span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec2"><span class="toc-number"></span> <span class="toc-text">2. 让写入高效执行</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-1"><span class="toc-number">1.</span> <span class="toc-text">2.1 Aurora 系统架构</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-2"><span class="toc-number">2.</span> <span class="toc-text">2.2 Aurora 中的写入</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-3"><span class="toc-number">3.</span> <span class="toc-text">2.3 存储一致性点与事务提交</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-4"><span class="toc-number">4.</span> <span class="toc-text">2.4 Aurora 中的崩溃恢复</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec3"><span class="toc-number"></span> <span class="toc-text">3. 让读取高效执行</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-1"><span class="toc-number">1.</span> <span class="toc-text">3.1 规避仲裁读</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-2"><span class="toc-number">2.</span> <span class="toc-text">3.2 利用只读副本扩展读吞吐</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-3"><span class="toc-number">3.</span> <span class="toc-text">3.3 Aurora 只读副本中的结构一致性</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-4"><span class="toc-number">4.</span> <span class="toc-text">3.4 Aurora 只读副本中的快照隔离与读视图锚点</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec4"><span class="toc-number"></span> <span class="toc-text">4. 故障处理与仲裁成员变更</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec4-1"><span class="toc-number">1.</span> <span class="toc-text">4.1 基于仲裁集变更成员</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec4-2"><span class="toc-number">2.</span> <span class="toc-text">4.2 利用异构仲裁集降低成本</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec5"><span class="toc-number"></span> <span class="toc-text">5. 相关工作</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec6"><span class="toc-number"></span> <span class="toc-text">6. 结论</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-ack"><span class="toc-number">1.</span> <span class="toc-text">致谢</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-refs"><span class="toc-number">2.</span> <span class="toc-text">参考文献</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part3-commentary"><span class="toc-number"></span> <span class="toc-text">译后评注：深模块与接缝四把标尺下的 Aurora 架构得失与演进边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#c-depth"><span class="toc-number"></span> <span class="toc-text">1. 深度与杠杆（Depth &amp; Leverage）：把整套分布式容错压缩进“重做日志 + 读点”窄接口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-seam"><span class="toc-number"></span> <span class="toc-text">2. 真实接缝（Real Seam）：双适配器验证的存算解耦位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-deletion"><span class="toc-number"></span> <span class="toc-text">3. 删除测试（The Deletion Test）：抽掉任意一项核心不变量会发生什么？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-locality"><span class="toc-number"></span> <span class="toc-text">4. 局部性与诚实的演进边界（Locality &amp; Honest Limitations）</span></a>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&text=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&is_video=false&description=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）&body=Check out this article: https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&name=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）&description=&lt;style&gt;
-body:has(.aurora-translation) #header-post #toc .toc-level-2::before,
-body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; }
-.aurora-translation {
-  --paper: #FAF9F6;
-  --paper-2: #F2F1ED;
-  --border: #E5E2DC;
-  --ink: #1f2328;
-  --muted: #5c5850;
-  --accent: #b84a1b;
-  --link: #1c4fa0;
-  font-size: 16px;
-  line-height: 1.9;
-  color: var(--ink);
-  overflow-wrap: break-word;
-}
-.aurora-translation h2 {
-  margin-top: 2.85rem;
-  padding-top: 1.2rem;
-  border-top: 1px solid var(--border);
-  scroll-margin-top: 84px;
-}
-.aurora-translation h3 {
-  margin-top: 2.05rem;
-  scroll-margin-top: 84px;
-}
-.aurora-translation h4 {
-  margin-top: 1.5rem;
-  scroll-margin-top: 84px;
-}
-.aurora-translation p { margin: 1rem 0; }
-.aurora-translation ul,
-.aurora-translation ol { margin: .8rem 0 1.15rem; padding-left: 1.5rem; }
-.aurora-translation li { margin: .35rem 0; }
-.aurora-translation :not(pre) &gt; code {
-  background: var(--paper-2);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  padding: 1px 5px;
-  font-size: .88em;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.aurora-translation .aurora-intro-box,
-.aurora-translation .aurora-note {
-  margin: 1.35rem 0 1.7rem;
-  padding: 1.05rem 1.25rem;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  border-left: 3px solid #58758A;
-  border-radius: 4px;
-  line-height: 1.85;
-}
-.aurora-translation .aurora-intro-box p,
-.aurora-translation .aurora-note p { margin: .45rem 0; }
-.aurora-translation .aurora-callout {
-  margin: 1.35rem 0 1.7rem;
-  padding: 1rem 1.25rem;
-  background: var(--paper-2);
-  border-left: 3px solid var(--accent);
-  border-radius: 4px;
-  line-height: 1.85;
-}
-.aurora-translation .aurora-callout p { margin: .4rem 0; }
-.aurora-translation .paper-source {
-  margin: 1.15rem 0 1.6rem;
-  padding: .95rem 1.2rem;
-  background: var(--paper-2);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--link);
-  border-radius: 4px;
-  font-size: 14.5px;
-  line-height: 1.75;
-  color: #36342f;
-}
-.aurora-translation .paper-source p { margin: .3rem 0; }
-.aurora-translation .aurora-abstract {
-  margin: 1.25rem 0 1.6rem;
-  padding: 1rem 1.25rem;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  line-height: 1.85;
-}
-.aurora-translation .aurora-abstract p { margin: .4rem 0; }
-.aurora-translation .aurora-toc {
-  margin: 1.6rem 0 2.2rem;
-  padding: 1.1rem 1.3rem;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.aurora-translation .aurora-toc-title {
-  margin: 0 0 .7rem;
-  font-weight: 700;
-  color: #2b4458;
-  font-size: 15.5px;
-}
-.aurora-translation .aurora-toc-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.1rem 2rem;
-}
-.aurora-translation .aurora-toc-col h4 {
-  margin: 0 0 .45rem;
-  font-size: 14.5px;
-  color: #1f2328;
-}
-.aurora-translation .aurora-toc-col ol {
-  margin: 0;
-  padding-left: 1.2rem;
-  line-height: 1.8;
-  font-size: 14.2px;
-}
-.aurora-translation .aurora-toc-col li { margin: .2rem 0; }
-.aurora-translation .aurora-toc-footer {
-  margin-top: .85rem;
-  padding-top: .65rem;
-  border-top: 1px dashed var(--border);
-  font-size: 14.5px;
-  font-weight: 600;
-}
-.aurora-translation .doc-table {
-  position: relative;
-  max-width: 100%;
-  overflow-x: auto;
-  margin: 1.5rem 0;
-}
-article.post .aurora-translation .doc-table &gt; table,
-.aurora-translation .doc-table &gt; table {
-  display: table;
-  border-collapse: collapse;
-  width: 100%;
-  max-width: none;
-  min-width: 680px;
-  font-size: 14px;
-  line-height: 1.72;
-  background: #ffffff;
-}
-.aurora-translation th {
-  background: var(--paper-2);
-  color: #2b4458;
-  text-align: left;
-  font-weight: 600;
-}
-.aurora-translation th,
-.aurora-translation td {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  vertical-align: top;
-}
-.aurora-translation tbody tr:nth-child(even) { background: var(--paper); }
-.aurora-translation .blog-diagram,
-.aurora-translation .aurora-figure {
-  margin: 1.9rem 0;
-}
-.aurora-translation .blog-diagram-scroll {
-  position: relative;
-  overflow-x: auto;
-  max-width: 100%;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.aurora-translation .blog-diagram img,
-.aurora-translation .aurora-figure img {
-  display: block;
-  width: 100%;
-  min-width: 880px;
-  max-width: none;
-  height: auto;
-  margin: 0;
-}
-.aurora-translation .blog-diagram-scroll:focus-visible {
-  outline: 1px solid #58758A;
-  outline-offset: 4px;
-}
-.aurora-translation figcaption {
-  font-size: 13.2px;
-  color: var(--muted);
-  margin-top: .65rem;
-  line-height: 1.72;
-}
-.aurora-translation .aurora-refs {
-  font-size: 14px;
-  line-height: 1.75;
-  color: #3f3c36;
-  padding-left: 0;
-  list-style: none;
-}
-.aurora-translation .aurora-refs li {
-  margin: .45rem 0;
-  padding-left: 2.3rem;
-  text-indent: -2.3rem;
-}
-.aurora-translation .commentary-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-  margin: 1.2rem 0 1.6rem;
-}
-@media (max-width: 760px) {
-  .aurora-translation { font-size: 15px; }
-  .aurora-translation .aurora-toc-grid { grid-template-columns: 1fr; }
-  .aurora-translation .blog-diagram img,
-  .aurora-translation .aurora-figure img { min-width: 0; }
-  article.post .aurora-translation .doc-table &gt; table,
-  .aurora-translation .doc-table &gt; table { min-width: 0; font-size: 13px; }
-}
-@media print {
-  .aurora-translation .blog-diagram img,
-  .aurora-translation .aurora-figure img,
-  article.post .aurora-translation .doc-table &gt; table,
-  .aurora-translation .doc-table &gt; table { min-width: 0; }
-}
-.aurora-translation .tbl-wrap {
-  position: relative;
-  max-width: 100%;
-  overflow-x: auto;
-  margin: 1.5rem 0;
-}
-article.post .aurora-translation .tbl-wrap &gt; table,
-.aurora-translation .tbl-wrap &gt; table {
-  display: table;
-  border-collapse: collapse;
-  width: 100%;
-  max-width: none;
-  min-width: 640px;
-  font-size: 14px;
-  line-height: 1.72;
-  background: #ffffff;
-}
-.aurora-translation .aurora-diagram-scroll {
-  position: relative;
-  overflow-x: auto;
-  max-width: 100%;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.aurora-translation .translator-note {
-  margin: 1.15rem 0 1.45rem;
-  padding: .85rem 1.15rem;
-  background: var(--paper-2);
-  border-left: 3px solid #58758A;
-  border-radius: 4px;
-  font-size: 14.5px;
-  line-height: 1.8;
-  color: #3a3732;
-}
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body aurora-translation&#34;&gt;
-
-&lt;div class=&#34;aurora-intro-box&#34;&gt;
-&lt;p&gt;&lt;strong&gt;译者导读：贯穿两篇 SIGMOD 经典论文的同一道物理命题&lt;/strong&gt;&lt;/p&gt;
-&lt;p&gt;把 Amazon Aurora 连续发表在 SIGMOD 2017 与 SIGMOD 2018 的两篇论文放在一起通读，最容易看清云原生关系型数据库的底层转折点。两篇文章讨论的并不是两套彼此孤立的技巧，而是同一道物理约束的正反两面：当 OLTP 数据库在公有云上将计算与存储解耦、并将数据多副本分散到多可用区（AZ）的共享存储集群后，系统主瓶颈不再是单机 CPU 或本地磁盘，而是&lt;strong&gt;计算层与存储层之间的网络 I/O（包速率 PPS、带宽、写放大）以及大规模分布式节点上的长尾抖动&lt;/strong&gt;。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;第一篇（SIGMOD &#39;17）正面击穿写入放大与相关性故障&lt;/strong&gt;：传统镜像主备 MySQL 不仅在网络上重复传输重做日志、二进制日志、脏数据页、双写缓冲区与元数据文件，还被迫串联多跳同步写入（等效于脆弱的 &lt;code&gt;4/4&lt;/code&gt; 写仲裁）。Aurora 提出 &lt;em&gt;The Log is the Database&lt;/em&gt;（日志即数据库），把重做日志应用、数据页物化、垃圾回收与 S3 持续备份整体下推到多租户分布式存储服务，网络上只传增量重做日志；在容错模型上，面向机队级的背景故障噪声叠加单可用区整体宕机（&lt;code&gt;AZ+1&lt;/code&gt; 故障），将卷切分为 10GB 分段并跨 3 个 AZ 复制 6 份（&lt;code&gt;V=6, Vw=4, Vr=3&lt;/code&gt;），把 10GB 分段修复窗口压短到 10 秒级。在 &lt;code&gt;r3.8xlarge&lt;/code&gt; 的 30 分钟 SysBench 写负载实测中，Aurora 将计算节点每事务网络 I/O 从 &lt;code&gt;7.4&lt;/code&gt; 降至 &lt;code&gt;0.95&lt;/code&gt;，吞吐达到镜像 MySQL 的 &lt;code&gt;35&lt;/code&gt; 倍（&lt;code&gt;2737.8 万&lt;/code&gt; 对 &lt;code&gt;78 万&lt;/code&gt; 事务）。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;第二篇（SIGMOD &#39;18）进一步回答“为何分布式仲裁存储不必付出共识协议的代价”&lt;/strong&gt;：多数基于仲裁集的分布式存储习惯引入两阶段提交（2PC）、Paxos 或 Raft 来处理提交、读取与成员变更，代价是多轮网络往返、写路径停顿和成员变更时的 I/O 冻结。Aurora 利用“单写节点分配全局单调递增 LSN”这一核心不变量，在正常路径上仅靠本地可观测状态推进一致性点（&lt;code&gt;SCL -&amp;gt; PGCL -&amp;gt; VCL -&amp;gt; VDL&lt;/code&gt;）与异步提交线程（&lt;code&gt;SCN &amp;lt;= VCL&lt;/code&gt;），并在读取端结合记账路由与低延迟对冲读绕开仲裁读、在只读副本端以微事务（MTR）原子应用和保护组最小读点 LSN（&lt;code&gt;PGMRPL&lt;/code&gt;）维持结构一致性与快照隔离。崩溃恢复时再用卷世代号（Volume Epoch）直接“换门锁”隔离旧主节点而不必等待租约过期；成员变更时借助布尔仲裁集组合与成员世代号（Membership Epoch）实现无阻塞、可逆的平滑过渡；最后更用 &lt;code&gt;3 全量分段 + 3 尾部分段&lt;/code&gt; 的异构仲裁集，在不牺牲 &lt;code&gt;AZ+1&lt;/code&gt; 容错的前提下，把 6 副本的存储空间成本拉回接近 3 副本。&lt;/p&gt;
-&lt;p&gt;为保留两篇论文的全部工程细节与论证脉络，本文对两篇原文做&lt;strong&gt;全文逐段忠实汉化&lt;/strong&gt;，重绘了 5 张高精度架构与协议矢量图，并在文末附上基于“深模块与接缝”四把标尺的架构评注，拆解 Aurora 的设计杠杆与客观演进边界。&lt;/p&gt;
-&lt;/div&gt;
-
-&lt;div class=&#34;doc-table&#34; tabindex=&#34;0&#34; role=&#34;region&#34; aria-label=&#34;Amazon Aurora SIGMOD 2017 与 2018 双篇论文元信息对照&#34;&gt;
-&lt;table&gt;
-&lt;thead&gt;
-&lt;tr&gt;
-&lt;th&gt;篇目&lt;/th&gt;
-&lt;th&gt;论文题目与作者&lt;/th&gt;
-&lt;th&gt;会议与 DOI&lt;/th&gt;
-&lt;th&gt;核心议题与关键机制&lt;/th&gt;
-&lt;/tr&gt;
-&lt;/thead&gt;
-&lt;tbody&gt;
-&lt;tr&gt;
-&lt;td&gt;&lt;strong&gt;第一篇&lt;/strong&gt;&lt;/td&gt;
-&lt;td&gt;&lt;em&gt;Amazon Aurora: Design Considerations for High Throughput Cloud-Native Relational Databases&lt;/em&gt;&lt;br&gt;Alexandre Verbitski, Anurag Gupta, Debanjan Saha, Murali Brahmadesam, Kamal Gupta, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvili, Xiaofeng Bao (AWS)&lt;/td&gt;
-&lt;td&gt;SIGMOD &#39;17, pp. 1041–1052&lt;br&gt;&lt;a href=&#34;https://doi.org/10.1145/3035918.3056101&#34;&gt;10.1145/3035918.3056101&lt;/a&gt;&lt;/td&gt;
-&lt;td&gt;云原生存储计算分离、&lt;code&gt;AZ+1&lt;/code&gt; 容错与 &lt;code&gt;V=6/Vw=4/Vr=3&lt;/code&gt; 仲裁、10GB 分段与保护组、日志即数据库、异步一致性点（&lt;code&gt;VCL/CPL/VDL/SCL/PGMRPL&lt;/code&gt;）、SysBench/TPC-C 与生产客户基准、零停机热补丁（ZDP）与在线 DDL&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;&lt;strong&gt;第二篇&lt;/strong&gt;&lt;/td&gt;
-&lt;td&gt;&lt;em&gt;Amazon Aurora: On Avoiding Distributed Consensus for I/Os, Commits, and Membership Changes&lt;/em&gt;&lt;br&gt;Alexandre Verbitski, Anurag Gupta, Debanjan Saha, James Corey, Kamal Gupta, Murali Brahmadesam, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvilli, Xiaofeng Bao (AWS)&lt;/td&gt;
-&lt;td&gt;SIGMOD &#39;18, pp. 789–796&lt;br&gt;&lt;a href=&#34;https://doi.org/10.1145/3183713.3196937&#34;&gt;10.1145/3183713.3196937&lt;/a&gt;&lt;/td&gt;
-&lt;td&gt;三重反向链表与无抖动攒批、无共识推进 &lt;code&gt;SCL/PGCL/VCL&lt;/code&gt; 与独立提交线程、崩溃参差尾部截断与卷世代号换锁、免仲裁单分段读与对冲读、只读副本三项不变量与快照锚点、布尔仲裁集无阻塞可逆成员变更、&lt;code&gt;3 全量 + 3 尾部&lt;/code&gt;异构降本&lt;/td&gt;
-&lt;/tr&gt;
-&lt;/tbody&gt;
-&lt;/table&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&t=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

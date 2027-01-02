@@ -1,283 +1,312 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.selective-reader-article) #header-post #toc .toc-level-2::before, body:has(.selective-reader-article) #toc-footer .toc-level-2::before { display: none; } .selective-reader-article { font-si">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Velox Parquet SelectiveReader：过滤下推、延迟物化与 I&#x2F;O 调度">
-<meta property="og:url" content="https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.selective-reader-article) #header-post #toc .toc-level-2::before, body:has(.selective-reader-article) #toc-footer .toc-level-2::before { display: none; } .selective-reader-article { font-si">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-01.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-23.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-24.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-25.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-02.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-04.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-05.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-08.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-18.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-13.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-09.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-10.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-20.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-12.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-06.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-07.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-11.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-14.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-16.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-15.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-19.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-27.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-17.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-03.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-21.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-22.svg">
-<meta property="article:published_time" content="2026-09-26T10:00:00.000Z">
-<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="Velox">
-<meta property="article:tag" content="Parquet">
-<meta property="article:tag" content="SelectiveReader">
-<meta property="article:tag" content="PredicatePushdown">
-<meta property="article:tag" content="IO">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/velox-parquet-selective-reader/figure-01.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="在湖仓分析查询的最底层，Parquet 扫描引擎面对的是一组跨五个数量级的物理剪刀差：一次远端对象存储或分布式文件系统随机读 RTT 为 10–50 ms（10⁷–5×10⁷ ns） ，受限于网络与块解压吞吐的扫描带宽约 1–5 GB/s ；CPU 上一次不可预测的数据依赖分支误判耗掉 15–20 个时钟周期 ，宽表全量列物化动辄向 DRAM 写入数百 MB">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度 | Macduan Notes">
+  <meta property="og:description" content="在湖仓分析查询的最底层，Parquet 扫描引擎面对的是一组跨五个数量级的物理剪刀差：一次远端对象存储或分布式文件系统随机读 RTT 为 10–50 ms（10⁷–5×10⁷ ns） ，受限于网络与块解压吞吐的扫描带宽约 1–5 GB/s ；CPU 上一次不可预测的数据依赖分支误判耗掉 15–20 个时钟周期 ，宽表全量列物化动辄向 DRAM 写入数百 MB">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2026/09/29/velox-hive-data-source/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度">Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2026/09/20/llm-inference-nano-vllm/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&text=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&is_video=false&description=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度&body=Check out this article: https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&name=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度&description=&lt;style&gt;
-body:has(.selective-reader-article) #header-post #toc .toc-level-2::before,
-body:has(.selective-reader-article) #toc-footer .toc-level-2::before { display: none; }
-.selective-reader-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
-.selective-reader-article [id] { scroll-margin-top: 84px; }
-.selective-reader-article h2 { margin-top: 2.5rem; }
-.selective-reader-article h3 { margin-top: 1.8rem; }
-.selective-reader-article p { margin: 1rem 0; }
-.selective-reader-article :not(pre) &gt; code { white-space: normal; overflow-wrap: anywhere; }
-.selective-reader-article .doc-figure { margin: 1.8rem 0; }
-.selective-reader-article .doc-diagram { max-width: 100%; overflow-x: auto; background: #fff; }
-.selective-reader-article .doc-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
-.selective-reader-article .doc-diagram:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
-.selective-reader-article figcaption { font-size: 13px; color: #657386; margin: .65rem 0; text-align: left; line-height: 1.7; }
-.selective-reader-article .doc-table { overflow-x: auto; margin: 1.4rem 0; }
-article.post .selective-reader-article .doc-table &gt; table { display: table; width: 100%; min-width: 740px; max-width: none; border-collapse: collapse; table-layout: auto; font-size: 14px; line-height: 1.75; }
-.selective-reader-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
-.selective-reader-article td, .selective-reader-article th { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; }
-.selective-reader-article .code-caption { font-size: .84rem; color: #657386; margin: 1.15rem 0 .35rem; }
-.selective-reader-article pre { max-width: 100%; overflow-x: auto; white-space: pre; font-size: 14px; line-height: 1.7; }
-.selective-reader-article code, .selective-reader-article pre, .selective-reader-article pre span { font-family: &#34;JetBrains Mono&#34;, SFMono-Regular, Consolas, &#34;Liberation Mono&#34;, Menlo, monospace; }
-.selective-reader-article pre code, .selective-reader-article pre span { white-space: pre; overflow-wrap: normal; }
-.selective-reader-article .plain-code { background: #f2f1ed; padding: 1rem; color: #302e2b; }
-.selective-reader-article .source-note { color: #4f4b45; font-size: .94rem; background: #f7f3eb; border-left: 3px solid #7f95a6; padding: .95rem 1.15rem; line-height: 1.8; margin: 1.25rem 0 1.55rem; }
-.selective-reader-article .source-note p { margin: .32rem 0; }
-.selective-reader-article .sr-example-box { padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.8; margin: 1.3rem 0 1.65rem; }
-.selective-reader-article .sr-example-box p { margin: .35rem 0; }
-.selective-reader-article .sr-example-box ul { margin: .4rem 0 .2rem; padding-left: 1.25rem; }
-.selective-reader-article .sr-math-note { padding: .85rem 1.1rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 5px; font-size: .94rem; line-height: 1.8; margin: 1.2rem 0 1.5rem; }
-.selective-reader-article .reader-toc { margin: 1.6rem 0; padding: 1rem 1.3rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
-.selective-reader-article .reader-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
-.selective-reader-article .reader-toc ol { list-style: none; padding-left: 0; margin: 0; columns: 2; column-gap: 2rem; }
-.selective-reader-article .reader-toc li { break-inside: avoid; margin: .3rem 0; font-size: .9rem; line-height: 1.75; }
-@media (max-width: 720px) {
-  .selective-reader-article { font-size: 15px; }
-  .selective-reader-article .reader-toc ol { columns: 1; }
-}
-@media print {
-  .selective-reader-article .doc-diagram img { min-width: 0; }
-}
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body selective-reader-article&#34;&gt;
-
-&lt;p&gt;在湖仓分析查询的最底层，Parquet 扫描引擎面对的是一组跨五个数量级的物理剪刀差：一次远端对象存储或分布式文件系统随机读 RTT 为 &lt;strong&gt;10–50 ms（10⁷–5×10⁷ ns）&lt;/strong&gt;，受限于网络与块解压吞吐的扫描带宽约 &lt;strong&gt;1–5 GB/s&lt;/strong&gt;；CPU 上一次不可预测的数据依赖分支误判耗掉 &lt;strong&gt;15–20 个时钟周期&lt;/strong&gt;，宽表全量列物化动辄向 DRAM 写入数百 MB 随即被过滤丢弃的字节；而寄存器内一条 128/256-bit SIMD 向量指令针对 RLE / Dictionary / Bitpacking 编码做批量过滤的代价在 &lt;strong&gt;1–3 个时钟周期&lt;/strong&gt;量级。&lt;/p&gt;
-
-&lt;p&gt;如果把 Parquet 扫描写成最朴素的“按列逐个发 &lt;code&gt;pread&lt;/code&gt; → 全列解压解码成满行 &lt;code&gt;FlatVector&lt;/code&gt; → 交由上层表达式逐行 &lt;code&gt;if&lt;/code&gt; 过滤”，扫描器会在 I/O 与 CPU 两端同时撞墙：20 列分别发请求会在 20 ms RTT 下堆出 400 ms 串行网络等待；1% 选择率下先全量解码 100 字节变长 &lt;code&gt;VARCHAR&lt;/code&gt; payload 列再丢弃 99% 的行，会把 99% 的解码周期和 DRAM 写带宽白白烧在死数据上。&lt;/p&gt;
-
-&lt;p&gt;Velox 的 &lt;strong&gt;Parquet SelectiveReader&lt;/strong&gt; 围绕这条&lt;strong&gt;唯一物理主轴（合并远端 I/O 隐藏 10–50 ms RTT，同时把选择率沿最窄行号契约压回解码循环与延迟物化，消灭无效解码、分支误判与 DRAM 写放大）&lt;/strong&gt;展开全部设计。阅读这一层必须始终分清三个相互解耦的物理坐标维度：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;① 逻辑值（Logical Values）&lt;/strong&gt;：最终交付给上层算子的 &lt;code&gt;RowVector&lt;/code&gt; 列数据，对应解压后的解码 CPU 与 DRAM 写入带宽；&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;② 筛选行号（&lt;code&gt;RowSet&lt;/code&gt;）&lt;/strong&gt;：随每一列下推过滤不断收缩的 &lt;code&gt;int32_t&lt;/code&gt; 幸存下标数组（4 B/行），是贯通底层解码器与上层表达式层的极窄控制契约；&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;③ 物理合并字节区间（Coalesced Byte Ranges）&lt;/strong&gt;：&lt;code&gt;BufferedInput&lt;/code&gt; / &lt;code&gt;DirectCoalescedLoad&lt;/code&gt; 按间距阈值合并后发往存储的连续读请求，用于对抗 10–50 ms 存储 RTT。&lt;/li&gt;
-&lt;/ul&gt;
-&lt;p&gt;三者并不存在 1:1 刚性绑定：最终只输出 1 行，并不自动意味着只从存储读取了 1 行对应的压缩字节；一个停留在未加载状态的 &lt;code&gt;LazyVector&lt;/code&gt;，也不代表其底层 ColumnChunk 尚未被 &lt;code&gt;DirectCoalescedLoad&lt;/code&gt; 提前预取进内存。&lt;/p&gt;
-
-&lt;div class=&#34;source-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准与四篇专题路线&lt;/strong&gt;：全篇类签名、字段、阈值、行号与源码链接统一核对并固定至 Velox &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70&#34;&gt;&lt;code&gt;c8cc57ab96&lt;/code&gt;&lt;/a&gt;（覆盖 &lt;code&gt;ReaderBase::releaseThriftBytes&lt;/code&gt; 跳过 RowGroup 内存释放、&lt;code&gt;applySplitRowRange&lt;/code&gt; 子行区间裁剪、统一 &lt;code&gt;dwio::common::FieldId&lt;/code&gt; 映射，以及 &lt;code&gt;DirectBufferedInput&lt;/code&gt; 零拷贝 &lt;code&gt;ChargedIOBuf&lt;/code&gt; 改造）。&lt;/p&gt;
-&lt;p&gt;本文是 Velox 扫描四篇专题的&lt;strong&gt;第三篇&lt;/strong&gt;，采用&lt;strong&gt;沙漏结构&lt;/strong&gt;：§1–§2 立住端到端交接边界并锁定一条贯穿全文的 &lt;code&gt;nation&lt;/code&gt; 追踪样例；§3–§14 沿物理主轴逐层推演文件布局、Schema/Field-ID、RowGroup 窗口、自适应重排、两阶段读写、SIMD 过滤、延迟加载、嵌套 RL/DL、跨页 &lt;code&gt;PageReader&lt;/code&gt; 与 Coalesced I/O 线程交互；§15–§18 收拢收益边界、行业对照、设计取舍与核心源码索引。四篇联动：&lt;/p&gt;
-&lt;ul style=&#34;margin:.35rem 0 0;padding-left:1.25rem;&#34;&gt;
-&lt;li&gt;第一篇：&lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描&lt;/a&gt;（五层抽象、&lt;code&gt;FileScanState&lt;/code&gt;、Schema 演进与特殊列）&lt;/li&gt;
-&lt;li&gt;第二篇：&lt;a href=&#34;/2026/09/29/velox-hive-data-source/&#34;&gt;Velox HiveDataSource：从查询语义到文件扫描&lt;/a&gt;（&lt;code&gt;TableScan ↔ Driver&lt;/code&gt; 调度、&lt;code&gt;AsyncSource&lt;/code&gt; 预加载与 I/O 指标排障）&lt;/li&gt;
-&lt;li&gt;第三篇（本篇）：&lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度&lt;/a&gt;（Parquet / DWIO 解码热路径与合并预取）&lt;/li&gt;
-&lt;li&gt;第四篇：&lt;a href=&#34;/2027/01/02/velox-paimon-connector/&#34;&gt;Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&lt;/a&gt;（主键表 LSM 多文件归并如何复用同一套 DWIO 底座）&lt;/li&gt;
-&lt;/ul&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&t=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope"><span class="toc-number">1.</span> <span class="toc-text">1. 入口契约：从 TableScan 到 ParquetReader 的交接边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#batch-walkthrough"><span class="toc-number">2.</span> <span class="toc-text">2. 贯穿全文的追踪样例：11 行 nation 如何走过两轮过滤与延迟物化</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#parquet-layout"><span class="toc-number">3.</span> <span class="toc-text">3. Parquet 文件布局、Footer 内存释放与 V1&#x2F;V2 Page 压缩边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#file-layout"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 RowGroup、ColumnChunk 与 Footer 内存记账（releaseThriftBytes）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#page-v1-v2"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 Data Page V1 与 V2 的压缩边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reader-tree"><span class="toc-number">4.</span> <span class="toc-text">4. 从 Schema 到 Reader Tree：Field-ID、三套列坐标与所有权</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#row-groups"><span class="toc-number">5.</span> <span class="toc-text">5. RowGroup 过滤、SplitRowRange 裁剪与滑动预取窗口</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-spec"><span class="toc-number">6.</span> <span class="toc-text">6. ScanSpec 自适应重排：按淘汰单行代价排定列过滤次序</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#two-phase"><span class="toc-number">7.</span> <span class="toc-text">7. read 与 getValues 两阶段：先确定选择，再对齐并压缩早读列</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#visitor"><span class="toc-number">8.</span> <span class="toc-text">8. 整数 Reader、ColumnVisitor 与 SIMD 过滤下推</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#remaining-filter"><span class="toc-number">9.</span> <span class="toc-text">9. ExprSet、LazyVector 与 ColumnLoader 行号映射</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#levels"><span class="toc-number">10.</span> <span class="toc-text">10. 嵌套列读取：Repetition &#x2F; Definition Levels 与元素范围重建</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#page-reader"><span class="toc-number">11.</span> <span class="toc-text">11. PageReader：跨页坐标、字典切换与多页 Null Bitmap</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#buffered-input"><span class="toc-number">12.</span> <span class="toc-text">12. BufferedInput：从 ColumnChunk 请求到 Coalesced I&#x2F;O 计划</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#coalesced-load"><span class="toc-number">13.</span> <span class="toc-text">13. DirectCoalescedLoad：四种 Buffer 形态、零拷贝 IOBuf 与成功发布</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#direct-stream"><span class="toc-number">14.</span> <span class="toc-text">14. 消费线程与预取线程：等待、同步回退与失败语义</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#savings"><span class="toc-number">15.</span> <span class="toc-text">15. 过滤、延迟物化与预取的收益边界与指标解读</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#industry"><span class="toc-number">16.</span> <span class="toc-text">16. 行业对照：从 Spark LazyColumnVector、Native Reader 到 Photon</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design"><span class="toc-number">17.</span> <span class="toc-text">17. 设计取舍与深模块接缝评析：选择信息如何跨越计算与存储边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#appendix"><span class="toc-number">18.</span> <span class="toc-text">18. 附录：PageReader 状态表、核心热路径验证锚点（c8cc57ab96）与源码索引</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#appendix-rows"><span class="toc-number">18.1.</span> <span class="toc-text">18.1 PageReader::rowsForPage（页切片、字典安全降级与 SIMD Rebias）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#appendix-visitor"><span class="toc-number">18.2.</span> <span class="toc-text">18.2 PageReader::readWithVisitor（跨页主循环、Null 拼接与行号回偏）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#references"><span class="toc-number">18.3.</span> <span class="toc-text">18.3 源码、回归测试与参考资料（c8cc57ab96）</span></a></li></ol></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 11 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度
-    </h1>
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2026-09-26T10:00:00.000Z" itemprop="datePublished">2026-09-26</time>
+      <span class="md-sep">·</span>
+      <span>14.0k 字（约 33 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2026-09-26T10:00:00.000Z" itemprop="datePublished">2026-09-26</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+            <a class="md-meta-tag" href="/tags/Parquet/">#Parquet</a>
+          
+            <a class="md-meta-tag" href="/tags/SelectiveReader/">#SelectiveReader</a>
+          
+            <a class="md-meta-tag" href="/tags/PredicatePushdown/">#PredicatePushdown</a>
+          
+            <a class="md-meta-tag" href="/tags/IO/">#IO</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/IO/" rel="tag">IO</a>, <a class="tag-link-link" href="/tags/Parquet/" rel="tag">Parquet</a>, <a class="tag-link-link" href="/tags/PredicatePushdown/" rel="tag">PredicatePushdown</a>, <a class="tag-link-link" href="/tags/SelectiveReader/" rel="tag">SelectiveReader</a>, <a class="tag-link-link" href="/tags/Velox/" rel="tag">Velox</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     
@@ -992,237 +1021,64 @@ WHERE ds = '2026-09-01'
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2027/01/02/velox-paimon-connector/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2026/09/19/nimble-design/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope"><span class="toc-number">1.</span> <span class="toc-text">1. 入口契约：从 TableScan 到 ParquetReader 的交接边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#batch-walkthrough"><span class="toc-number">2.</span> <span class="toc-text">2. 贯穿全文的追踪样例：11 行 nation 如何走过两轮过滤与延迟物化</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#parquet-layout"><span class="toc-number">3.</span> <span class="toc-text">3. Parquet 文件布局、Footer 内存释放与 V1&#x2F;V2 Page 压缩边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#file-layout"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 RowGroup、ColumnChunk 与 Footer 内存记账（releaseThriftBytes）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#page-v1-v2"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 Data Page V1 与 V2 的压缩边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reader-tree"><span class="toc-number">4.</span> <span class="toc-text">4. 从 Schema 到 Reader Tree：Field-ID、三套列坐标与所有权</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#row-groups"><span class="toc-number">5.</span> <span class="toc-text">5. RowGroup 过滤、SplitRowRange 裁剪与滑动预取窗口</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#scan-spec"><span class="toc-number">6.</span> <span class="toc-text">6. ScanSpec 自适应重排：按淘汰单行代价排定列过滤次序</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#two-phase"><span class="toc-number">7.</span> <span class="toc-text">7. read 与 getValues 两阶段：先确定选择，再对齐并压缩早读列</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#visitor"><span class="toc-number">8.</span> <span class="toc-text">8. 整数 Reader、ColumnVisitor 与 SIMD 过滤下推</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#remaining-filter"><span class="toc-number">9.</span> <span class="toc-text">9. ExprSet、LazyVector 与 ColumnLoader 行号映射</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#levels"><span class="toc-number">10.</span> <span class="toc-text">10. 嵌套列读取：Repetition &#x2F; Definition Levels 与元素范围重建</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#page-reader"><span class="toc-number">11.</span> <span class="toc-text">11. PageReader：跨页坐标、字典切换与多页 Null Bitmap</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#buffered-input"><span class="toc-number">12.</span> <span class="toc-text">12. BufferedInput：从 ColumnChunk 请求到 Coalesced I&#x2F;O 计划</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#coalesced-load"><span class="toc-number">13.</span> <span class="toc-text">13. DirectCoalescedLoad：四种 Buffer 形态、零拷贝 IOBuf 与成功发布</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#direct-stream"><span class="toc-number">14.</span> <span class="toc-text">14. 消费线程与预取线程：等待、同步回退与失败语义</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#savings"><span class="toc-number">15.</span> <span class="toc-text">15. 过滤、延迟物化与预取的收益边界与指标解读</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#industry"><span class="toc-number">16.</span> <span class="toc-text">16. 行业对照：从 Spark LazyColumnVector、Native Reader 到 Photon</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design"><span class="toc-number">17.</span> <span class="toc-text">17. 设计取舍与深模块接缝评析：选择信息如何跨越计算与存储边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#appendix"><span class="toc-number">18.</span> <span class="toc-text">18. 附录：PageReader 状态表、核心热路径验证锚点（c8cc57ab96）与源码索引</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#appendix-rows"><span class="toc-number">18.1.</span> <span class="toc-text">18.1 PageReader::rowsForPage（页切片、字典安全降级与 SIMD Rebias）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#appendix-visitor"><span class="toc-number">18.2.</span> <span class="toc-text">18.2 PageReader::readWithVisitor（跨页主循环、Null 拼接与行号回偏）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#references"><span class="toc-number">18.3.</span> <span class="toc-text">18.3 源码、回归测试与参考资料（c8cc57ab96）</span></a></li></ol></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&text=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&is_video=false&description=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度&body=Check out this article: https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&title=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&name=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度&description=&lt;style&gt;
-body:has(.selective-reader-article) #header-post #toc .toc-level-2::before,
-body:has(.selective-reader-article) #toc-footer .toc-level-2::before { display: none; }
-.selective-reader-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
-.selective-reader-article [id] { scroll-margin-top: 84px; }
-.selective-reader-article h2 { margin-top: 2.5rem; }
-.selective-reader-article h3 { margin-top: 1.8rem; }
-.selective-reader-article p { margin: 1rem 0; }
-.selective-reader-article :not(pre) &gt; code { white-space: normal; overflow-wrap: anywhere; }
-.selective-reader-article .doc-figure { margin: 1.8rem 0; }
-.selective-reader-article .doc-diagram { max-width: 100%; overflow-x: auto; background: #fff; }
-.selective-reader-article .doc-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
-.selective-reader-article .doc-diagram:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
-.selective-reader-article figcaption { font-size: 13px; color: #657386; margin: .65rem 0; text-align: left; line-height: 1.7; }
-.selective-reader-article .doc-table { overflow-x: auto; margin: 1.4rem 0; }
-article.post .selective-reader-article .doc-table &gt; table { display: table; width: 100%; min-width: 740px; max-width: none; border-collapse: collapse; table-layout: auto; font-size: 14px; line-height: 1.75; }
-.selective-reader-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
-.selective-reader-article td, .selective-reader-article th { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; }
-.selective-reader-article .code-caption { font-size: .84rem; color: #657386; margin: 1.15rem 0 .35rem; }
-.selective-reader-article pre { max-width: 100%; overflow-x: auto; white-space: pre; font-size: 14px; line-height: 1.7; }
-.selective-reader-article code, .selective-reader-article pre, .selective-reader-article pre span { font-family: &#34;JetBrains Mono&#34;, SFMono-Regular, Consolas, &#34;Liberation Mono&#34;, Menlo, monospace; }
-.selective-reader-article pre code, .selective-reader-article pre span { white-space: pre; overflow-wrap: normal; }
-.selective-reader-article .plain-code { background: #f2f1ed; padding: 1rem; color: #302e2b; }
-.selective-reader-article .source-note { color: #4f4b45; font-size: .94rem; background: #f7f3eb; border-left: 3px solid #7f95a6; padding: .95rem 1.15rem; line-height: 1.8; margin: 1.25rem 0 1.55rem; }
-.selective-reader-article .source-note p { margin: .32rem 0; }
-.selective-reader-article .sr-example-box { padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.8; margin: 1.3rem 0 1.65rem; }
-.selective-reader-article .sr-example-box p { margin: .35rem 0; }
-.selective-reader-article .sr-example-box ul { margin: .4rem 0 .2rem; padding-left: 1.25rem; }
-.selective-reader-article .sr-math-note { padding: .85rem 1.1rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 5px; font-size: .94rem; line-height: 1.8; margin: 1.2rem 0 1.5rem; }
-.selective-reader-article .reader-toc { margin: 1.6rem 0; padding: 1rem 1.3rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
-.selective-reader-article .reader-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
-.selective-reader-article .reader-toc ol { list-style: none; padding-left: 0; margin: 0; columns: 2; column-gap: 2rem; }
-.selective-reader-article .reader-toc li { break-inside: avoid; margin: .3rem 0; font-size: .9rem; line-height: 1.75; }
-@media (max-width: 720px) {
-  .selective-reader-article { font-size: 15px; }
-  .selective-reader-article .reader-toc ol { columns: 1; }
-}
-@media print {
-  .selective-reader-article .doc-diagram img { min-width: 0; }
-}
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body selective-reader-article&#34;&gt;
-
-&lt;p&gt;在湖仓分析查询的最底层，Parquet 扫描引擎面对的是一组跨五个数量级的物理剪刀差：一次远端对象存储或分布式文件系统随机读 RTT 为 &lt;strong&gt;10–50 ms（10⁷–5×10⁷ ns）&lt;/strong&gt;，受限于网络与块解压吞吐的扫描带宽约 &lt;strong&gt;1–5 GB/s&lt;/strong&gt;；CPU 上一次不可预测的数据依赖分支误判耗掉 &lt;strong&gt;15–20 个时钟周期&lt;/strong&gt;，宽表全量列物化动辄向 DRAM 写入数百 MB 随即被过滤丢弃的字节；而寄存器内一条 128/256-bit SIMD 向量指令针对 RLE / Dictionary / Bitpacking 编码做批量过滤的代价在 &lt;strong&gt;1–3 个时钟周期&lt;/strong&gt;量级。&lt;/p&gt;
-
-&lt;p&gt;如果把 Parquet 扫描写成最朴素的“按列逐个发 &lt;code&gt;pread&lt;/code&gt; → 全列解压解码成满行 &lt;code&gt;FlatVector&lt;/code&gt; → 交由上层表达式逐行 &lt;code&gt;if&lt;/code&gt; 过滤”，扫描器会在 I/O 与 CPU 两端同时撞墙：20 列分别发请求会在 20 ms RTT 下堆出 400 ms 串行网络等待；1% 选择率下先全量解码 100 字节变长 &lt;code&gt;VARCHAR&lt;/code&gt; payload 列再丢弃 99% 的行，会把 99% 的解码周期和 DRAM 写带宽白白烧在死数据上。&lt;/p&gt;
-
-&lt;p&gt;Velox 的 &lt;strong&gt;Parquet SelectiveReader&lt;/strong&gt; 围绕这条&lt;strong&gt;唯一物理主轴（合并远端 I/O 隐藏 10–50 ms RTT，同时把选择率沿最窄行号契约压回解码循环与延迟物化，消灭无效解码、分支误判与 DRAM 写放大）&lt;/strong&gt;展开全部设计。阅读这一层必须始终分清三个相互解耦的物理坐标维度：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;① 逻辑值（Logical Values）&lt;/strong&gt;：最终交付给上层算子的 &lt;code&gt;RowVector&lt;/code&gt; 列数据，对应解压后的解码 CPU 与 DRAM 写入带宽；&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;② 筛选行号（&lt;code&gt;RowSet&lt;/code&gt;）&lt;/strong&gt;：随每一列下推过滤不断收缩的 &lt;code&gt;int32_t&lt;/code&gt; 幸存下标数组（4 B/行），是贯通底层解码器与上层表达式层的极窄控制契约；&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;③ 物理合并字节区间（Coalesced Byte Ranges）&lt;/strong&gt;：&lt;code&gt;BufferedInput&lt;/code&gt; / &lt;code&gt;DirectCoalescedLoad&lt;/code&gt; 按间距阈值合并后发往存储的连续读请求，用于对抗 10–50 ms 存储 RTT。&lt;/li&gt;
-&lt;/ul&gt;
-&lt;p&gt;三者并不存在 1:1 刚性绑定：最终只输出 1 行，并不自动意味着只从存储读取了 1 行对应的压缩字节；一个停留在未加载状态的 &lt;code&gt;LazyVector&lt;/code&gt;，也不代表其底层 ColumnChunk 尚未被 &lt;code&gt;DirectCoalescedLoad&lt;/code&gt; 提前预取进内存。&lt;/p&gt;
-
-&lt;div class=&#34;source-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;源码基准与四篇专题路线&lt;/strong&gt;：全篇类签名、字段、阈值、行号与源码链接统一核对并固定至 Velox &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70&#34;&gt;&lt;code&gt;c8cc57ab96&lt;/code&gt;&lt;/a&gt;（覆盖 &lt;code&gt;ReaderBase::releaseThriftBytes&lt;/code&gt; 跳过 RowGroup 内存释放、&lt;code&gt;applySplitRowRange&lt;/code&gt; 子行区间裁剪、统一 &lt;code&gt;dwio::common::FieldId&lt;/code&gt; 映射，以及 &lt;code&gt;DirectBufferedInput&lt;/code&gt; 零拷贝 &lt;code&gt;ChargedIOBuf&lt;/code&gt; 改造）。&lt;/p&gt;
-&lt;p&gt;本文是 Velox 扫描四篇专题的&lt;strong&gt;第三篇&lt;/strong&gt;，采用&lt;strong&gt;沙漏结构&lt;/strong&gt;：§1–§2 立住端到端交接边界并锁定一条贯穿全文的 &lt;code&gt;nation&lt;/code&gt; 追踪样例；§3–§14 沿物理主轴逐层推演文件布局、Schema/Field-ID、RowGroup 窗口、自适应重排、两阶段读写、SIMD 过滤、延迟加载、嵌套 RL/DL、跨页 &lt;code&gt;PageReader&lt;/code&gt; 与 Coalesced I/O 线程交互；§15–§18 收拢收益边界、行业对照、设计取舍与核心源码索引。四篇联动：&lt;/p&gt;
-&lt;ul style=&#34;margin:.35rem 0 0;padding-left:1.25rem;&#34;&gt;
-&lt;li&gt;第一篇：&lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描&lt;/a&gt;（五层抽象、&lt;code&gt;FileScanState&lt;/code&gt;、Schema 演进与特殊列）&lt;/li&gt;
-&lt;li&gt;第二篇：&lt;a href=&#34;/2026/09/29/velox-hive-data-source/&#34;&gt;Velox HiveDataSource：从查询语义到文件扫描&lt;/a&gt;（&lt;code&gt;TableScan ↔ Driver&lt;/code&gt; 调度、&lt;code&gt;AsyncSource&lt;/code&gt; 预加载与 I/O 指标排障）&lt;/li&gt;
-&lt;li&gt;第三篇（本篇）：&lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度&lt;/a&gt;（Parquet / DWIO 解码热路径与合并预取）&lt;/li&gt;
-&lt;li&gt;第四篇：&lt;a href=&#34;/2027/01/02/velox-paimon-connector/&#34;&gt;Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&lt;/a&gt;（主键表 LSM 多文件归并如何复用同一套 DWIO 底座）&lt;/li&gt;
-&lt;/ul&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/09/26/velox-parquet-selective-reader/&t=Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

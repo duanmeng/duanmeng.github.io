@@ -1,248 +1,310 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.merge-post) #header-post #toc .toc-level-2::before, body:has(.merge-post) #toc-footer .toc-level-2::before { display: none; } .merge-post h2 { margin-top: 2.5rem; scroll-margin-top: 84px; }">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Velox Multi-Round LocalMerge">
-<meta property="og:url" content="https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.merge-post) #header-post #toc .toc-level-2::before, body:has(.merge-post) #toc-footer .toc-level-2::before { display: none; } .merge-post h2 { margin-top: 2.5rem; scroll-margin-top: 84px; }">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/two-phase.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/scan-pipeline-queues.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/queue-installation.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/lazy-start.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/queue-protocol.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/merge-classes.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/cursor-and-output.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/round-state.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/spill-classes.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/async-streams.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/error-convergence.svg">
-<meta property="article:published_time" content="2026-01-18T02:00:00.000Z">
-<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="QueryExecution">
-<meta property="article:tag" content="Velox">
-<meta property="article:tag" content="LocalMerge">
-<meta property="article:tag" content="Spill">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/velox-multi-round-local-merge/two-phase.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Velox Multi-Round LocalMerge</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="LocalMerge 是 Velox 在单个 Task 内把多条 各自已经有序 的输入流合并为一条全局有序 RowVector 流的算子：上游由多份扫描 Driver 并行读取与解码，下游用单份 LocalMerge Driver 按排序键做多路归并，而无需把全部输入行重新送进外部排序器重排。但在推荐训练数据合并等真实宽表场景里，单靠「有序归并」并不能自动免">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox Multi-Round LocalMerge | Macduan Notes">
+  <meta property="og:description" content="LocalMerge 是 Velox 在单个 Task 内把多条 各自已经有序 的输入流合并为一条全局有序 RowVector 流的算子：上游由多份扫描 Driver 并行读取与解码，下游用单份 LocalMerge Driver 按排序键做多路归并，而无需把全部输入行重新送进外部排序器重排。但在推荐训练数据合并等真实宽表场景里，单靠「有序归并」并不能自动免">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox Multi-Round LocalMerge | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2026/03/02/velox-memory-pool-arbitration/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Velox Multi-Round LocalMerge">Velox Multi-Round LocalMerge</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2025/12/30/velox-primer/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&text=Velox Multi-Round LocalMerge"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&is_video=false&description=Velox Multi-Round LocalMerge"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Multi-Round LocalMerge&body=Check out this article: https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&name=Velox Multi-Round LocalMerge&description=&lt;style&gt;
-body:has(.merge-post) #header-post #toc .toc-level-2::before,
-body:has(.merge-post) #toc-footer .toc-level-2::before { display: none; }
-.merge-post h2 { margin-top: 2.5rem; scroll-margin-top: 84px; }
-.merge-post h3 { margin-top: 1.8rem; scroll-margin-top: 84px; }
-.merge-post .lm-toc { margin: 1.5rem 0 2rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
-.merge-post .lm-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
-.merge-post .lm-toc ol { margin: 0; padding-left: 1.35rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
-.merge-post .lm-toc li { break-inside: avoid; list-style: none; margin: .22rem 0; }
-.merge-post .source-note { margin: 1.25rem 0 1.55rem; padding: .9rem 1.15rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.8; }
-.merge-post .source-note p { margin: .32rem 0; }
-.merge-post .lm-example-box { margin: 1.25rem 0 1.6rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.8; }
-.merge-post .lm-example-box p { margin: .32rem 0; }
-.merge-post .detail-figure { margin: 1.85rem 0; }
-.merge-post .detail-figure-scroll { max-width: 100%; overflow-x: auto; }
-.merge-post .detail-figure-scroll img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
-.merge-post .detail-figure-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
-.merge-post figcaption { margin-top: .6rem; color: #706B63; font-size: 13px; line-height: 1.7; }
-.merge-post .tbl-wrap { max-width: 100%; overflow-x: auto; margin: 1.4rem 0; }
-.merge-post .tbl-wrap table { width: 100%; min-width: 720px; border-collapse: collapse; table-layout: auto; }
-.merge-post .tbl-wrap td,
-.merge-post .tbl-wrap th { min-width: 118px; white-space: normal; word-break: normal; vertical-align: top; }
-.merge-post .code-label { margin: 1.2rem 0 .35rem; color: #777169; font-size: .8rem; }
-.merge-post pre { max-width: 100%; overflow-x: auto; }
-.merge-post code { overflow-wrap: anywhere; }
-.merge-post pre code { white-space: pre; overflow-wrap: normal; }
-.merge-post .lm-legacy-anchor { display: block; height: 0; scroll-margin-top: 84px; }
-@media (max-width: 720px) { .merge-post .lm-toc ol { columns: 1; } }
-@media print { .merge-post .detail-figure-scroll img, .merge-post .tbl-wrap table { min-width: 0; } }
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body velox-detailed merge-post&#34;&gt;
-
-&lt;p&gt;&lt;code&gt;LocalMerge&lt;/code&gt; 是 Velox 在单个 &lt;code&gt;Task&lt;/code&gt; 内把多条&lt;strong&gt;各自已经有序&lt;/strong&gt;的输入流合并为一条全局有序 &lt;code&gt;RowVector&lt;/code&gt; 流的算子：上游由多份扫描 &lt;code&gt;Driver&lt;/code&gt; 并行读取与解码，下游用单份 &lt;code&gt;LocalMerge&lt;/code&gt; &lt;code&gt;Driver&lt;/code&gt; 按排序键做多路归并，而无需把全部输入行重新送进外部排序器重排。但在推荐训练数据合并等真实宽表场景里，单靠「有序归并」并不能自动免于 OOM，甚至还潜藏着线程死锁与异步失败泄漏的风险。&lt;/p&gt;
-
-&lt;p&gt;整套 Multi-Round &lt;code&gt;LocalMerge&lt;/code&gt; 架构由一条&lt;strong&gt;唯一物理主轴&lt;/strong&gt;上的三重硬约束共同逼出：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;宽表并发 Reader 内存爆炸&lt;/strong&gt;：同时打开 24 路千列宽表 Parquet/ORC Reader（列元数据、字典、页与解压缓冲），仅扫描端工作集就会打穿单 Task 内存上限。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;有序归并的全局头部可见性 × 避开全量重排放大&lt;/strong&gt;：常规 Sorter 虽可顺读单分区，却会把已有序数据全量重排落盘（官方博客在 PB 级推荐训练负载中观察到 row-based spill 相对列式数据约 &lt;strong&gt;4× 空间放大&lt;/strong&gt;）；有序归并免重排，但在明确 &lt;code&gt;EOF&lt;/code&gt; 前绝不能跳过任何活跃输入流。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;固定线程池不可睡死在阻塞与磁盘 I/O 上&lt;/strong&gt;：CPU 执行池锚定物理核数，未轮到的上游扫描、上下游背压与落盘二次读回都必须走非阻塞协作调度，严禁占死 OS 线程。&lt;/li&gt;
-&lt;/ul&gt;
-
-&lt;p&gt;三条约束共同导出五件套解：&lt;strong&gt;Driver 创建期预装 &lt;code&gt;MergeSource&lt;/code&gt; → &lt;code&gt;CallbackSink&lt;/code&gt; 尾端 Lazy Start 闸门 → 有界异步队列 &lt;code&gt;LocalMergeSource&lt;/code&gt; → Phase 1 分轮 &lt;code&gt;MergeSpiller&lt;/code&gt; 落盘释重 Reader → Phase 2 &lt;code&gt;SpillMerger&lt;/code&gt; 异步读回与异常全链路收敛&lt;/strong&gt;。&lt;/p&gt;
-
-&lt;div class=&#34;source-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;作者背景与源码基准&lt;/strong&gt;：本文围绕我参与实现的特性展开，背景见 &lt;a href=&#34;https://velox-lib.io/blog/multi-round-local-merge&#34;&gt;Multi-Round Lazy Start Merge&lt;/a&gt;（2025-11-09，作者 Meng Duan、Xiaoxuan Meng、Pedro Pedreira）。本文发布于 2026-01-18，全文基于 Velox &lt;code&gt;origin/main&lt;/code&gt; &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/963b0f74f559ba732fb14277908c67f3854c4bbf&#34;&gt;&lt;code&gt;963b0f74f&lt;/code&gt;&lt;/a&gt; 逐行实核；配置示例与教学输入仅用于机制推演，未作基准运行；官方文中 4× row-based spill 放大系该生产负载特定观察，不作通用倍率外推。&lt;/p&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&t=Velox Multi-Round LocalMerge"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#problem-and-contract"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：物理约束、有序契约与 24 路追踪样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#why-ordered-merge-ooms"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 四步推导：为什么有序归并仍会打爆内存？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sorted-source-contract"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 术语边界与强有序契约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#two-phase-example"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 贯穿全文的追踪样例（Running Example）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#module-map"><span class="toc-number">2.</span> <span class="toc-text">2. MergeSource 何时安装与上下游精准关联</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-merge-pipelines"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 跨 Pipeline 拓扑：上游生产链与下游归并链</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#connection-installation"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 精确安装三拍：为什么绝不能由上下游各自懒创建？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#lazy-start"><span class="toc-number">3.</span> <span class="toc-text">3. CallbackSink 分批启动：start() 与 started() 的本质区别</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#gate-placement"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 为什么不延迟创建 Driver，而把起跑闸门放在最尾端的 CallbackSink？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#start-vs-started"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 start() vs started() 的本质区别与并发乱序安全性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#activation-order"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 分批放行节奏与 Task Pause 的边界区分</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#queue-and-backpressure"><span class="toc-number">4.</span> <span class="toc-text">4. MergeSource 有界队列、双端背压与锁外兑现协议</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#queue-fields"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 有界环形缓冲与七种完整状态转移</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#notification-order"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 四条核心协议不变量：物化、先入队再背压、锁外兑现与 close() 真相</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#source-merger"><span class="toc-number">5.</span> <span class="toc-text">5. Multi-Round 轮次控制、败者树内核与有序落盘</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#loser-tree"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 归并内核类协作、所有权边界与 TreeOfLosers</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#copy-boundary"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 延迟按列批量复制与首批行宽估算</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#spill-group-boundary"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 Multi-Round 轮次状态机、MergeSpiller 落盘与未来列表接管</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#spill-file-stream"><span class="toc-number">6.</span> <span class="toc-text">6. Phase 2 异步读回：SpillMerger 如何解耦磁盘 I&#x2F;O 与归并</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#reader-eager-init"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 文件组顺序拼接与真实资源边界（不走 AsyncSource）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#read-continuation"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 两层异步全景：后台线程池快路径续读 × 满队列 Continuation 退让</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-errors"><span class="toc-number">7.</span> <span class="toc-text">7. 沙漏下口：异步异常处理、防 UAF 与僵尸死锁终结</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#async-error-disasters"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 为什么异步归并异常处理极其麻烦？四大经典灾难反例</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#defense-1-capture-and-eof"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 防线一：跨线程异常捕获、首错锁存与协作 EOF 摆渡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#defense-2-task-seterror"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 防线二：四路错误统一汇入 Task::setError() 单一漏斗</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#defense-3-uaf-and-lifetime"><span class="toc-number">7.4.</span> <span class="toc-text">7.4 防线三：防 UAF 的所有权图谱、weak_ptr 守卫与析构序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#defense-4-zombie-deadlock"><span class="toc-number">7.5.</span> <span class="toc-text">7.5 防线四：破除未启动批与满队列的僵尸死锁（Task::terminate() 强收割闭环）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#configuration"><span class="toc-number">8.</span> <span class="toc-text">8. 启用条件、配置矩阵、阶段观测与测试覆盖</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#enablement"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 启用四重门控与配置矩阵</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#metrics"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 阶段耗时观测与源码测试覆盖</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">9.</span> <span class="toc-text">9. 设计取舍、两阶段内存算账与演进方向</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#memory-model"><span class="toc-number">9.1.</span> <span class="toc-text">9.1 两阶段定量内存模型：为什么 F 不是越小越好？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#error-protocol-taste"><span class="toc-number">9.2.</span> <span class="toc-text">9.2 深模块接缝评析、架构取舍与演进边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">10.</span> <span class="toc-text">10. 参考文章与源码索引（963b0f74f）</span></a></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 19 / 22</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (22 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Velox Multi-Round LocalMerge
-    </h1>
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">12.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">14.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">15.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">22.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox Multi-Round LocalMerge</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2026-01-18T02:00:00.000Z" itemprop="datePublished">2026-01-18</time>
+      <span class="md-sep">·</span>
+      <span>13.6k 字（约 32 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2026-01-18T02:00:00.000Z" itemprop="datePublished">2026-01-18</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+            <a class="md-meta-tag" href="/tags/Spill/">#Spill</a>
+          
+            <a class="md-meta-tag" href="/tags/LocalMerge/">#LocalMerge</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/LocalMerge/" rel="tag">LocalMerge</a>, <a class="tag-link-link" href="/tags/QueryExecution/" rel="tag">QueryExecution</a>, <a class="tag-link-link" href="/tags/Spill/" rel="tag">Spill</a>, <a class="tag-link-link" href="/tags/Velox/" rel="tag">Velox</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     
@@ -942,218 +1004,64 @@ std::unordered_map&lt;std::string, std::string&gt; config{
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2025/10/23/velox-join/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox HashJoin</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2026/03/02/velox-memory-pool-arbitration/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox Memory Pool and Arbitrator</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#problem-and-contract"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：物理约束、有序契约与 24 路追踪样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#why-ordered-merge-ooms"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 四步推导：为什么有序归并仍会打爆内存？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sorted-source-contract"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 术语边界与强有序契约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#two-phase-example"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 贯穿全文的追踪样例（Running Example）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#module-map"><span class="toc-number">2.</span> <span class="toc-text">2. MergeSource 何时安装与上下游精准关联</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-merge-pipelines"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 跨 Pipeline 拓扑：上游生产链与下游归并链</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#connection-installation"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 精确安装三拍：为什么绝不能由上下游各自懒创建？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#lazy-start"><span class="toc-number">3.</span> <span class="toc-text">3. CallbackSink 分批启动：start() 与 started() 的本质区别</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#gate-placement"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 为什么不延迟创建 Driver，而把起跑闸门放在最尾端的 CallbackSink？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#start-vs-started"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 start() vs started() 的本质区别与并发乱序安全性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#activation-order"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 分批放行节奏与 Task Pause 的边界区分</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#queue-and-backpressure"><span class="toc-number">4.</span> <span class="toc-text">4. MergeSource 有界队列、双端背压与锁外兑现协议</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#queue-fields"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 有界环形缓冲与七种完整状态转移</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#notification-order"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 四条核心协议不变量：物化、先入队再背压、锁外兑现与 close() 真相</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#source-merger"><span class="toc-number">5.</span> <span class="toc-text">5. Multi-Round 轮次控制、败者树内核与有序落盘</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#loser-tree"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 归并内核类协作、所有权边界与 TreeOfLosers</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#copy-boundary"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 延迟按列批量复制与首批行宽估算</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#spill-group-boundary"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 Multi-Round 轮次状态机、MergeSpiller 落盘与未来列表接管</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#spill-file-stream"><span class="toc-number">6.</span> <span class="toc-text">6. Phase 2 异步读回：SpillMerger 如何解耦磁盘 I&#x2F;O 与归并</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#reader-eager-init"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 文件组顺序拼接与真实资源边界（不走 AsyncSource）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#read-continuation"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 两层异步全景：后台线程池快路径续读 × 满队列 Continuation 退让</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#async-errors"><span class="toc-number">7.</span> <span class="toc-text">7. 沙漏下口：异步异常处理、防 UAF 与僵尸死锁终结</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#async-error-disasters"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 为什么异步归并异常处理极其麻烦？四大经典灾难反例</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#defense-1-capture-and-eof"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 防线一：跨线程异常捕获、首错锁存与协作 EOF 摆渡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#defense-2-task-seterror"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 防线二：四路错误统一汇入 Task::setError() 单一漏斗</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#defense-3-uaf-and-lifetime"><span class="toc-number">7.4.</span> <span class="toc-text">7.4 防线三：防 UAF 的所有权图谱、weak_ptr 守卫与析构序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#defense-4-zombie-deadlock"><span class="toc-number">7.5.</span> <span class="toc-text">7.5 防线四：破除未启动批与满队列的僵尸死锁（Task::terminate() 强收割闭环）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#configuration"><span class="toc-number">8.</span> <span class="toc-text">8. 启用条件、配置矩阵、阶段观测与测试覆盖</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#enablement"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 启用四重门控与配置矩阵</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#metrics"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 阶段耗时观测与源码测试覆盖</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">9.</span> <span class="toc-text">9. 设计取舍、两阶段内存算账与演进方向</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#memory-model"><span class="toc-number">9.1.</span> <span class="toc-text">9.1 两阶段定量内存模型：为什么 F 不是越小越好？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#error-protocol-taste"><span class="toc-number">9.2.</span> <span class="toc-text">9.2 深模块接缝评析、架构取舍与演进边界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">10.</span> <span class="toc-text">10. 参考文章与源码索引（963b0f74f）</span></a></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&text=Velox Multi-Round LocalMerge"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&is_video=false&description=Velox Multi-Round LocalMerge"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Velox Multi-Round LocalMerge&body=Check out this article: https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&title=Velox Multi-Round LocalMerge"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&name=Velox Multi-Round LocalMerge&description=&lt;style&gt;
-body:has(.merge-post) #header-post #toc .toc-level-2::before,
-body:has(.merge-post) #toc-footer .toc-level-2::before { display: none; }
-.merge-post h2 { margin-top: 2.5rem; scroll-margin-top: 84px; }
-.merge-post h3 { margin-top: 1.8rem; scroll-margin-top: 84px; }
-.merge-post .lm-toc { margin: 1.5rem 0 2rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
-.merge-post .lm-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
-.merge-post .lm-toc ol { margin: 0; padding-left: 1.35rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
-.merge-post .lm-toc li { break-inside: avoid; list-style: none; margin: .22rem 0; }
-.merge-post .source-note { margin: 1.25rem 0 1.55rem; padding: .9rem 1.15rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.8; }
-.merge-post .source-note p { margin: .32rem 0; }
-.merge-post .lm-example-box { margin: 1.25rem 0 1.6rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.8; }
-.merge-post .lm-example-box p { margin: .32rem 0; }
-.merge-post .detail-figure { margin: 1.85rem 0; }
-.merge-post .detail-figure-scroll { max-width: 100%; overflow-x: auto; }
-.merge-post .detail-figure-scroll img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; }
-.merge-post .detail-figure-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
-.merge-post figcaption { margin-top: .6rem; color: #706B63; font-size: 13px; line-height: 1.7; }
-.merge-post .tbl-wrap { max-width: 100%; overflow-x: auto; margin: 1.4rem 0; }
-.merge-post .tbl-wrap table { width: 100%; min-width: 720px; border-collapse: collapse; table-layout: auto; }
-.merge-post .tbl-wrap td,
-.merge-post .tbl-wrap th { min-width: 118px; white-space: normal; word-break: normal; vertical-align: top; }
-.merge-post .code-label { margin: 1.2rem 0 .35rem; color: #777169; font-size: .8rem; }
-.merge-post pre { max-width: 100%; overflow-x: auto; }
-.merge-post code { overflow-wrap: anywhere; }
-.merge-post pre code { white-space: pre; overflow-wrap: normal; }
-.merge-post .lm-legacy-anchor { display: block; height: 0; scroll-margin-top: 84px; }
-@media (max-width: 720px) { .merge-post .lm-toc ol { columns: 1; } }
-@media print { .merge-post .detail-figure-scroll img, .merge-post .tbl-wrap table { min-width: 0; } }
-&lt;/style&gt;
-
-&lt;div class=&#34;post-body velox-detailed merge-post&#34;&gt;
-
-&lt;p&gt;&lt;code&gt;LocalMerge&lt;/code&gt; 是 Velox 在单个 &lt;code&gt;Task&lt;/code&gt; 内把多条&lt;strong&gt;各自已经有序&lt;/strong&gt;的输入流合并为一条全局有序 &lt;code&gt;RowVector&lt;/code&gt; 流的算子：上游由多份扫描 &lt;code&gt;Driver&lt;/code&gt; 并行读取与解码，下游用单份 &lt;code&gt;LocalMerge&lt;/code&gt; &lt;code&gt;Driver&lt;/code&gt; 按排序键做多路归并，而无需把全部输入行重新送进外部排序器重排。但在推荐训练数据合并等真实宽表场景里，单靠「有序归并」并不能自动免于 OOM，甚至还潜藏着线程死锁与异步失败泄漏的风险。&lt;/p&gt;
-
-&lt;p&gt;整套 Multi-Round &lt;code&gt;LocalMerge&lt;/code&gt; 架构由一条&lt;strong&gt;唯一物理主轴&lt;/strong&gt;上的三重硬约束共同逼出：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;宽表并发 Reader 内存爆炸&lt;/strong&gt;：同时打开 24 路千列宽表 Parquet/ORC Reader（列元数据、字典、页与解压缓冲），仅扫描端工作集就会打穿单 Task 内存上限。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;有序归并的全局头部可见性 × 避开全量重排放大&lt;/strong&gt;：常规 Sorter 虽可顺读单分区，却会把已有序数据全量重排落盘（官方博客在 PB 级推荐训练负载中观察到 row-based spill 相对列式数据约 &lt;strong&gt;4× 空间放大&lt;/strong&gt;）；有序归并免重排，但在明确 &lt;code&gt;EOF&lt;/code&gt; 前绝不能跳过任何活跃输入流。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;固定线程池不可睡死在阻塞与磁盘 I/O 上&lt;/strong&gt;：CPU 执行池锚定物理核数，未轮到的上游扫描、上下游背压与落盘二次读回都必须走非阻塞协作调度，严禁占死 OS 线程。&lt;/li&gt;
-&lt;/ul&gt;
-
-&lt;p&gt;三条约束共同导出五件套解：&lt;strong&gt;Driver 创建期预装 &lt;code&gt;MergeSource&lt;/code&gt; → &lt;code&gt;CallbackSink&lt;/code&gt; 尾端 Lazy Start 闸门 → 有界异步队列 &lt;code&gt;LocalMergeSource&lt;/code&gt; → Phase 1 分轮 &lt;code&gt;MergeSpiller&lt;/code&gt; 落盘释重 Reader → Phase 2 &lt;code&gt;SpillMerger&lt;/code&gt; 异步读回与异常全链路收敛&lt;/strong&gt;。&lt;/p&gt;
-
-&lt;div class=&#34;source-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;作者背景与源码基准&lt;/strong&gt;：本文围绕我参与实现的特性展开，背景见 &lt;a href=&#34;https://velox-lib.io/blog/multi-round-local-merge&#34;&gt;Multi-Round Lazy Start Merge&lt;/a&gt;（2025-11-09，作者 Meng Duan、Xiaoxuan Meng、Pedro Pedreira）。本文发布于 2026-01-18，全文基于 Velox &lt;code&gt;origin/main&lt;/code&gt; &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/963b0f74f559ba732fb14277908c67f3854c4bbf&#34;&gt;&lt;code&gt;963b0f74f&lt;/code&gt;&lt;/a&gt; 逐行实核；配置示例与教学输入仅用于机制推演，未作基准运行；官方文中 4× row-based spill 放大系该生产负载特定观察，不作通用倍率外推。&lt;/p&gt;
-&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2026/01/18/velox-multi-round-local-merge/&t=Velox Multi-Round LocalMerge"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

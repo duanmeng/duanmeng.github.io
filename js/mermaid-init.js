@@ -13,7 +13,6 @@
       await mermaid.run({nodes: [diagram]});
       const svg = diagram.querySelector('svg');
       if (svg && svg.viewBox.baseVal.width) {
-        // Keep labels readable on phones; the frame scrolls horizontally.
         svg.style.minWidth = Math.ceil(svg.viewBox.baseVal.width) + 'px';
         diagram.tabIndex = 0;
         diagram.setAttribute('role', 'region');
@@ -21,7 +20,6 @@
       }
       diagram.dataset.renderState = 'ready';
     } catch (error) {
-      // A malformed legacy diagram must not prevent later diagrams rendering.
       diagram.textContent = source;
       diagram.dataset.renderState = 'error';
       console.warn('Could not render Mermaid diagram:', error);

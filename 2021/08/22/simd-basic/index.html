@@ -1,207 +1,264 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="body:has(.simd-article) #header-post #toc .toc-level-2::before, body:has(.simd-article) #toc-footer .toc-level-2::before { display: none; } .simd-article .simd-figure { margin: 2.1rem 0; } .simd-arti">
-<meta property="og:type" content="article">
-<meta property="og:title" content="SIMD Basic Using AVX and AVX2">
-<meta property="og:url" content="https://duanmeng.github.io/2021/08/22/simd-basic/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="body:has(.simd-article) #header-post #toc .toc-level-2::before, body:has(.simd-article) #toc-footer .toc-level-2::before { display: none; } .simd-article .simd-figure { margin: 2.1rem 0; } .simd-arti">
-<meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/scalar-vector.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/cpu-pipeline.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/register-layout.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/memory-flow.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/arithmetic-lanes.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/compare-mask.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/unsigned-bias.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/immediate-shuffle.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/two-input-shuffle.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/cross-half.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/byte-shuffle.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/unpack-pack.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/shifts.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/reduction.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/tail-boundary.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/aos-soa.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/fma-rounding.svg">
-<meta property="og:image" content="https://duanmeng.github.io/images/simd-basic/latency-throughput.svg">
-<meta property="article:published_time" content="2021-08-22T02:20:20.000Z">
-<meta property="article:modified_time" content="2026-09-18T16:00:00.000Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="C++">
-<meta property="article:tag" content="SIMD">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://duanmeng.github.io/images/simd-basic/scalar-vector.svg">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>SIMD Basic Using AVX and AVX2</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="标量循环每处理一个元素，都要付出一次发射、运算、写回与分支递增成本；对于数组加法、字节扫描和点积这类数据并行工作，Intel x86-64 的 SSE（128 位）、AVX 和 AVX2（256 位）允许单条向量指令同时操作多个连续元素（例如一条 vaddps 一次完成 8 个 float 加法），把指令数和分支开销按向量宽度压缩。 但“256 位寄存器一次">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="SIMD Basic Using AVX and AVX2 | Macduan Notes">
+  <meta property="og:description" content="标量循环每处理一个元素，都要付出一次发射、运算、写回与分支递增成本；对于数组加法、字节扫描和点积这类数据并行工作，Intel x86-64 的 SSE（128 位）、AVX 和 AVX2（256 位）允许单条向量指令同时操作多个连续元素（例如一条 vaddps 一次完成 8 个 float 加法），把指令数和分支开销按向量宽度压缩。 但“256 位寄存器一次">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>SIMD Basic Using AVX and AVX2 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2022/03/14/dremel-paper/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="SIMD Basic Using AVX and AVX2">SIMD Basic Using AVX and AVX2</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2021/08/11/lakehouse-paper/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2021/08/22/simd-basic/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2021/08/22/simd-basic/&text=SIMD Basic Using AVX and AVX2"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2021/08/22/simd-basic/&is_video=false&description=SIMD Basic Using AVX and AVX2"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=SIMD Basic Using AVX and AVX2&body=Check out this article: https://duanmeng.github.io/2021/08/22/simd-basic/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2021/08/22/simd-basic/&name=SIMD Basic Using AVX and AVX2&description="><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2021/08/22/simd-basic/&t=SIMD Basic Using AVX and AVX2"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#model"><span class="toc-number">1.</span> <span class="toc-text">1. 从一个标量循环理解 SIMD</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#simd-%E4%B8%8E%E5%A4%9A%E6%A0%B8%E3%80%81%E5%A4%9A%E7%BA%BF%E7%A8%8B%E6%98%AF%E4%B8%A4%E5%B1%82%E5%B9%B6%E8%A1%8C"><span class="toc-number">1.1.</span> <span class="toc-text">SIMD 与多核、多线程是两层并行</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BB%80%E4%B9%88%E6%A0%B7%E7%9A%84%E5%BE%AA%E7%8E%AF%E5%8F%AF%E4%BB%A5%E7%9B%B4%E6%8E%A5%E5%90%91%E9%87%8F%E5%8C%96"><span class="toc-number">1.2.</span> <span class="toc-text">什么样的循环可以直接向量化</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#cpu"><span class="toc-number">2.</span> <span class="toc-text">2. 一条 SIMD 指令在 CPU 中怎样执行</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%84%E5%AD%98%E5%99%A8%E3%80%81%E7%BC%93%E5%AD%98%E5%92%8C%E5%86%85%E5%AD%98%E5%90%84%E8%B4%9F%E8%B4%A3%E4%BB%80%E4%B9%88"><span class="toc-number">2.1.</span> <span class="toc-text">寄存器、缓存和内存各负责什么</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#latency-%E4%B8%8E-throughput-%E5%85%88%E6%9C%89%E4%B8%80%E4%B8%AA%E7%9B%B4%E8%A7%82%E5%8C%BA%E5%88%AB"><span class="toc-number">2.2.</span> <span class="toc-text">Latency 与 throughput 先有一个直观区别</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#isa"><span class="toc-number">3.</span> <span class="toc-text">3. SSE、AVX、AVX2 与 XMM &#x2F; YMM 寄存器</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%90%8C%E4%B8%80%E7%BB%84%E4%BD%8D%E5%8F%AF%E4%BB%A5%E6%9C%89%E4%B8%8D%E5%90%8C%E7%9A%84%E5%85%83%E7%B4%A0%E8%A7%A3%E9%87%8A"><span class="toc-number">3.1.</span> <span class="toc-text">同一组位可以有不同的元素解释</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%83%E7%B4%A0-lane-%E4%B8%8E-128-bit-%E5%AD%90%E5%9D%97"><span class="toc-number">3.2.</span> <span class="toc-text">元素 lane 与 128-bit 子块</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#vex-%E4%B8%89%E6%93%8D%E4%BD%9C%E6%95%B0%E4%B8%8E%E9%AB%98%E5%8D%8A%E7%8A%B6%E6%80%81"><span class="toc-number">3.3.</span> <span class="toc-text">VEX 三操作数与高半状态</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#first-program"><span class="toc-number">4.</span> <span class="toc-text">4. 第一个可以运行的 AVX 程序</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%80%8E%E6%A0%B7%E8%AF%BB-intrinsic-%E7%9A%84%E5%90%8D%E5%AD%97"><span class="toc-number">4.1.</span> <span class="toc-text">怎样读 intrinsic 的名字</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B9%BF%E6%92%AD%E3%80%81%E6%9E%84%E9%80%A0%E4%B8%8E%E8%A7%82%E5%AF%9F%E7%BB%93%E6%9E%9C"><span class="toc-number">4.2.</span> <span class="toc-text">广播、构造与观察结果</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#memory"><span class="toc-number">5.</span> <span class="toc-text">5. Load &#x2F; Store：把数组组织成批次</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%8C%E6%95%B4%E7%9A%84%E6%95%B0%E7%BB%84%E7%9B%B8%E5%8A%A0%E5%BE%AA%E7%8E%AF"><span class="toc-number">5.1.</span> <span class="toc-text">完整的数组相加循环</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E9%BD%90%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AF%E8%83%BD%E5%BD%B1%E5%93%8D%E6%80%A7%E8%83%BD"><span class="toc-number">5.2.</span> <span class="toc-text">对齐为什么可能影响性能</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#arithmetic"><span class="toc-number">6.</span> <span class="toc-text">6. 算术：每个 lane 独立计算，但类型语义不能混用</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B9%98%E6%B3%95%E7%9A%84%E4%BD%8E%E4%BD%8D%E5%92%8C%E6%89%A9%E5%AE%BD%E4%B8%8D%E6%98%AF%E4%B8%80%E5%9B%9E%E4%BA%8B"><span class="toc-number">6.1.</span> <span class="toc-text">乘法的“低位”和“扩宽”不是一回事</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%AE%E7%82%B9%E6%93%8D%E4%BD%9C%E4%BB%8D%E7%84%B6%E9%81%B5%E5%BE%AA%E6%B5%AE%E7%82%B9%E8%A7%84%E5%88%99"><span class="toc-number">6.2.</span> <span class="toc-text">浮点操作仍然遵循浮点规则</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#masks"><span class="toc-number">7.</span> <span class="toc-text">7. 比较、Mask 与条件选择</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#blend-%E6%A3%80%E6%9F%A5%E5%93%AA%E4%BA%9B%E4%BD%8D"><span class="toc-number">7.1.</span> <span class="toc-text">Blend 检查哪些位</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#movemask%EF%BC%9A%E6%8A%8A%E5%90%91%E9%87%8F%E6%9D%A1%E4%BB%B6%E5%B8%A6%E5%9B%9E%E6%A0%87%E9%87%8F%E6%8E%A7%E5%88%B6%E6%B5%81"><span class="toc-number">7.2.</span> <span class="toc-text">Movemask：把向量条件带回标量控制流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%AE%E7%82%B9%E6%AF%94%E8%BE%83%E8%A6%81%E9%80%89%E6%8B%A9-nan-%E8%AF%AD%E4%B9%89"><span class="toc-number">7.3.</span> <span class="toc-text">浮点比较要选择 NaN 语义</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#unsigned"><span class="toc-number">8.</span> <span class="toc-text">8. 从 Signed 比较得到完整的 uint32 比较</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#shuffle"><span class="toc-number">9.</span> <span class="toc-text">9. Shuffle 与 Permute：先确定元素能到达哪里</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#immediate-%E6%98%AF%E7%BC%96%E8%AF%91%E6%97%B6%E7%9A%84%E6%8E%A7%E5%88%B6%E4%BD%8D"><span class="toc-number">9.1.</span> <span class="toc-text">Immediate 是编译时的控制位</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%8C%E8%BE%93%E5%85%A5-shuffle%EF%BC%9A%E6%AF%8F%E5%8D%8A%E5%8C%BA%E4%BB%8E-a-%E5%8F%96%E4%B8%A4%E9%A1%B9%E3%80%81%E4%BB%8E-b-%E5%8F%96%E4%B8%A4%E9%A1%B9"><span class="toc-number">9.2.</span> <span class="toc-text">双输入 shuffle：每半区从 a 取两项、从 b 取两项</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%A4%E6%8D%A2%E5%8D%8A%E5%8C%BA%E4%B8%8E%E5%85%A8%E5%B1%80%E9%80%90%E5%85%83%E7%B4%A0%E9%80%89%E6%8B%A9"><span class="toc-number">9.3.</span> <span class="toc-text">交换半区与全局逐元素选择</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#bytes"><span class="toc-number">10.</span> <span class="toc-text">10. 字节 Shuffle、Unpack、Pack 与移位</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#byte-shuffle%EF%BC%9A%E4%B8%A4%E4%B8%AA%E7%8B%AC%E7%AB%8B%E7%9A%84-16-%E9%A1%B9%E6%9F%A5%E6%89%BE%E8%A1%A8"><span class="toc-number">10.1.</span> <span class="toc-text">Byte shuffle：两个独立的 16 项查找表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#unpack-%E6%98%AF%E4%BA%A4%E7%BB%87%EF%BC%8Cpack-%E6%98%AF%E6%94%B6%E7%AA%84"><span class="toc-number">10.2.</span> <span class="toc-text">Unpack 是交织，Pack 是收窄</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%90%E5%85%83%E7%B4%A0%E7%A7%BB%E4%BD%8D%E4%B8%8E%E6%95%B4%E5%AD%97%E8%8A%82%E4%BD%8D%E7%A7%BB"><span class="toc-number">10.3.</span> <span class="toc-text">逐元素移位与整字节位移</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#conversion"><span class="toc-number">11.</span> <span class="toc-text">11. 数值转换与位型 Cast</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reduction"><span class="toc-number">12.</span> <span class="toc-text">12. Horizontal Reduction：怎样把八项变成一个数</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%95%BF%E6%95%B0%E7%BB%84%E5%85%88%E5%9E%82%E7%9B%B4%E7%B4%AF%E5%8A%A0%EF%BC%8C%E6%9C%80%E5%90%8E%E5%86%8D%E6%A8%AA%E5%90%91%E5%90%88%E5%B9%B6"><span class="toc-number">12.1.</span> <span class="toc-text">长数组先垂直累加，最后再横向合并</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#tail"><span class="toc-number">13.</span> <span class="toc-text">13. 尾部：不足一个寄存器时怎么办</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#applications"><span class="toc-number">14.</span> <span class="toc-text">14. 把操作组合成完整应用</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#141-ascii-%E5%B0%8F%E5%86%99%E8%BD%AC%E5%A4%A7%E5%86%99%EF%BC%9A%E8%8C%83%E5%9B%B4-mask-%E5%8A%A0%E9%80%90%E5%AD%97%E8%8A%82%E4%BF%AE%E6%AD%A3"><span class="toc-number">14.1.</span> <span class="toc-text">14.1 ASCII 小写转大写：范围 mask 加逐字节修正</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#142-%E5%9B%BE%E5%83%8F%E4%BA%AE%E5%BA%A6%EF%BC%9A%E7%94%A8%E9%A5%B1%E5%92%8C%E5%8A%A0%E6%B3%95%E8%A1%A8%E8%BE%BE%E8%BE%B9%E7%95%8C"><span class="toc-number">14.2.</span> <span class="toc-text">14.2 图像亮度：用饱和加法表达边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#143-aos-%E2%86%92-soa%EF%BC%9A%E5%85%88%E5%B1%80%E9%83%A8%E9%80%89%E5%87%BA-xy%EF%BC%8C%E5%86%8D%E4%BF%AE%E6%AD%A3%E8%B7%A8%E5%8D%8A%E5%8C%BA%E9%A1%BA%E5%BA%8F"><span class="toc-number">14.3.</span> <span class="toc-text">14.3 AoS → SoA：先局部选出 x&#x2F;y，再修正跨半区顺序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#144-%E7%82%B9%E7%A7%AF%EF%BC%9A%E4%B8%A4%E4%B8%AA-accumulator-%E4%B8%8E%E4%B8%80%E6%AC%A1%E5%BD%92%E7%BA%A6"><span class="toc-number">14.4.</span> <span class="toc-text">14.4 点积：两个 accumulator 与一次归约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#145-%E5%AD%97%E8%8A%82%E4%BD%8D%E8%AE%A1%E6%95%B0%EF%BC%9A%E6%8A%8A-byte-shuffle-%E5%8F%98%E6%88%90%E5%B0%8F%E5%9E%8B-lut"><span class="toc-number">14.5.</span> <span class="toc-text">14.5 字节位计数：把 byte shuffle 变成小型 LUT</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#fma"><span class="toc-number">15.</span> <span class="toc-text">15. FMA：少一次舍入，不只是少一个指令</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#performance"><span class="toc-number">16.</span> <span class="toc-text">16. 数据布局、依赖和带宽怎样决定收益</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#gather-%E5%8F%AF%E4%BB%A5%E6%8C%89%E7%B4%A2%E5%BC%95%E5%8F%96%E6%95%B0%EF%BC%8C%E4%BD%86%E4%B8%8D%E8%83%BD%E4%BF%9D%E8%AF%81%E8%BF%9E%E7%BB%AD%E5%8A%A0%E8%BD%BD%E7%9A%84%E6%88%90%E6%9C%AC"><span class="toc-number">16.1.</span> <span class="toc-text">Gather 可以按索引取数，但不能保证连续加载的成本</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%9A%E6%9D%A1%E7%8B%AC%E7%AB%8B%E9%93%BE%E5%B8%AE%E5%8A%A9%E9%9A%90%E8%97%8F-latency"><span class="toc-number">16.2.</span> <span class="toc-text">多条独立链帮助隐藏 latency</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B8%A6%E5%AE%BD%E5%92%8C%E5%B7%A5%E4%BD%9C%E9%9B%86"><span class="toc-number">16.3.</span> <span class="toc-text">带宽和工作集</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%88%E5%BB%BA%E7%AB%8B%E5%8F%AF%E4%BF%A1%E7%9A%84%E6%B5%8B%E9%87%8F%E6%96%B9%E6%B3%95"><span class="toc-number">16.4.</span> <span class="toc-text">先建立可信的测量方法</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#dispatch"><span class="toc-number">17.</span> <span class="toc-text">17. 编译、运行时检测与分派边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#avx-%E4%B8%8E-legacy-sse-%E4%BA%A4%E7%95%8C"><span class="toc-number">17.1.</span> <span class="toc-text">AVX 与 legacy SSE 交界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#validation"><span class="toc-number">18.</span> <span class="toc-text">18. 可运行代码、验证范围与继续阅读</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%BB%E5%AE%8C%E5%90%8E%E5%8F%AF%E4%BB%A5%E6%89%8B%E7%AE%97%E7%9A%84%E7%BB%83%E4%B9%A0"><span class="toc-number">18.1.</span> <span class="toc-text">读完后可以手算的练习</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="toc-number">18.2.</span> <span class="toc-text">参考资料</span></a></li></ol></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 11 / 16</span>
+          <span class="md-series-name">分布式计算框架与 Linux 系统底层基石</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (16 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2021/02/11/spark-sql-paper/">
+              <span class="md-sd-num">01.</span>
+              <span>Spark SQL: Relational Data Processing in Spark</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        SIMD Basic Using AVX and AVX2
-    </h1>
+          <li class="">
+            <a href="/2020/07/19/spark-shuffle-rdd/">
+              <span class="md-sd-num">02.</span>
+              <span>Spark Shuffle Non-amateur First Look</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2020/03/19/spark-app-lifecycle/">
+              <span class="md-sd-num">03.</span>
+              <span>Spark Application Lifecycle</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/06/10/listener-html/">
+              <span class="md-sd-num">04.</span>
+              <span>Spark listener详解</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/09/14/kafka-paper/">
+              <span class="md-sd-num">05.</span>
+              <span>Kafka: a Distributed Messaging System for Log Processing</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/10/04/hive-warehouse/">
+              <span class="md-sd-num">06.</span>
+              <span>Hive A Warehousing Solution Over a MapReduce Framework</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/01/18/borg-omega-kubernetes/">
+              <span class="md-sd-num">07.</span>
+              <span>[译] Borg, Omega and Kubernetes</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/11/08/byte-of-kubernetes/">
+              <span class="md-sd-num">08.</span>
+              <span>简明Kubernetes教程</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/11/19/Eventually-Consistent%20-%20Revisited/">
+              <span class="md-sd-num">09.</span>
+              <span>[译] 最终一致性 - 修订版(Eventually Consistent - Revisited)</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/arrow-rust-multi-column-sorts/">
+              <span class="md-sd-num">10.</span>
+              <span>[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2021/08/22/simd-basic/">
+              <span class="md-sd-num">11.</span>
+              <span>SIMD Basic Using AVX and AVX2</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/05/19/zero-copy/">
+              <span class="md-sd-num">12.</span>
+              <span>[Back-To-Basic] - Zero Copy</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/04/05/mmap-suck/">
+              <span class="md-sd-num">13.</span>
+              <span>Are You Sure You Want to Use MMAP in Your Database Management System?</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/08/24/epoll-notes/">
+              <span class="md-sd-num">14.</span>
+              <span>[Back-To-Basic] - Epoll的一些事情</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2019/03/25/modern-effective-cpp/">
+              <span class="md-sd-num">15.</span>
+              <span>Effective Modern / Effective / More Effective C++ Notes</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2018/04/14/macduan-vim-cfg/">
+              <span class="md-sd-num">16.</span>
+              <span>Macduan&#39;s Vim的vimrc与YouCompleteMe配置</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">SIMD Basic Using AVX and AVX2</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2021-08-22T02:20:20.000Z" itemprop="datePublished">2021-08-22</time>
+      <span class="md-sep">·</span>
+      <span>13.0k 字（约 31 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2021-08-22T02:20:20.000Z" itemprop="datePublished">2021-08-22</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/C/">#C++</a>
+          
+            <a class="md-meta-tag" href="/tags/SIMD/">#SIMD</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/C/" rel="tag">C++</a>, <a class="tag-link-link" href="/tags/SIMD/" rel="tag">SIMD</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     <style>
@@ -955,172 +1012,64 @@ PASS: 1548 count cases; lengths 0..257; AVX=1 AVX2=1 FMA=1; lane, tail, mask, sh
 </div>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2027/01/02/arrow-rust-multi-column-sorts/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">[译] Apache Arrow Rust 高性能低内存多列排序（Part 1 &amp; Part 2）：列式比较困境与 arrow-row 保序二进制编码</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2018/05/19/zero-copy/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">[Back-To-Basic] - Zero Copy</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#model"><span class="toc-number">1.</span> <span class="toc-text">1. 从一个标量循环理解 SIMD</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#simd-%E4%B8%8E%E5%A4%9A%E6%A0%B8%E3%80%81%E5%A4%9A%E7%BA%BF%E7%A8%8B%E6%98%AF%E4%B8%A4%E5%B1%82%E5%B9%B6%E8%A1%8C"><span class="toc-number">1.1.</span> <span class="toc-text">SIMD 与多核、多线程是两层并行</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BB%80%E4%B9%88%E6%A0%B7%E7%9A%84%E5%BE%AA%E7%8E%AF%E5%8F%AF%E4%BB%A5%E7%9B%B4%E6%8E%A5%E5%90%91%E9%87%8F%E5%8C%96"><span class="toc-number">1.2.</span> <span class="toc-text">什么样的循环可以直接向量化</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#cpu"><span class="toc-number">2.</span> <span class="toc-text">2. 一条 SIMD 指令在 CPU 中怎样执行</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%84%E5%AD%98%E5%99%A8%E3%80%81%E7%BC%93%E5%AD%98%E5%92%8C%E5%86%85%E5%AD%98%E5%90%84%E8%B4%9F%E8%B4%A3%E4%BB%80%E4%B9%88"><span class="toc-number">2.1.</span> <span class="toc-text">寄存器、缓存和内存各负责什么</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#latency-%E4%B8%8E-throughput-%E5%85%88%E6%9C%89%E4%B8%80%E4%B8%AA%E7%9B%B4%E8%A7%82%E5%8C%BA%E5%88%AB"><span class="toc-number">2.2.</span> <span class="toc-text">Latency 与 throughput 先有一个直观区别</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#isa"><span class="toc-number">3.</span> <span class="toc-text">3. SSE、AVX、AVX2 与 XMM &#x2F; YMM 寄存器</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%90%8C%E4%B8%80%E7%BB%84%E4%BD%8D%E5%8F%AF%E4%BB%A5%E6%9C%89%E4%B8%8D%E5%90%8C%E7%9A%84%E5%85%83%E7%B4%A0%E8%A7%A3%E9%87%8A"><span class="toc-number">3.1.</span> <span class="toc-text">同一组位可以有不同的元素解释</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%83%E7%B4%A0-lane-%E4%B8%8E-128-bit-%E5%AD%90%E5%9D%97"><span class="toc-number">3.2.</span> <span class="toc-text">元素 lane 与 128-bit 子块</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#vex-%E4%B8%89%E6%93%8D%E4%BD%9C%E6%95%B0%E4%B8%8E%E9%AB%98%E5%8D%8A%E7%8A%B6%E6%80%81"><span class="toc-number">3.3.</span> <span class="toc-text">VEX 三操作数与高半状态</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#first-program"><span class="toc-number">4.</span> <span class="toc-text">4. 第一个可以运行的 AVX 程序</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%80%8E%E6%A0%B7%E8%AF%BB-intrinsic-%E7%9A%84%E5%90%8D%E5%AD%97"><span class="toc-number">4.1.</span> <span class="toc-text">怎样读 intrinsic 的名字</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B9%BF%E6%92%AD%E3%80%81%E6%9E%84%E9%80%A0%E4%B8%8E%E8%A7%82%E5%AF%9F%E7%BB%93%E6%9E%9C"><span class="toc-number">4.2.</span> <span class="toc-text">广播、构造与观察结果</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#memory"><span class="toc-number">5.</span> <span class="toc-text">5. Load &#x2F; Store：把数组组织成批次</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%8C%E6%95%B4%E7%9A%84%E6%95%B0%E7%BB%84%E7%9B%B8%E5%8A%A0%E5%BE%AA%E7%8E%AF"><span class="toc-number">5.1.</span> <span class="toc-text">完整的数组相加循环</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E9%BD%90%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AF%E8%83%BD%E5%BD%B1%E5%93%8D%E6%80%A7%E8%83%BD"><span class="toc-number">5.2.</span> <span class="toc-text">对齐为什么可能影响性能</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#arithmetic"><span class="toc-number">6.</span> <span class="toc-text">6. 算术：每个 lane 独立计算，但类型语义不能混用</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B9%98%E6%B3%95%E7%9A%84%E4%BD%8E%E4%BD%8D%E5%92%8C%E6%89%A9%E5%AE%BD%E4%B8%8D%E6%98%AF%E4%B8%80%E5%9B%9E%E4%BA%8B"><span class="toc-number">6.1.</span> <span class="toc-text">乘法的“低位”和“扩宽”不是一回事</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%AE%E7%82%B9%E6%93%8D%E4%BD%9C%E4%BB%8D%E7%84%B6%E9%81%B5%E5%BE%AA%E6%B5%AE%E7%82%B9%E8%A7%84%E5%88%99"><span class="toc-number">6.2.</span> <span class="toc-text">浮点操作仍然遵循浮点规则</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#masks"><span class="toc-number">7.</span> <span class="toc-text">7. 比较、Mask 与条件选择</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#blend-%E6%A3%80%E6%9F%A5%E5%93%AA%E4%BA%9B%E4%BD%8D"><span class="toc-number">7.1.</span> <span class="toc-text">Blend 检查哪些位</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#movemask%EF%BC%9A%E6%8A%8A%E5%90%91%E9%87%8F%E6%9D%A1%E4%BB%B6%E5%B8%A6%E5%9B%9E%E6%A0%87%E9%87%8F%E6%8E%A7%E5%88%B6%E6%B5%81"><span class="toc-number">7.2.</span> <span class="toc-text">Movemask：把向量条件带回标量控制流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%AE%E7%82%B9%E6%AF%94%E8%BE%83%E8%A6%81%E9%80%89%E6%8B%A9-nan-%E8%AF%AD%E4%B9%89"><span class="toc-number">7.3.</span> <span class="toc-text">浮点比较要选择 NaN 语义</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#unsigned"><span class="toc-number">8.</span> <span class="toc-text">8. 从 Signed 比较得到完整的 uint32 比较</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#shuffle"><span class="toc-number">9.</span> <span class="toc-text">9. Shuffle 与 Permute：先确定元素能到达哪里</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#immediate-%E6%98%AF%E7%BC%96%E8%AF%91%E6%97%B6%E7%9A%84%E6%8E%A7%E5%88%B6%E4%BD%8D"><span class="toc-number">9.1.</span> <span class="toc-text">Immediate 是编译时的控制位</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%8C%E8%BE%93%E5%85%A5-shuffle%EF%BC%9A%E6%AF%8F%E5%8D%8A%E5%8C%BA%E4%BB%8E-a-%E5%8F%96%E4%B8%A4%E9%A1%B9%E3%80%81%E4%BB%8E-b-%E5%8F%96%E4%B8%A4%E9%A1%B9"><span class="toc-number">9.2.</span> <span class="toc-text">双输入 shuffle：每半区从 a 取两项、从 b 取两项</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%A4%E6%8D%A2%E5%8D%8A%E5%8C%BA%E4%B8%8E%E5%85%A8%E5%B1%80%E9%80%90%E5%85%83%E7%B4%A0%E9%80%89%E6%8B%A9"><span class="toc-number">9.3.</span> <span class="toc-text">交换半区与全局逐元素选择</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#bytes"><span class="toc-number">10.</span> <span class="toc-text">10. 字节 Shuffle、Unpack、Pack 与移位</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#byte-shuffle%EF%BC%9A%E4%B8%A4%E4%B8%AA%E7%8B%AC%E7%AB%8B%E7%9A%84-16-%E9%A1%B9%E6%9F%A5%E6%89%BE%E8%A1%A8"><span class="toc-number">10.1.</span> <span class="toc-text">Byte shuffle：两个独立的 16 项查找表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#unpack-%E6%98%AF%E4%BA%A4%E7%BB%87%EF%BC%8Cpack-%E6%98%AF%E6%94%B6%E7%AA%84"><span class="toc-number">10.2.</span> <span class="toc-text">Unpack 是交织，Pack 是收窄</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%90%E5%85%83%E7%B4%A0%E7%A7%BB%E4%BD%8D%E4%B8%8E%E6%95%B4%E5%AD%97%E8%8A%82%E4%BD%8D%E7%A7%BB"><span class="toc-number">10.3.</span> <span class="toc-text">逐元素移位与整字节位移</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#conversion"><span class="toc-number">11.</span> <span class="toc-text">11. 数值转换与位型 Cast</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#reduction"><span class="toc-number">12.</span> <span class="toc-text">12. Horizontal Reduction：怎样把八项变成一个数</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%95%BF%E6%95%B0%E7%BB%84%E5%85%88%E5%9E%82%E7%9B%B4%E7%B4%AF%E5%8A%A0%EF%BC%8C%E6%9C%80%E5%90%8E%E5%86%8D%E6%A8%AA%E5%90%91%E5%90%88%E5%B9%B6"><span class="toc-number">12.1.</span> <span class="toc-text">长数组先垂直累加，最后再横向合并</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#tail"><span class="toc-number">13.</span> <span class="toc-text">13. 尾部：不足一个寄存器时怎么办</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#applications"><span class="toc-number">14.</span> <span class="toc-text">14. 把操作组合成完整应用</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#141-ascii-%E5%B0%8F%E5%86%99%E8%BD%AC%E5%A4%A7%E5%86%99%EF%BC%9A%E8%8C%83%E5%9B%B4-mask-%E5%8A%A0%E9%80%90%E5%AD%97%E8%8A%82%E4%BF%AE%E6%AD%A3"><span class="toc-number">14.1.</span> <span class="toc-text">14.1 ASCII 小写转大写：范围 mask 加逐字节修正</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#142-%E5%9B%BE%E5%83%8F%E4%BA%AE%E5%BA%A6%EF%BC%9A%E7%94%A8%E9%A5%B1%E5%92%8C%E5%8A%A0%E6%B3%95%E8%A1%A8%E8%BE%BE%E8%BE%B9%E7%95%8C"><span class="toc-number">14.2.</span> <span class="toc-text">14.2 图像亮度：用饱和加法表达边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#143-aos-%E2%86%92-soa%EF%BC%9A%E5%85%88%E5%B1%80%E9%83%A8%E9%80%89%E5%87%BA-xy%EF%BC%8C%E5%86%8D%E4%BF%AE%E6%AD%A3%E8%B7%A8%E5%8D%8A%E5%8C%BA%E9%A1%BA%E5%BA%8F"><span class="toc-number">14.3.</span> <span class="toc-text">14.3 AoS → SoA：先局部选出 x&#x2F;y，再修正跨半区顺序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#144-%E7%82%B9%E7%A7%AF%EF%BC%9A%E4%B8%A4%E4%B8%AA-accumulator-%E4%B8%8E%E4%B8%80%E6%AC%A1%E5%BD%92%E7%BA%A6"><span class="toc-number">14.4.</span> <span class="toc-text">14.4 点积：两个 accumulator 与一次归约</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#145-%E5%AD%97%E8%8A%82%E4%BD%8D%E8%AE%A1%E6%95%B0%EF%BC%9A%E6%8A%8A-byte-shuffle-%E5%8F%98%E6%88%90%E5%B0%8F%E5%9E%8B-lut"><span class="toc-number">14.5.</span> <span class="toc-text">14.5 字节位计数：把 byte shuffle 变成小型 LUT</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#fma"><span class="toc-number">15.</span> <span class="toc-text">15. FMA：少一次舍入，不只是少一个指令</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#performance"><span class="toc-number">16.</span> <span class="toc-text">16. 数据布局、依赖和带宽怎样决定收益</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#gather-%E5%8F%AF%E4%BB%A5%E6%8C%89%E7%B4%A2%E5%BC%95%E5%8F%96%E6%95%B0%EF%BC%8C%E4%BD%86%E4%B8%8D%E8%83%BD%E4%BF%9D%E8%AF%81%E8%BF%9E%E7%BB%AD%E5%8A%A0%E8%BD%BD%E7%9A%84%E6%88%90%E6%9C%AC"><span class="toc-number">16.1.</span> <span class="toc-text">Gather 可以按索引取数，但不能保证连续加载的成本</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%9A%E6%9D%A1%E7%8B%AC%E7%AB%8B%E9%93%BE%E5%B8%AE%E5%8A%A9%E9%9A%90%E8%97%8F-latency"><span class="toc-number">16.2.</span> <span class="toc-text">多条独立链帮助隐藏 latency</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B8%A6%E5%AE%BD%E5%92%8C%E5%B7%A5%E4%BD%9C%E9%9B%86"><span class="toc-number">16.3.</span> <span class="toc-text">带宽和工作集</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%88%E5%BB%BA%E7%AB%8B%E5%8F%AF%E4%BF%A1%E7%9A%84%E6%B5%8B%E9%87%8F%E6%96%B9%E6%B3%95"><span class="toc-number">16.4.</span> <span class="toc-text">先建立可信的测量方法</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#dispatch"><span class="toc-number">17.</span> <span class="toc-text">17. 编译、运行时检测与分派边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#avx-%E4%B8%8E-legacy-sse-%E4%BA%A4%E7%95%8C"><span class="toc-number">17.1.</span> <span class="toc-text">AVX 与 legacy SSE 交界</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#validation"><span class="toc-number">18.</span> <span class="toc-text">18. 可运行代码、验证范围与继续阅读</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%BB%E5%AE%8C%E5%90%8E%E5%8F%AF%E4%BB%A5%E6%89%8B%E7%AE%97%E7%9A%84%E7%BB%83%E4%B9%A0"><span class="toc-number">18.1.</span> <span class="toc-text">读完后可以手算的练习</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="toc-number">18.2.</span> <span class="toc-text">参考资料</span></a></li></ol></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2021/08/22/simd-basic/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2021/08/22/simd-basic/&text=SIMD Basic Using AVX and AVX2"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2021/08/22/simd-basic/&is_video=false&description=SIMD Basic Using AVX and AVX2"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=SIMD Basic Using AVX and AVX2&body=Check out this article: https://duanmeng.github.io/2021/08/22/simd-basic/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2021/08/22/simd-basic/&title=SIMD Basic Using AVX and AVX2"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2021/08/22/simd-basic/&name=SIMD Basic Using AVX and AVX2&description="><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2021/08/22/simd-basic/&t=SIMD Basic Using AVX and AVX2"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>

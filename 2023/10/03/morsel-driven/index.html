@@ -1,190 +1,275 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="zh-CN">
 <head>
-    <!-- so meta -->
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="HandheldFriendly" content="True">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content="本篇为 SIGMOD 2014 经典论文《Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age》的全文翻译与整理，文末附译者关于调度接缝与工程取舍的评注。  摘要：众核 NUMA 时代的小片段驱动并行执行随着现代计算机架构的发展，两个问题共同对抗了并行查询执行的既有方法：(">
-<meta property="og:type" content="article">
-<meta property="og:title" content="Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age">
-<meta property="og:url" content="https://duanmeng.github.io/2023/10/03/morsel-driven/index.html">
-<meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content="本篇为 SIGMOD 2014 经典论文《Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age》的全文翻译与整理，文末附译者关于调度接缝与工程取舍的评注。  摘要：众核 NUMA 时代的小片段驱动并行执行随着现代计算机架构的发展，两个问题共同对抗了并行查询执行的既有方法：(">
-<meta property="og:locale" content="en_US">
-<meta property="article:published_time" content="2023-10-03T06:24:23.000Z">
-<meta property="article:modified_time" content="2027-01-02T09:43:42.035Z">
-<meta property="article:author" content="duanmeng">
-<meta property="article:tag" content="QueryExecution">
-<meta property="article:tag" content="data">
-<meta property="article:tag" content="paper">
-<meta property="article:tag" content="schedule">
-<meta name="twitter:card" content="summary">
-    
-    
-      
-        
-          <link rel="shortcut icon" href="/images/favicon.ico">
-        
-      
-      
-        
-          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
-        
-      
-      
-        
-          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-        
-      
-    
-    <!-- title -->
-    <title>Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age</title>
-    <!-- styles -->
-    
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="本篇为 SIGMOD 2014 经典论文《Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age》的全文翻译与整理，文末附译者关于调度接缝与工程取舍的评注。 摘要：众核 NUMA 时代的小片段驱动并行执行 随着现代计算机架构的发展，两个问">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age | Macduan Notes">
+  <meta property="og:description" content="本篇为 SIGMOD 2014 经典论文《Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age》的全文翻译与整理，文末附译者关于调度接缝与工程取舍的评注。 摘要：众核 NUMA 时代的小片段驱动并行执行 随着现代计算机架构的发展，两个问">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
 <link rel="stylesheet" href="/css/style.css">
 
-    <!-- persian styles -->
-    
-    <!-- rss -->
-    
-    
-	<!-- mathjax -->
-	
 <meta name="generator" content="Hexo 6.3.0"></head>
-
-<body class="max-width mx-auto px3 ltr theme-whiteboard">
-    
-      <div id="header-post">
-  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
-  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
-  <span id="menu">
-    
-    <span id="actions">
-      <ul>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
         
-        <li><a class="icon" aria-label="Previous post" href="/2023/12/14/umbra/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+          <span class="md-running-title" id="md-running-title" title="Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age">Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age</span>
         
-        
-        <li><a class="icon" aria-label="Next post" href="/2023/08/19/simd-in-velox-filter/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
-        
-        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
-        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
-      </ul>
-      <span id="i-prev" class="info" style="display:none;">Previous post</span>
-      <span id="i-next" class="info" style="display:none;">Next post</span>
-      <span id="i-top" class="info" style="display:none;">Back to top</span>
-      <span id="i-share" class="info" style="display:none;">Share post</span>
-    </span>
-    <br/>
-    <div id="share" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2023/10/03/morsel-driven/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&text=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&is_video=false&description=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age&body=Check out this article: https://duanmeng.github.io/2023/10/03/morsel-driven/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&name=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age&description="><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2023/10/03/morsel-driven/&t=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
-</ul>
-
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
-    <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%91%98%E8%A6%81%EF%BC%9A%E4%BC%97%E6%A0%B8-NUMA-%E6%97%B6%E4%BB%A3%E7%9A%84%E5%B0%8F%E7%89%87%E6%AE%B5%E9%A9%B1%E5%8A%A8%E5%B9%B6%E8%A1%8C%E6%89%A7%E8%A1%8C"><span class="toc-number">1.</span> <span class="toc-text">摘要：众核 NUMA 时代的小片段驱动并行执行</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#1-%E5%BC%95%E8%A8%80%EF%BC%9A%E8%AE%A1%E5%88%92%E9%A9%B1%E5%8A%A8%E5%B9%B6%E8%A1%8C%E5%9C%A8%E4%BC%97%E6%A0%B8%E4%B8%8E-NUMA-%E4%B8%8A%E7%9A%84%E7%93%B6%E9%A2%88"><span class="toc-number">2.</span> <span class="toc-text">1. 引言：计划驱动并行在众核与 NUMA 上的瓶颈</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#2-%E5%B0%8F%E7%89%87%E6%AE%B5%E9%A9%B1%E5%8A%A8%E6%89%A7%E8%A1%8C%EF%BC%88Morsel-Driven-Execution%EF%BC%89"><span class="toc-number">3.</span> <span class="toc-text">2. 小片段驱动执行（Morsel-Driven Execution）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#3-%E8%B0%83%E5%BA%A6%E5%99%A8%EF%BC%9A%E5%BC%B9%E6%80%A7%E8%B0%83%E5%BA%A6%E5%B9%B6%E8%A1%8C%E7%AE%A1%E9%81%93%E4%BB%BB%E5%8A%A1"><span class="toc-number">4.</span> <span class="toc-text">3. 调度器：弹性调度并行管道任务</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3-1-%E5%BC%B9%E6%80%A7"><span class="toc-number">4.1.</span> <span class="toc-text">3.1 弹性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-2-%E5%AE%9E%E7%8E%B0%E6%A6%82%E8%BF%B0"><span class="toc-number">4.2.</span> <span class="toc-text">3.2 实现概述</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-3-%E5%B0%8F%E7%89%87%E6%AE%B5%E5%A4%A7%E5%B0%8F"><span class="toc-number">4.3.</span> <span class="toc-text">3.3 小片段大小</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#4-%E5%B9%B6%E8%A1%8C%E6%93%8D%E4%BD%9C%E7%AC%A6%E7%BB%86%E8%8A%82"><span class="toc-number">5.</span> <span class="toc-text">4. 并行操作符细节</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-%E5%93%88%E5%B8%8C%E8%BF%9E%E6%8E%A5"><span class="toc-number">5.1.</span> <span class="toc-text">4.1 哈希连接</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-%E6%97%A0%E9%94%81%E6%A0%87%E8%AE%B0%E5%93%88%E5%B8%8C%E8%A1%A8"><span class="toc-number">5.2.</span> <span class="toc-text">4.2 无锁标记哈希表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-3-NUMA%E6%84%9F%E7%9F%A5%E8%A1%A8%E5%88%86%E5%8C%BA"><span class="toc-number">5.3.</span> <span class="toc-text">4.3 NUMA感知表分区</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-4-%E5%88%86%E7%BB%84-x2F-%E8%81%9A%E5%90%88"><span class="toc-number">5.4.</span> <span class="toc-text">4.4 分组&#x2F;聚合</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-5-%E6%8E%92%E5%BA%8F"><span class="toc-number">5.5.</span> <span class="toc-text">4.5 排序</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#5-%E8%AF%84%E4%BC%B0"><span class="toc-number">6.</span> <span class="toc-text">5. 评估</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#5-1-%E5%AE%9E%E9%AA%8C%E8%AE%BE%E7%BD%AE"><span class="toc-number">6.1.</span> <span class="toc-text">5.1 实验设置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-2-TPC-H"><span class="toc-number">6.2.</span> <span class="toc-text">5.2 TPC-H</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-3-NUMA%E6%84%9F%E7%9F%A5"><span class="toc-number">6.3.</span> <span class="toc-text">5.3 NUMA感知</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-4-%E5%BC%B9%E6%80%A7"><span class="toc-number">6.4.</span> <span class="toc-text">5.4 弹性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-5-%E6%98%9F%E5%9E%8B%E6%A8%A1%E5%BC%8F%E5%9F%BA%E5%87%86%E6%B5%8B%E8%AF%95"><span class="toc-number">6.5.</span> <span class="toc-text">5.5 星型模式基准测试</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#6-%E7%9B%B8%E5%85%B3%E5%B7%A5%E4%BD%9C"><span class="toc-number">7.</span> <span class="toc-text">6. 相关工作</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%AF%91%E5%90%8E%E8%AF%84%E6%B3%A8%EF%BC%9AMorsel-%E8%B0%83%E5%BA%A6%E7%9A%84%E6%8E%A5%E7%BC%9D%E4%B8%8E%E5%B7%A5%E7%A8%8B%E5%8F%96%E8%88%8D"><span class="toc-number">8.</span> <span class="toc-text">译后评注：Morsel 调度的接缝与工程取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E6%96%87%E7%8C%AE"><span class="toc-number">9.</span> <span class="toc-text">参考文献</span></a></li></ol>
-    </div>
-  </span>
-</div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
 
-      
-        <nav class="post-side-nav" aria-label="Site navigation">
-  <ul>
+  <div class="content index md-main-shell">
     
-      <li><a href="/">Home</a></li>
-    
-      <li><a href="/categories/technology">Technology</a></li>
-    
-      <li><a href="/categories/life">Life</a></li>
-    
-      <li><a href="/archives/">Archives</a></li>
-    
-      <li><a href="/tags/">Tags</a></li>
-    
-      <li><a href="/about">About</a></li>
-    
-  </ul>
-</nav>
 
-      
-    
-    <div class="content index py4">
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 7 / 17</span>
+          <span class="md-series-name">云原生数据库、查询引擎与湖仓经典论文</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (17 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
         
-          <header class="post-site-header">
-  <a class="site-name" href="/">Macduan Notes</a>
-  <nav aria-label="Menu">
-    <ul>
-      
-        <li><a href="/">Home</a></li>
-      
-        <li><a href="/categories/technology">Technology</a></li>
-      
-        <li><a href="/categories/life">Life</a></li>
-      
-        <li><a href="/archives/">Archives</a></li>
-      
-        <li><a href="/tags/">Tags</a></li>
-      
-        <li><a href="/about">About</a></li>
-      
-    </ul>
-  </nav>
-</header>
-
+          <li class="">
+            <a href="/2027/01/02/amazon-aurora-cloud-native-database/">
+              <span class="md-sd-num">01.</span>
+              <span>[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）</span>
+            </a>
+          </li>
         
-        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
-  <header>
-    
-    <h1 class="posttitle" itemprop="name headline">
-        Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age
-    </h1>
+          <li class="">
+            <a href="/2021/04/03/snowflake-elastic-data-warehouse/">
+              <span class="md-sd-num">02.</span>
+              <span>The Snowflake Elastic Data Warehouse</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/10/02/redshift/">
+              <span class="md-sd-num">03.</span>
+              <span>Amazon Redshift Re-invented</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/03/14/dremel-paper/">
+              <span class="md-sd-num">04.</span>
+              <span>Dremel: A Decade of Interactive SQL Analysis at Web Scale</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/01/30/firebolt/">
+              <span class="md-sd-num">05.</span>
+              <span>How To Assemble Firebolt</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/12/14/umbra/">
+              <span class="md-sd-num">06.</span>
+              <span>Umbra: A Disk-Based System with In-Memory Performance</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2023/10/03/morsel-driven/">
+              <span class="md-sd-num">07.</span>
+              <span>Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/11/11/photon/">
+              <span class="md-sd-num">08.</span>
+              <span>Photon: A Fast Query Engine for Lakehouse Systems</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/01/13/table-scan/">
+              <span class="md-sd-num">09.</span>
+              <span>Everything You Always Wanted To Do in Table Scan</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/06/05/presto-decade/">
+              <span class="md-sd-num">10.</span>
+              <span>Presto: A Decade of SQL Analytics at Meta</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/07/14/presto-sql/">
+              <span class="md-sd-num">11.</span>
+              <span>Presto: SQL on Everything</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/05/28/shared-foundations/">
+              <span class="md-sd-num">12.</span>
+              <span>Shared Foundations: Modernizing Meta’s Data Lakehouse</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/02/11/Composable-Data-Management/">
+              <span class="md-sd-num">13.</span>
+              <span>The Composable Data Management System Manifesto</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2021/08/11/lakehouse-paper/">
+              <span class="md-sd-num">14.</span>
+              <span>Lakehouse : A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/01/05/iceberg-look-under/">
+              <span class="md-sd-num">15.</span>
+              <span>Apache Iceberg: An Architectural Look Under the Covers</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2020/05/11/delta-lake/">
+              <span class="md-sd-num">16.</span>
+              <span>Delta Lake: HighPerformance ACID Table Storage over Cloud Object Stores</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/03/05/analyzing-compare-lakehouse/">
+              <span class="md-sd-num">17.</span>
+              <span>Analyzing and Comparing Lakehouse Storage Systems</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
 
-
-
-    <div class="meta">
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age</h1>
+    <div class="meta md-post-meta">
       <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
         <span itemprop="name">duanmeng</span>
       </span>
+      <span class="md-sep">·</span>
+      <time datetime="2023-10-03T06:24:23.000Z" itemprop="datePublished">2023-10-03</time>
+      <span class="md-sep">·</span>
+      <span>15.9k 字（约 38 分钟）</span>
       
-    <div class="postdate">
-      
-        <time datetime="2023-10-03T06:24:23.000Z" itemprop="datePublished">2023-10-03</time>
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
         
       
-    </div>
-
-
       
-    <div class="article-category">
-        <i class="fas fa-archive"></i>
-        <a class="category-link" href="/categories/technology/">technology</a>
-    </div>
-
-
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/data/">#data</a>
+          
+            <a class="md-meta-tag" href="/tags/paper/">#paper</a>
+          
+            <a class="md-meta-tag" href="/tags/schedule/">#schedule</a>
+          
+        </span>
       
-    <div class="article-tag">
-        <i class="fas fa-tag"></i>
-        <a class="tag-link-link" href="/tags/QueryExecution/" rel="tag">QueryExecution</a>, <a class="tag-link-link" href="/tags/data/" rel="tag">data</a>, <a class="tag-link-link" href="/tags/paper/" rel="tag">paper</a>, <a class="tag-link-link" href="/tags/schedule/" rel="tag">schedule</a>
-    </div>
-
-
     </div>
   </header>
-  
 
   <div class="content" itemprop="articleBody">
     <blockquote>
@@ -289,172 +374,64 @@
 <h2 id="参考文献"><a href="#参考文献" class="headerlink" title="参考文献"></a>参考文献</h2><p>[1] M.-C. Albutiu, A. Kemper, and T. Neumann. Massively parallel<br>sort-merge joins in main memory multi-core database systems.<br>PVLDB, 5(10), 2012.<br>[2] G. Alonso. Hardware killed the software star. In ICDE, 2013.<br>[3] K. Anikiej. Multi-core parallelization of vectorized query execution.<br>Master’s thesis, University of Warsaw and VU University<br>Amsterdam, 2010. <a target="_blank" rel="noopener" href="http://homepages.cwi.nl/~boncz/">http://homepages.cwi.nl/~boncz/</a><br>msc&#x2F;2010-KamilAnikijej.pdf.<br>[4] C. Balkesen, G. Alonso, J. Teubner, and M. T. Özsu. Multi-core,<br>main-memory joins: Sort vs. hash revisited. PVLDB, 7(1), 2013.<br>[5] C. Balkesen, J. Teubner, G. Alonso, and M. T. Özsu. Main-memory<br>hash joins on multi-core CPUs: Tuning to the underlying hardware.<br>In ICDE, 2013.<br>[6] S. Bellamkonda, H.-G. Li, U. Jagtap, Y. Zhu, V. Liang, and<br>T. Cruanes. Adaptive and big data scale parallel execution in oracle.<br>PVLDB, 6(11), 2013.<br>[7] S. Blanas, Y. Li, and J. M. Patel. Design and evaluation of main<br>memory hash join algorithms for multi-core CPUs. In SIGMOD,<br>2011.<br>[8] P. Boncz, T. Neumann, and O. Erling. TPC-H analyzed: Hidden<br>messages and lessons learned from an influential benchmark. In<br>TPCTC, 2013.<br>[9] P. A. Boncz, M. Zukowski, and N. Nes. MonetDB&#x2F;X100:<br>Hyper-pipelining query execution. In CIDR, 2005.<br>[10] J. Dees and P. Sanders. Efficient many-core query execution in main<br>memory column-stores. In ICDE, 2013.<br>[11] G. Giannikis, G. Alonso, and D. Kossmann. SharedDB: Killing one<br>thousand queries with one stone. PVLDB, 5(6), 2012.<br>[12] G. Graefe. Encapsulation of parallelism in the Volcano query<br>processing system. In SIGMOD, 1990.<br>[13] G. Graefe. Query evaluation techniques for large databases. ACM<br>Comput. Surv., 25(2), 1993.<br>[14] S. Harizopoulos, V. Shkapenyuk, and A. Ailamaki. QPipe: A<br>simultaneously pipelined relational query engine. In SIGMOD, 2005.<br>[15] M. Heimel, M. Saecker, H. Pirk, S. Manegold, and V. Markl.<br>Hardware-oblivious parallelism for in-memory column-stores.<br>PVLDB, 6(9), 2013.<br>[16] A. Kemper and T. Neumann. HyPer: A hybrid OLTP&amp;OLAP main<br>memory database system based on virtual memory snapshots. In<br>ICDE, 2011.<br>[17] T. Kiefer, B. Schlegel, and W. Lehner. Experimental evaluation of<br>NUMA effects on database management systems. In BTW, 2013.<br>[18] C. Kim, E. Sedlar, J. Chhugani, T. Kaldewey, A. D. Nguyen, A. D.<br>Blas, V. W. Lee, N. Satish, and P. Dubey. Sort vs. hash revisited: Fast<br>join implementation on modern multi-core CPUs. PVLDB, 2(2),<br>2009.<br>[19] K. Krikellas, S. Viglas, and M. Cintra. Generating code for holistic<br>query evaluation. In ICDE, 2010.<br>[20] H. Lang, V. Leis, M.-C. Albutiu, T. Neumann, and A. Kemper.<br>Massively parallel NUMA-aware hash joins. In IMDM Workshop,<br>2013.<br>[21] P.-Å. Larson, C. Clinciu, C. Fraser, E. N. Hanson, M. Mokhtar,<br>M. Nowakiewicz, V. Papadimos, S. L. Price, S. Rangarajan,<br>R. Rusanu, and M. Saubhasik. Enhancements to SQL Server column<br>stores. In SIGMOD, 2013.<br>[22] P.-Å. Larson, E. N. Hanson, and S. L. Price. Columnar storage in<br>SQL Server 2012. IEEE Data Eng. Bull., 35(1), 2012.<br>[23] Y. Li, I. Pandis, R. Müller, V. Raman, and G. M. Lohman.<br>NUMA-aware algorithms: the case of data shuffling. In CIDR, 2013.<br>[24] S. Manegold, P. A. Boncz, and M. L. Kersten. Optimizing<br>main-memory join on modern hardware. IEEE Trans. Knowl. Data<br>Eng., 14(4), 2002.<br>[25] T. Neumann. Efficiently compiling efficient query plans for modern<br>hardware. PVLDB, 4, 2011.<br>[26] P. O’Neil, B. O’Neil, and X. Chen. The star schema benchmark<br>(SSB), 2007.<br><a target="_blank" rel="noopener" href="http://www.cs.umb.edu/~poneil/StarSchemaB.PDF">http://www.cs.umb.edu/~poneil/StarSchemaB.PDF</a>.<br>[27] O. Polychroniou and K. A. Ross. High throughput heavy hitter<br>aggregation for modern SIMD processors. In DaMoN, 2013.<br>[28] D. Porobic, E. Liarou, P. Tözün, and A. Ailamaki. ATraPos:<br>Adaptive transaction processing on hardware islands. In ICDE, 2014.<br>[29] D. Porobic, I. Pandis, M. Branco, P. Tözün, and A. Ailamaki. OLTP<br>on hardware islands. PVLDB, 5(11), 2012.<br>[30] I. Psaroudakis, T. Scheuer, N. May, and A. Ailamaki. Task<br>scheduling for highly concurrent analytical and transactional<br>main-memory workloads. In ADMS Workshop, 2013.<br>[31] V. Raman, G. Attaluri, R. Barber, N. Chainani, D. Kalmuk,<br>V. KulandaiSamy, J. Leenstra, S. Lightstone, S. Liu, G. M. Lohman,<br>T. Malkemus, R. Mueller, I. Pandis, B. Schiefer, D. Sharpe, R. Sidle,<br>A. Storm, and L. Zhang. DB2 with BLU acceleration: So much more<br>than just a column store. In VLDB, 2013.<br>[32] J. Teubner and R. Müller. How soccer players would do stream joins.<br>In SIGMOD, 2011.<br>[33] Y. Ye, K. A. Ross, and N. Vesdapunt. Scalable aggregation on<br>multicore processors. In DaMoN, 2011.<br>[34] M. Zukowski and P. A. Boncz. Vectorwise: Beyond column stores.<br>IEEE Data Eng. Bull., 35(1), 2012.</p>
 
   </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2023/12/14/umbra/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Umbra: A Disk-Based System with In-Memory Performance</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2022/11/11/photon/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Photon: A Fast Query Engine for Lakehouse Systems</span>
+      </a>
+    
+  </nav>
 </article>
 
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (61)</a>
+      </div>
+      <div class="md-footer-right">
         
-          <div id="footer-post-container">
-  <div id="footer-post">
-
-    <div id="nav-footer" style="display: none">
-      <ul>
-         
-          <li><a href="/">Home</a></li>
-         
-          <li><a href="/categories/technology">Technology</a></li>
-         
-          <li><a href="/categories/life">Life</a></li>
-         
-          <li><a href="/archives/">Archives</a></li>
-         
-          <li><a href="/tags/">Tags</a></li>
-         
-          <li><a href="/about">About</a></li>
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
         
-      </ul>
-    </div>
-
-    <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%91%98%E8%A6%81%EF%BC%9A%E4%BC%97%E6%A0%B8-NUMA-%E6%97%B6%E4%BB%A3%E7%9A%84%E5%B0%8F%E7%89%87%E6%AE%B5%E9%A9%B1%E5%8A%A8%E5%B9%B6%E8%A1%8C%E6%89%A7%E8%A1%8C"><span class="toc-number">1.</span> <span class="toc-text">摘要：众核 NUMA 时代的小片段驱动并行执行</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#1-%E5%BC%95%E8%A8%80%EF%BC%9A%E8%AE%A1%E5%88%92%E9%A9%B1%E5%8A%A8%E5%B9%B6%E8%A1%8C%E5%9C%A8%E4%BC%97%E6%A0%B8%E4%B8%8E-NUMA-%E4%B8%8A%E7%9A%84%E7%93%B6%E9%A2%88"><span class="toc-number">2.</span> <span class="toc-text">1. 引言：计划驱动并行在众核与 NUMA 上的瓶颈</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#2-%E5%B0%8F%E7%89%87%E6%AE%B5%E9%A9%B1%E5%8A%A8%E6%89%A7%E8%A1%8C%EF%BC%88Morsel-Driven-Execution%EF%BC%89"><span class="toc-number">3.</span> <span class="toc-text">2. 小片段驱动执行（Morsel-Driven Execution）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#3-%E8%B0%83%E5%BA%A6%E5%99%A8%EF%BC%9A%E5%BC%B9%E6%80%A7%E8%B0%83%E5%BA%A6%E5%B9%B6%E8%A1%8C%E7%AE%A1%E9%81%93%E4%BB%BB%E5%8A%A1"><span class="toc-number">4.</span> <span class="toc-text">3. 调度器：弹性调度并行管道任务</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3-1-%E5%BC%B9%E6%80%A7"><span class="toc-number">4.1.</span> <span class="toc-text">3.1 弹性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-2-%E5%AE%9E%E7%8E%B0%E6%A6%82%E8%BF%B0"><span class="toc-number">4.2.</span> <span class="toc-text">3.2 实现概述</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-3-%E5%B0%8F%E7%89%87%E6%AE%B5%E5%A4%A7%E5%B0%8F"><span class="toc-number">4.3.</span> <span class="toc-text">3.3 小片段大小</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#4-%E5%B9%B6%E8%A1%8C%E6%93%8D%E4%BD%9C%E7%AC%A6%E7%BB%86%E8%8A%82"><span class="toc-number">5.</span> <span class="toc-text">4. 并行操作符细节</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-%E5%93%88%E5%B8%8C%E8%BF%9E%E6%8E%A5"><span class="toc-number">5.1.</span> <span class="toc-text">4.1 哈希连接</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-%E6%97%A0%E9%94%81%E6%A0%87%E8%AE%B0%E5%93%88%E5%B8%8C%E8%A1%A8"><span class="toc-number">5.2.</span> <span class="toc-text">4.2 无锁标记哈希表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-3-NUMA%E6%84%9F%E7%9F%A5%E8%A1%A8%E5%88%86%E5%8C%BA"><span class="toc-number">5.3.</span> <span class="toc-text">4.3 NUMA感知表分区</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-4-%E5%88%86%E7%BB%84-x2F-%E8%81%9A%E5%90%88"><span class="toc-number">5.4.</span> <span class="toc-text">4.4 分组&#x2F;聚合</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-5-%E6%8E%92%E5%BA%8F"><span class="toc-number">5.5.</span> <span class="toc-text">4.5 排序</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#5-%E8%AF%84%E4%BC%B0"><span class="toc-number">6.</span> <span class="toc-text">5. 评估</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#5-1-%E5%AE%9E%E9%AA%8C%E8%AE%BE%E7%BD%AE"><span class="toc-number">6.1.</span> <span class="toc-text">5.1 实验设置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-2-TPC-H"><span class="toc-number">6.2.</span> <span class="toc-text">5.2 TPC-H</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-3-NUMA%E6%84%9F%E7%9F%A5"><span class="toc-number">6.3.</span> <span class="toc-text">5.3 NUMA感知</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-4-%E5%BC%B9%E6%80%A7"><span class="toc-number">6.4.</span> <span class="toc-text">5.4 弹性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-5-%E6%98%9F%E5%9E%8B%E6%A8%A1%E5%BC%8F%E5%9F%BA%E5%87%86%E6%B5%8B%E8%AF%95"><span class="toc-number">6.5.</span> <span class="toc-text">5.5 星型模式基准测试</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#6-%E7%9B%B8%E5%85%B3%E5%B7%A5%E4%BD%9C"><span class="toc-number">7.</span> <span class="toc-text">6. 相关工作</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%AF%91%E5%90%8E%E8%AF%84%E6%B3%A8%EF%BC%9AMorsel-%E8%B0%83%E5%BA%A6%E7%9A%84%E6%8E%A5%E7%BC%9D%E4%B8%8E%E5%B7%A5%E7%A8%8B%E5%8F%96%E8%88%8D"><span class="toc-number">8.</span> <span class="toc-text">译后评注：Morsel 调度的接缝与工程取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E6%96%87%E7%8C%AE"><span class="toc-number">9.</span> <span class="toc-text">参考文献</span></a></li></ol>
-    </div>
-
-    <div id="share-footer" style="display: none">
-      <ul>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2023/10/03/morsel-driven/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&text=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&is_video=false&description=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" href="mailto:?subject=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age&body=Check out this article: https://duanmeng.github.io/2023/10/03/morsel-driven/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&title=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2023/10/03/morsel-driven/&name=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age&description="><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
-  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2023/10/03/morsel-driven/&t=Morsel-Driven Parallelism: A NUMA-Aware Query Evaluation Framework for the Many-Core Age"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
-</ul>
-
-    </div>
-
-    <div id="actions-footer">
         
-        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
         
-        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
-        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
-        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
-        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
-    </div>
-
+      </div>
+    </footer>
   </div>
-</div>
 
-        
-        <footer id="footer">
-  <div class="footer-left">
-    Copyright &copy;
-    
-    
-    2017-2027
-    duanmeng
-  </div>
-  <div class="footer-right">
-    <nav>
-      <ul>
-        <!--
-       --><li><a href="/">Home</a></li><!--
-     --><!--
-       --><li><a href="/categories/technology">Technology</a></li><!--
-     --><!--
-       --><li><a href="/categories/life">Life</a></li><!--
-     --><!--
-       --><li><a href="/archives/">Archives</a></li><!--
-     --><!--
-       --><li><a href="/tags/">Tags</a></li><!--
-     --><!--
-       --><li><a href="/about">About</a></li><!--
-     -->
-      </ul>
-    </nav>
-  </div>
-</footer>
-
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
     </div>
-    <!-- styles -->
+  </div>
 
-
- 
-  <link
-    rel="preload"
-    href="/lib/font-awesome/css/all.min.css"
-    as="style"
-    onload="this.onload=null;this.rel='stylesheet'"
-  />
-  <noscript
-    ><link
-      rel="stylesheet"
-      href="/lib/font-awesome/css/all.min.css"
-  /></noscript>
-
-
-
+  <script defer src="/js/main.js"></script>
   
-    <script defer src="/lib/mermaid/mermaid.min.js"></script>
-  
-  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
-  <script defer src="/js/mermaid-init.js"></script>
-
-
-    <!-- jquery -->
- 
-  
-<script src="/lib/jquery/jquery.min.js"></script>
-
-
-
-
-
-<!-- clipboard -->
-
-   
-    
-<script src="/lib/clipboard/clipboard.min.js"></script>
-
-  
-  <script type="text/javascript">
-  $(function() {
-    // copy-btn HTML
-    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
-    btn += '<i class="far fa-clone"></i>';
-    btn += '</span>'; 
-    // mount it!
-    $(".highlight table").before(btn);
-    var clip = new ClipboardJS('.btn-copy', {
-      text: function(trigger) {
-        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
-      }
-    });
-    clip.on('success', function(e) {
-      e.trigger.setAttribute('aria-label', "Copied!");
-      e.clearSelection();
-    })
-  })
-  </script>
-
-
-<script src="/js/main.js"></script>
-
-<!-- search -->
-
-<!-- Google Analytics -->
-
-<!-- Baidu Analytics -->
-
-<!-- Cloudflare Analytics -->
-
-<!-- Umami Analytics -->
-
-<!-- Disqus Comments -->
-
-<!-- utterances Comments -->
-
 </body>
 </html>
