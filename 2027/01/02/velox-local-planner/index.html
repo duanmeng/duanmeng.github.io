@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  
+  <meta name="description" content="在查询优化器交出一棵 core::PlanNode 树之后、第一条 Driver 线程真正跑起来之前，Velox 执行引擎必须先跨越一道结构性鸿沟： 计划树是二维分支 DAG，且不同算子对线程并行度的要求各不相同；而运行时承载计算的 exec::Driver ，本质上只是一条一维线性数组 std::vector&amp;lt;std::unique_ptr&amp;lt;O">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Velox LocalPlanner 与 Pipeline 划分深度剖析：并行度切分、LocalPartition、MergeSource 与 CallbackSink 懒启动协议 | Macduan Notes">
+  <meta property="og:description" content="在查询优化器交出一棵 core::PlanNode 树之后、第一条 Driver 线程真正跑起来之前，Velox 执行引擎必须先跨越一道结构性鸿沟： 计划树是二维分支 DAG，且不同算子对线程并行度的要求各不相同；而运行时承载计算的 exec::Driver ，本质上只是一条一维线性数组 std::vector&amp;lt;std::unique_ptr&amp;lt;O">
+  <meta property="og:site_name" content="Macduan Notes">
+  
+    <link rel="shortcut icon" href="/images/favicon.ico">
+  
+  
+    <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+  
+  
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  
+  <title>Velox LocalPlanner 与 Pipeline 划分深度剖析：并行度切分、LocalPartition、MergeSource 与 CallbackSink 懒启动协议 | Macduan Notes</title>
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('md-theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        if (localStorage.getItem('md-wide') === '1') document.documentElement.classList.add('md-ultrawide');
+        if (localStorage.getItem('md-toc-collapsed') === '1') document.documentElement.classList.add('md-toc-collapsed');
+      } catch (e) {}
+    })();
+  </script>
+  
+<link rel="stylesheet" href="/css/style.css">
+
+<meta name="generator" content="Hexo 6.3.0"></head>
+<body class="theme-macduan theme-whiteboard is-post-page">
+  <header class="md-topbar" role="banner">
+    <div class="md-topbar-inner">
+      <div class="md-brand-wrap">
+        <a class="md-brand" href="/">macduan<span class="md-brand-dot"></span></a>
+        
+          <span class="md-running-title" id="md-running-title" title="Velox LocalPlanner 与 Pipeline 划分深度剖析：并行度切分、LocalPartition、MergeSource 与 CallbackSink 懒启动协议">Velox LocalPlanner 与 Pipeline 划分深度剖析：并行度切分、LocalPartition、MergeSource 与 CallbackSink 懒启动协议</span>
+        
+      </div>
+      <div class="md-nav-wrap">
+        <nav class="md-nav" aria-label="主导航">
+          
+          
+            
+            
+            <a href="/" class="">首页</a>
+          
+            
+            
+            <a href="/series/" class="">专栏</a>
+          
+            
+            
+            <a href="/categories/technology/" class="">技术</a>
+          
+            
+            
+            <a href="/categories/life/" class="">随笔</a>
+          
+            
+            
+            <a href="/archives/" class="">归档</a>
+          
+            
+            
+            <a href="/tags/" class="">标签</a>
+          
+            
+            
+            <a href="/about/" class="">关于</a>
+          
+        </nav>
+        <div class="md-tools">
+          <button type="button" class="md-tool-btn md-search-trigger" id="md-search-open" aria-label="搜索文章 (Cmd+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <span class="md-tool-txt">搜索</span>
+            <kbd class="md-kbd">⌘K</kbd>
+          </button>
+          
+            <button type="button" class="md-tool-btn" id="md-width-toggle" title="切换宽幅 / 超宽阅读宽度" aria-label="切换正文宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+              <span class="md-tool-txt" id="md-width-label">超宽</span>
+            </button>
+          
+          <button type="button" class="md-tool-btn md-icon-only" id="md-theme-toggle" title="切换亮色 / 暗色模式" aria-label="切换主题明暗">
+            <svg class="md-ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+            <svg class="md-ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    
+      <div class="md-progress-track"><div class="md-progress-bar" id="md-progress-bar"></div></div>
+    
+  </header>
+
+  <div class="content index md-main-shell">
+    
+
+
+<article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  
+    <details class="md-series-banner">
+      <summary class="md-series-summary">
+        <div class="md-series-summary-left">
+          <span class="md-series-chip">专栏 7 / 23</span>
+          <span class="md-series-name">Velox 执行引擎与列存连接器深潜</span>
+        </div>
+        <span class="md-series-expand-hint">展开全部章节 (23 篇) ▾</span>
+      </summary>
+      <ol class="md-series-drawer">
+        
+          <li class="">
+            <a href="/2024/12/11/velox-execution-engine/">
+              <span class="md-sd-num">01.</span>
+              <span>向量化 - A Velox View</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/03/velox-depp-intro/">
+              <span class="md-sd-num">02.</span>
+              <span>Velox: Meta’s Unified Execution Engine</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/12/30/velox-primer/">
+              <span class="md-sd-num">03.</span>
+              <span>[译] Velox Primer 1、2、3</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/06/07/velox-types/">
+              <span class="md-sd-num">04.</span>
+              <span>Velox Type System</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-expression-evaluation/">
+              <span class="md-sd-num">05.</span>
+              <span>Velox 表达式求值框架深度剖析：从 ITypedExpr 编译、编码剥离到向量化与模板特化执行</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/13/velox-task-driver/">
+              <span class="md-sd-num">06.</span>
+              <span>Velox Task &amp; Driver</span>
+            </a>
+          </li>
+        
+          <li class="is-current">
+            <a href="/2027/01/02/velox-local-planner/">
+              <span class="md-sd-num">07.</span>
+              <span>Velox LocalPlanner 与 Pipeline 划分深度剖析：并行度切分、LocalPartition、MergeSource 与 CallbackSink 懒启动协议</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2024/07/30/velox-query/">
+              <span class="md-sd-num">08.</span>
+              <span>Velox Query In the Presto Worker</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/10/21/velox-data-source-main/">
+              <span class="md-sd-num">09.</span>
+              <span>Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/29/velox-hive-data-source/">
+              <span class="md-sd-num">10.</span>
+              <span>Velox HiveDataSource：从查询语义到文件扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-paimon-connector/">
+              <span class="md-sd-num">11.</span>
+              <span>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/26/velox-parquet-selective-reader/">
+              <span class="md-sd-num">12.</span>
+              <span>Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/09/19/nimble-design/">
+              <span class="md-sd-num">13.</span>
+              <span>Nimble 设计解读：五层架构、文件布局、Writer 写入与选择性解码</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/12/28/nimble-encoding-index/">
+              <span class="md-sd-num">14.</span>
+              <span>Nimble 内核深潜：级联编码、Size 估算、FBW/FastLanes 与五层索引体系</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2023/08/19/simd-in-velox-filter/">
+              <span class="md-sd-num">15.</span>
+              <span>SIMD in Velox - BigintValuesUsingHashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/05/30/velox-hash-table/">
+              <span class="md-sd-num">16.</span>
+              <span>Velox HashTable</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-hash-aggregation/">
+              <span class="md-sd-num">17.</span>
+              <span>Velox HashAggregation 与 Aggregate 类族彻底辨析：内存布局、GroupingSet 编排、自适应降级与分区落盘</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2027/01/02/velox-streaming-aggregation/">
+              <span class="md-sd-num">18.</span>
+              <span>Velox StreamingAggregation 深度剖析：预分组流式聚合状态机、跨批次边界切分与 Aggregate 零重复复用</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/10/23/velox-join/">
+              <span class="md-sd-num">19.</span>
+              <span>Velox HashJoin</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/01/18/velox-multi-round-local-merge/">
+              <span class="md-sd-num">20.</span>
+              <span>Velox Multi-Round LocalMerge</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2026/03/02/velox-memory-pool-arbitration/">
+              <span class="md-sd-num">21.</span>
+              <span>Velox Memory Pool and Arbitrator</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2025/11/30/velox-spiller/">
+              <span class="md-sd-num">22.</span>
+              <span>Velox Spiller</span>
+            </a>
+          </li>
+        
+          <li class="">
+            <a href="/2022/12/06/macduan-velox-commits/">
+              <span class="md-sd-num">23.</span>
+              <span>Macduan&#39;s contribution in Velox</span>
+            </a>
+          </li>
+        
+      </ol>
+    </details>
+  
+
+  <header class="md-post-header">
+    <h1 class="posttitle" itemprop="name headline">Velox LocalPlanner 与 Pipeline 划分深度剖析：并行度切分、LocalPartition、MergeSource 与 CallbackSink 懒启动协议</h1>
+    <div class="meta md-post-meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      <span class="md-sep">·</span>
+      <time datetime="2027-01-02T14:45:00.000Z" itemprop="datePublished">2027-01-02</time>
+      <span class="md-sep">·</span>
+      <span>9.0k 字（约 22 分钟）</span>
+      
+        <span class="md-sep">·</span>
+        
+          <a class="md-meta-cat" href="/categories/technology/">technology</a>
+        
+      
+      
+        <span class="md-meta-tags">
+          
+            <a class="md-meta-tag" href="/tags/QueryExecution/">#QueryExecution</a>
+          
+            <a class="md-meta-tag" href="/tags/C/">#C++</a>
+          
+            <a class="md-meta-tag" href="/tags/Velox/">#Velox</a>
+          
+            <a class="md-meta-tag" href="/tags/LocalPlanner/">#LocalPlanner</a>
+          
+            <a class="md-meta-tag" href="/tags/Pipeline/">#Pipeline</a>
+          
+            <a class="md-meta-tag" href="/tags/LocalMerge/">#LocalMerge</a>
+          
+            <a class="md-meta-tag" href="/tags/LocalPartition/">#LocalPartition</a>
+          
+        </span>
+      
+    </div>
+  </header>
+
+  <div class="content" itemprop="articleBody">
+    
+<style>
+body:has(.localplanner-article) #header-post #toc .toc-level-2::before,
+body:has(.localplanner-article) #toc-footer .toc-level-2::before { display: none; }
+.localplanner-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
+.localplanner-article h2 { margin-top: 2.75rem; scroll-margin-top: 84px; }
+.localplanner-article h3 { margin-top: 1.9rem; scroll-margin-top: 84px; }
+.localplanner-article h4 { margin-top: 1.4rem; scroll-margin-top: 84px; }
+.localplanner-article p { margin: 1rem 0; }
+.localplanner-article ul, .localplanner-article ol { margin: .8rem 0 1.1rem; padding-left: 1.45rem; }
+.localplanner-article li { margin: .32rem 0; }
+.localplanner-article :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+.localplanner-article .lp-toc { margin: 1.6rem 0 2.1rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.localplanner-article .lp-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
+.localplanner-article .lp-toc ol { margin: 0; padding-left: 1.1rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
+.localplanner-article .lp-toc li { break-inside: avoid; list-style: none; margin: .26rem 0; }
+.localplanner-article .lp-note { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.82; border-radius: 3px; }
+.localplanner-article .lp-note p { margin: .35rem 0; }
+.localplanner-article .lp-warn { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #fbf4ef; border-left: 3px solid #c2410c; color: #4a3b32; line-height: 1.82; border-radius: 3px; }
+.localplanner-article .lp-warn p { margin: .35rem 0; }
+.localplanner-article .lp-example { margin: 1.3rem 0 1.65rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.82; border-radius: 3px; }
+.localplanner-article .lp-example p { margin: .35rem 0; }
+.localplanner-article .doc-table { position: relative; max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+article.post .localplanner-article .doc-table > table { display: table; border-collapse: collapse; width: 100%; max-width: none; min-width: 820px; font-size: 14px; line-height: 1.75; }
+.localplanner-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
+.localplanner-article th, .localplanner-article td { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; min-width: 100px; }
+.localplanner-article .blog-diagram { margin: 1.9rem 0; }
+.localplanner-article .blog-diagram-scroll { position: relative; overflow-x: auto; max-width: 100%; background: #fff; }
+.localplanner-article .blog-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; margin: 0; }
+.localplanner-article .blog-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
+.localplanner-article figcaption { font-size: 13px; color: #657386; margin-top: .65rem; line-height: 1.72; }
+.localplanner-article .code-label { color: #6b665e; font-size: .84rem; font-weight: 600; margin: 1.25rem 0 .38rem; }
+.localplanner-article pre { max-width: 100%; overflow-x: auto; font-size: 13.8px; line-height: 1.72; }
+.localplanner-article pre code { font-family: "JetBrains Mono", "DejaVu Sans Mono", SFMono-Regular, Consolas, Menlo, monospace; white-space: pre; word-break: normal; overflow-wrap: normal; }
+@media (max-width: 720px) {
+  .localplanner-article { font-size: 15px; }
+  .localplanner-article .lp-toc ol { columns: 1; }
+  article.post .localplanner-article .doc-table > table { font-size: 13px; }
+}
+@media print {
+  .localplanner-article .blog-diagram img,
+  article.post .localplanner-article .doc-table > table { min-width: 0; }
+}
+</style>
+
+<div class="post-body localplanner-article">
+
+<p>在查询优化器交出一棵 <code>core::PlanNode</code> 树之后、第一条 <code>Driver</code> 线程真正跑起来之前，Velox 执行引擎必须先跨越一道结构性鸿沟：<strong>计划树是二维分支 DAG，且不同算子对线程并行度的要求各不相同；而运行时承载计算的 <code>exec::Driver</code>，本质上只是一条一维线性数组 <code>std::vector&lt;std::unique_ptr&lt;Operator&gt;&gt;</code></strong>。每条 <code>Driver</code> 在任意时刻只运行在一个 CPU 线程上，通过同步循环把 <code>operators_[i]-&gt;getOutput()</code> 的结果直接塞给 <code>operators_[i + 1]-&gt;addInput()</code>。这意味着同一条 <code>Driver</code> 内部既无法直接容纳两个速率独立的并行上游分支（例如 <code>HashJoin</code> 的 Probe 与 Build 侧），也不可能让第 0 号算子 <code>TableScan</code> 跑 16 线程，同时让第 2 号算子 <code>LocalMerge</code> 或 <code>FinalAggregation</code> 只跑 1 线程。</p>
+
+<p>把这棵静态计划树切成若干组彼此解耦、内部并发度一致的线性 <code>DriverFactory</code> 流水线，并在每道切口两端自动配对安装跨线内存桥接器（<code>LocalExchangeQueue</code>、<code>LocalMergeSource</code>、<code>MergeJoinSource</code>、<code>JoinBridge</code>），就是 <code>exec::LocalPlanner</code> 的唯一核心职责。只要把这个切分阶段看透，<code>Velox</code> 里所有看似神秘的运行时协作现象，包括为什么 <code>LocalPartition</code> 会变身成一头一尾两个算子、为什么 <code>LocalMerge</code> 绝不复用 <code>LocalExchangeQueue</code>，以及为什么 <code>Task::start()</code> 一口气把全部 <code>N</code> 个生产者 <code>Driver</code> 推入线程池却不会把多轮归并的内存撑爆，都能还原成同一套干净的因果链。</p>
+
+<div class="lp-note">
+<p><strong>前置定位与系列导读</strong>：本文是 <a href="/2026/01/18/velox-multi-round-local-merge/">《Velox Multi-Round LocalMerge》</a> 的底层前置架构篇，也是 <a href="/2026/03/13/velox-task-driver/">《Velox Task &amp; Driver》</a> 的直接姊妹篇。前文在分析多轮归并落盘时，直接使用了 <code>LocalPlanner</code> 切出的上下游流水线与 <code>CallbackSink -&gt; LocalMergeSource</code> 懒启动机制；本文将补全从 <code>PlanFragment</code> 切分、并行度推导、四大跨 Pipeline 桥接原语到 <code>CallbackSink</code> 逆序 <code>isBlocked</code> 门控的全链路 C++ 源码推导。</p>
+<p><strong>源码核对基准</strong>：全文所有类定义、函数逻辑与行号锚点均精确核对自 Velox <code>origin/main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/exec"><code>c8cc57ab9602</code></a>（覆盖 <code>velox/exec/LocalPlanner.*</code>、<code>CallbackSink.*</code>、<code>MergeSource.*</code>、<code>Merge.*</code>、<code>LocalPartition.*</code>、<code>ScaleWriterLocalPartition.h</code>、<code>MergeJoin.cpp</code>、<code>MixedUnion.cpp</code>、<code>Operator.h</code>、<code>Driver.*</code>、<code>Task.cpp</code> 及 <code>velox/core/PlanNode.h</code>）。</p>
+</div>
+
+<span id="more"></span>
+
+<nav class="lp-toc" aria-label="文章目录">
+<p>阅读目录</p>
+<ol>
+<li><a href="#ch1-why-pipeline-splitting">1. 为什么必须切 Pipeline：Driver 的一维线性约束与切分算法</a></li>
+<li><a href="#ch2-parallelism-and-local-partition">2. 并行度决策链与 LocalPartition 内存背压机制</a></li>
+<li><a href="#ch3-intra-task-bridges-taxonomy">3. Task 内跨 Pipeline 桥接全景：四对原语、三种注册时机与外部源谱系</a></li>
+<li><a href="#ch4-callbacksink-lazy-start">4. CallbackSink 怎么 start？揭秘 Driver 逆序 isBlocked 与 MergeSource 懒启动协议</a></li>
+<li><a href="#ch5-e2e-walkthroughs">5. 两组端到端源码级推演：多 Pipeline 复杂查询与 MergeJoin vs LocalMerge 对照</a></li>
+<li><a href="#ch6-architecture-critique">6. 深模块与接缝四把标尺评析：为什么这套设计既克制又有明确边界</a></li>
+</ol>
+</nav>
+
+<h2 id="ch1-why-pipeline-splitting">1. 为什么必须切 Pipeline：Driver 的一维线性约束与切分算法</h2>
+
+<p>在讨论切分算法之前，先厘清两个容易混用的概念：<strong>Pipeline（物理流水线模板，代码对应 <code>DriverFactory</code>）</strong> 与 <strong>Driver（流水线执行实例，代码对应 <code>exec::Driver</code>）</strong>。一份 <code>DriverFactory</code> 保存了一段无分支的 <code>planNodes</code> 序列、可选的末尾追加算子工厂 <code>operatorSupplier</code> 以及目标并发度 <code>numDrivers</code>；在 <code>Task::createDriversLocked()</code> 阶段，同一份 <code>DriverFactory</code> 会被实例化出 <code>numDrivers</code> 个同构的 <code>Driver</code> 对象，并发运行在 <code>folly::Executor</code> 线程池上。</p>
+
+<h3 id="sec1-1-two-forces">1.1 逼迫切分的两股物理原力</h3>
+
+<p>因为单条 <code>Driver</code> 只能按 <code>operators_[0] -&gt; operators_[1] -&gt; ... -&gt; operators_[K-1]</code> 的一维链条推进，并且同一 <code>DriverFactory</code> 克隆出的所有 <code>Driver</code> 共享同一份算子拓扑与并发度 <code>numDrivers</code>，以下两种场景在物理上绝无法塞进同一条流水线：</p>
+
+<ol>
+<li><strong>多输入扇入分叉（<code>sources().size() &gt; 1</code>）</strong>：<code>HashJoinNode</code>、<code>NestedLoopJoinNode</code>、<code>MergeJoinNode</code>、<code>SpatialJoinNode</code>、<code>VectorSearchJoinNode</code> 需要同时消费左流与右流，<code>LocalMergeNode</code>、<code>MixedUnionNode</code>、多源 <code>LocalPartitionNode</code> 可以挂接多棵独立子树。线性的 <code>operators_</code> 数组只有一个 <code>operators_[0]</code> 入口，因此除第一路可选择内联外，所有非首路输入（<code>sourceId != 0</code>）必须切入独立 <code>DriverFactory</code>，由独立线程推进并通过共享桥接对象交汇。</li>
+<li><strong>跨阶段并行度切换（<code>N -&gt; 1</code>、<code>1 -&gt; N</code>、<code>N -&gt; M</code>）</strong>：假设上游 <code>TableScan -&gt; PartialAggregation</code> 需要 16 个线程吃满网卡与 CPU，而下游 <code>FinalAggregation</code> 或 <code>LocalMerge</code> 要求全局单线程收敛（<code>1</code> 线程），或者下游 <code>HashProbe</code> 需要按 Join Key 重分区为 <code>8</code> 线程并行探查。如果强行不切分，整条链的并发度就会被最窄的那个单线程节点锁死成 <code>1</code>，上游 15 个核全部空转。插入 <code>LocalPartitionNode</code> 或 <code>LocalMergeNode</code> 把前后截断成两套独立的 <code>DriverFactory</code>，才能让上游跑 16 路、中游跑 1 路、下游跑 8 路。</li>
+</ol>
+
+<figure class="blog-diagram" id="fig-dag-to-pipelines">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 1：LocalPlanner::plan() 从静态 PlanNode 树切分为线性 DriverFactory 流水线">
+    <img src="/images/velox-local-planner/01-plan-dag-to-pipelines.svg" alt="LocalPlanner::plan() 切分示意图：左侧静态 PlanFragment 经过三处 mustStartNewPipeline 切口，按 DFS Pre-order 生成 4 条线性 DriverFactory 流水线（P0 8路、P1 1路、P2 16路、P3 4路）" loading="lazy">
+  </div>
+  <figcaption>图 1：<code>LocalPlanner::plan()</code> 把一棵含 <code>LocalPartition(kGather)</code>、<code>LocalPartition(kRepartition)</code> 与 <code>HashJoin</code> 的静态计划树切成 4 份 <code>DriverFactory</code>。右侧编号严格对应 DFS Pre-order 建厂顺序（先递归 <code>sources[0]</code> 切出 P1、P2，再回溯递归 <code>HashJoin</code> 的 <code>sources[1]</code> 切出 P3），每条流水线内部算子按 Post-order 形成 <code>Leaf -&gt; Root</code> 线性数组。</figcaption>
+</figure>
+
+<h3 id="sec1-2-must-start-new-pipeline">1.2 切分判定与递归建厂：Pre-order 建厂，Post-order 填节点</h3>
+
+<p>整套切分规则全部浓缩在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L125-L140"><code>detail::mustStartNewPipeline()</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L316-L346"><code>detail::plan()</code></a> 这 45 行代码里，没有额外图数据结构，也没有复杂的拓扑排序，仅靠一次深度优先递归同时完成了切口识别、工厂建序、算子反序排列与首尾角色标注。</p>
+
+<div class="code-label">velox/exec/LocalPlanner.cpp:125-140 &amp; 316-346 — 切分判据与 DFS 建厂核心</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 决定 planNode 的第 sourceId 个子输入是否必须切进新的 DriverFactory</span>
+<span class="function"><span class="type">bool</span> <span class="title">mustStartNewPipeline</span><span class="params">(<span class="type">const</span> core::PlanNodePtr&amp; planNode, <span class="type">int</span> sourceId)</span> </span>{
+  <span class="keyword">if</span> (std::<span class="built_in">dynamic_pointer_cast</span>&lt;<span class="type">const</span> core::LocalMergeNode&gt;(planNode)) {
+    <span class="keyword">return</span> <span class="literal">true</span>;
+  }
+  <span class="keyword">if</span> (std::<span class="built_in">dynamic_pointer_cast</span>&lt;<span class="type">const</span> core::MixedUnionNode&gt;(planNode)) {
+    <span class="keyword">return</span> <span class="literal">true</span>;
+  }
+  <span class="keyword">if</span> (std::<span class="built_in">dynamic_pointer_cast</span>&lt;<span class="type">const</span> core::LocalPartitionNode&gt;(planNode)) {
+    <span class="keyword">return</span> <span class="literal">true</span>;
+  }
+  <span class="comment">// 除上述三类全切节点外，凡非首路输入（如 HashJoin / MergeJoin 右子树）一律开新线</span>
+  <span class="keyword">return</span> sourceId != <span class="number">0</span>;
+}
+
+<span class="function"><span class="type">void</span> <span class="title">plan</span><span class="params">(
+    <span class="type">const</span> core::PlanNodePtr&amp; planNode,
+    std::vector&lt;core::PlanNodePtr&gt;* currentPlanNodes,
+    <span class="type">const</span> core::PlanNodePtr&amp; consumerNode,
+    OperatorSupplier operatorSupplier,
+    std::vector&lt;std::unique_ptr&lt;DriverFactory&gt;&gt;* driverFactories)</span> </span>{
+  <span class="keyword">if</span> (!currentPlanNodes) {
+    <span class="keyword">auto</span> driverFactory = std::<span class="built_in">make_unique</span>&lt;DriverFactory&gt;();
+    currentPlanNodes = &amp;driverFactory-&gt;planNodes;
+    driverFactory-&gt;operatorSupplier = std::<span class="built_in">move</span>(operatorSupplier);
+    driverFactory-&gt;consumerNode = consumerNode;
+    driverFactories-&gt;<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(driverFactory));
+  }
+
+  <span class="type">const</span> <span class="keyword">auto</span>&amp; sources = planNode-&gt;<span class="built_in">sources</span>();
+  <span class="keyword">if</span> (sources.<span class="built_in">empty</span>()) {
+    driverFactories-&gt;<span class="built_in">back</span>()-&gt;inputDriver = <span class="literal">true</span>;
+  } <span class="keyword">else</span> {
+    <span class="comment">// IndexLookupJoin 内部自管右表索引查找，不把右输入切出独立 Pipeline</span>
+    <span class="type">const</span> <span class="keyword">auto</span> numSourcesToPlan =
+        <span class="built_in">isIndexLookupJoin</span>(planNode.<span class="built_in">get</span>()) ? <span class="number">1</span> : sources.<span class="built_in">size</span>();
+    <span class="keyword">for</span> (<span class="type">int32_t</span> i = <span class="number">0</span>; i &lt; numSourcesToPlan; ++i) {
+      <span class="built_in">plan</span>(
+          sources[i],
+          <span class="built_in">mustStartNewPipeline</span>(planNode, i) ? <span class="literal">nullptr</span> : currentPlanNodes,
+          planNode,
+          <span class="built_in">makeOperatorSupplier</span>(planNode),
+          driverFactories);
+    }
+  }
+
+  currentPlanNodes-&gt;<span class="built_in">push_back</span>(planNode);
+}</code></pre>
+
+<p>这段短小的递归代码隐藏了四条贯穿整个 <code>Task</code> 生命周期的关键不变量，漏掉任何一条都会在读 <code>Task.cpp</code> 时产生困惑：</p>
+
+<ol>
+<li><strong>同一个 <code>PlanNode</code> 可以“一分为二”横跨两条流水线</strong>：当 <code>mustStartNewPipeline(planNode, i)</code> 返回 <code>true</code> 时，递归传入 <code>currentPlanNodes = nullptr</code> 触发新 <code>DriverFactory</code> 创建，并把 <code>makeOperatorSupplier(planNode)</code> 装入新工厂的 <code>operatorSupplier</code>（成为上游流水线末尾的 <strong>Sink 算子</strong>）；与此同时，外层 <code>planNode</code> 本身会在递归返回后被 <code>push_back</code> 进当前消费者工厂的 <code>planNodes</code>（在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L743-L769"><code>DriverFactory::createDriver()</code></a> 中被翻译为下游流水线的 <strong>Source 或 Probe 算子</strong>）。例如 <code>LocalPartitionNode</code> 在上游末尾生成 <code>LocalPartition</code>，在下游开头生成 <code>LocalExchange</code>；<code>HashJoinNode</code> 在右子树末尾生成 <code>HashBuild</code>，在左子树原位生成 <code>HashProbe</code>。</li>
+<li><strong>Pre-order 建厂保证“消费者永远排在生产者前面”</strong>：因为每次遇到 <code>currentPlanNodes == nullptr</code> 就立即 <code>driverFactories-&gt;push_back(...)</code>，根输出流水线恒定位于 <code>(*driverFactories)[0]</code>（所以 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L414"><code>LocalPlanner.cpp:414</code></a> 直接写 <code>(*driverFactories)[0]-&gt;outputDriver = true</code>）。更关键的是，任意消费者流水线的 <code>pipelineId</code> 必然严格小于它的所有上游生产者流水线。第 3 章将会看到，<code>MergeJoinSource</code> 的先建后取契约正是依赖这条顺序不变量才不崩溃。</li>
+<li><strong>Post-order 填节点把 Root-to-Leaf 计划树自动翻转为 Leaf-to-Root 算子链</strong>：<code>currentPlanNodes-&gt;push_back(planNode)</code> 发生在所有子递归之后，因此最底层的叶子源节点（如 <code>TableScanNode</code> 或切口处的 <code>LocalPartitionNode</code> / <code>LocalMergeNode</code>）最先落入 <code>planNodes[0]</code>，最高层节点落在 <code>planNodes.back()</code>，与运行时数据流动方向完全一致。</li>
+<li><strong><code>inputDriver</code> 与 <code>outputDriver</code> 的精确定义</strong>：<code>sources.empty()</code> 为真时（<code>TableScan</code>、<code>Exchange</code>、<code>MergeExchange</code>、<code>Values</code>、<code>ArrowStream</code>、<code>TraceScan</code>），当前最新建出的工厂被标为 <code>inputDriver = true</code>（注意切口生成的 <code>LocalExchange</code> 和 <code>LocalMerge</code> 虽然是某条流水线的 <code>SourceOperator</code>，但它们的 <code>PlanNode::sources()</code> 非空，所以 <code>inputDriver == false</code>，只有面向 Task 外部读数据的流水线才是 <code>inputDriver</code>）；只有 <code>driverFactories_[0]</code> 的 <code>outputDriver == true</code>。此外，<code>DriverFactory::createDriver()</code> 顺手完成了一项算子融合：如果 <code>planNodes[i]</code> 是 <code>FilterNode</code> 且 <code>planNodes[i + 1]</code> 是 <code>ProjectNode</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L574-L586"><code>LocalPlanner.cpp:574-586</code></a>），两者直接融合成单个 <code>FilterProject</code> 算子，消去一次中间批传递。</li>
+</ol>
+
+<h2 id="ch2-parallelism-and-local-partition">2. 并行度决策链与 LocalPartition 内存背压机制</h2>
+
+<p>切出所有 <code>DriverFactory</code> 后，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L416-L435"><code>LocalPlanner::plan()</code></a> 先处理 Grouped Execution（分桶分组执行）标记与混合执行模式 Join Bridge 探测，随后对每一份 <code>DriverFactory</code> 逐个计算三个并发字段：<code>maxDrivers</code>、<code>numDrivers</code> 与 <code>numTotalDrivers</code>。</p>
+
+<h3 id="sec2-1-determine-max-drivers">2.1 <code>detail::maxDrivers()</code> 的四级约束瀑布</h3>
+
+<p>决定一条流水线最多能跑几个线程的函数是 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L349-L396"><code>detail::maxDrivers()</code></a>。很多工程排查中出现的“明明给 <code>Task::start(16)</code> 传了 16 并发，为什么某条 Pipeline 实际只起了 1 个或 4 个 Driver”，答案全在这四级判定里：</p>
+
+<figure class="blog-diagram" id="fig-max-drivers">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 2：detail::maxDrivers() 并行度决策瀑布与 LocalExchangeMemoryManager 字节级背压">
+    <img src="/images/velox-local-planner/03-determine-max-drivers-parallelism.svg" alt="左侧展示 detail::maxDrivers 四级判定瀑布（consumerNode 约束、requiresSingleThread 扫描、分区与写算子上限、Grouped Execution 倍增）；右侧展示 LocalPartitionNode 三种拓扑与 LocalExchangeMemoryManager 字节水位背压" loading="lazy">
+  </div>
+  <figcaption>图 2：左栏为单个 <code>DriverFactory</code> 并行度上限的四级决策瀑布；右栏上侧展示 <code>LocalPartitionNode</code> 两类枚举与 <code>PartitionFunctionSpec</code> 的组合形态，右栏下侧展示所有 <code>LocalExchangeQueue</code> 共享同一个 <code>LocalExchangeMemoryManager</code> 原子字节水位的背压与唤醒闭环。</figcaption>
+</figure>
+
+<div class="code-label">velox/exec/LocalPlanner.cpp:349-396 — 并行度上限判定与特殊规则</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">uint32_t</span> <span class="title">maxDriversForConsumer</span><span class="params">(<span class="type">const</span> core::PlanNodePtr&amp; node)</span> </span>{
+  <span class="keyword">if</span> (std::<span class="built_in">dynamic_pointer_cast</span>&lt;<span class="type">const</span> core::MergeJoinNode&gt;(node)) {
+    <span class="keyword">return</span> <span class="number">1</span>; <span class="comment">// MergeJoin 要求右表生产流水线也必须单线程有序供给</span>
+  }
+  <span class="keyword">return</span> std::numeric_limits&lt;<span class="type">uint32_t</span>&gt;::<span class="built_in">max</span>();
+}
+
+<span class="function"><span class="type">uint32_t</span> <span class="title">maxDrivers</span><span class="params">(
+    <span class="type">const</span> DriverFactory&amp; driverFactory,
+    <span class="type">const</span> core::QueryConfig&amp; queryConfig)</span> </span>{
+  <span class="type">uint32_t</span> count = <span class="built_in">maxDriversForConsumer</span>(driverFactory.consumerNode);
+  <span class="keyword">if</span> (count == <span class="number">1</span>) {
+    <span class="keyword">return</span> count;
+  }
+  <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; node : driverFactory.planNodes) {
+    <span class="keyword">if</span> (node-&gt;<span class="built_in">requiresSingleThread</span>()) {
+      <span class="keyword">return</span> <span class="number">1</span>;
+    }
+    <span class="keyword">if</span> (<span class="keyword">auto</span> localExchange =
+            std::<span class="built_in">dynamic_pointer_cast</span>&lt;<span class="type">const</span> core::LocalPartitionNode&gt;(node)) {
+      <span class="keyword">if</span> (localExchange-&gt;<span class="built_in">type</span>() == core::LocalPartitionNode::Type::kRepartition) {
+        count = std::<span class="built_in">min</span>(queryConfig.<span class="built_in">maxLocalExchangePartitionCount</span>(), count);
+      }
+    } <span class="keyword">else</span> <span class="keyword">if</span> (<span class="keyword">auto</span> tableWrite =
+            std::<span class="built_in">dynamic_pointer_cast</span>&lt;<span class="type">const</span> core::TableWriteNode&gt;(node)) {
+      <span class="keyword">return</span> tableWrite-&gt;<span class="built_in">hasPartitioningScheme</span>()
+          ? queryConfig.<span class="built_in">taskPartitionedWriterCount</span>()
+          : queryConfig.<span class="built_in">taskWriterCount</span>();
+    } <span class="keyword">else</span> <span class="keyword">if</span> (<span class="keyword">auto</span> result = Operator::<span class="built_in">maxDrivers</span>(node)) {
+      <span class="keyword">if</span> (*result == <span class="number">1</span>) {
+        <span class="keyword">return</span> <span class="number">1</span>;
+      }
+      count = std::<span class="built_in">min</span>(*result, count);
+    }
+  }
+  <span class="keyword">return</span> count;
+}</code></pre>
+
+<p>把每级判定与 <code>PlanNode.h</code> 的覆写点拆开对照，规则非常清晰：</p>
+
+<ul>
+<li><strong>第一级（消费者反向约束）</strong>：<code>driverFactory.consumerNode</code> 记录了“谁消费我这条流水线的输出”。当前唯一触发反向单线程约束的是 <code>MergeJoinNode</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L350-L353"><code>LocalPlanner.cpp:350-353</code></a>）：即便右子树只是一个可高度并行的 <code>TableScan</code>，只要它的消费者是 <code>MergeJoinNode</code>，整条右子树流水线也会被强制压成 <code>maxDrivers = 1</code>，确保只有一个 <code>CallbackSink</code> 向单槽 <code>MergeJoinSource</code> 顺序投递。</li>
+<li><strong>第二级（<code>PlanNode::requiresSingleThread()</code> 强约束）</strong>：只要流水线里包含任意一个覆写 <code>requiresSingleThread() == true</code> 的节点，整条流水线直接归 1。核对 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.h#L267"><code>PlanNode.h</code></a> 全部 13 处覆写，可分为三类：
+  <ul>
+  <li><strong>全局顺序/单路归并类</strong>：<code>LocalMergeNode</code>（L2637）、<code>MergeExchangeNode</code>（L2535）、<code>MergeJoinNode</code>（L3809）、<code>MixedUnionNode</code>（L6719）、非 Partial 的 <code>OrderByNode</code>（L4464）、非 Partial 的 <code>TopNNode</code>（L5005）、非 Partial 的 <code>LimitNode</code>（L5144）、<code>EnforceSingleRowNode</code>（L5439）。</li>
+  <li><strong>本地汇聚/写汇总类</strong>：<code>LocalPartitionNode</code> 且 <code>type_ == Type::kGather</code>（L2852）、<code>TableWriteMergeNode</code>（L2017）、不支持多线程的 <code>TableWriteNode</code>（L1879）、以及 Null-aware Right Semi-Project <code>HashJoinNode</code>（L3718）。</li>
+  <li><strong>非并行外部源类</strong>：<code>ArrowStreamNode</code>（L589）与 <code>!parallelizable_</code> 的 <code>ValuesNode</code>（L483）。</li>
+  </ul>
+</li>
+<li><strong>第三级（分区上限、写并发与扩展翻译器）</strong>：当流水线以 <code>LocalPartitionNode(Type::kRepartition)</code> 开头时，并发度受 <code>queryConfig.maxLocalExchangePartitionCount()</code> 封顶；遇到 <code>TableWriteNode</code> 则直接返回 <code>taskPartitionedWriterCount()</code> 或 <code>taskWriterCount()</code>（这个提前 <code>return</code> 的边界陷阱我们将在第 6 章单独剖析）；自定义算子还可通过 <code>PlanNodeTranslator::maxDrivers()</code> 注入上限。</li>
+<li><strong>第四级（Task 上限裁剪与 Grouped Execution 倍增）</strong>：在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L422-L435"><code>LocalPlanner.cpp:422-435</code></a>，最终每组并发数 <code>factory-&gt;numDrivers = std::min(factory-&gt;maxDrivers, maxDrivers)</code>（这里的 <code>maxDrivers</code> 来自调用方传给 <code>Task::start(maxDrivers)</code> 的全局任务上限）。若启用了分桶分组执行（<code>factory-&gt;groupedExecution == true</code>），每个 Split Group 各自克隆一套 <code>numDrivers</code> 个线程，因此 <code>numTotalDrivers = numDrivers * planFragment.numSplitGroups</code>；普通 Ungrouped 模式下 <code>numTotalDrivers == numDrivers</code>。</li>
+</ul>
+
+<h3 id="sec2-2-local-partition-and-backpressure">2.2 <code>LocalPartitionNode</code>：<code>kGather</code> vs <code>kRepartition</code> 与字节水位背压</h3>
+
+<p>初读 Velox 资料时，常有人把 <code>RoundRobin</code>、<code>Hash</code>、<code>Gather</code> 当成 <code>LocalPartitionNode::Type</code> 的并列枚举值。对照源码 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.h#L2733-L2738"><code>PlanNode.h:2733-2738</code></a> 可以看到，<code>LocalPartitionNode::Type</code> 实际只有 <strong>2 个枚举值</strong>：<code>kGather</code>（<code>N -&gt; 1</code>，通过 <code>requiresSingleThread() == true</code> 把下游锁定为 1 线程）和 <code>kRepartition</code>（<code>N -&gt; M</code> 或 <code>1 -&gt; M</code>）。至于具体按什么策略把行分给下游 <code>M</code> 条队列，是完全正交的 <code>PartitionFunctionSpec</code>（例如 <code>HashPartitionFunctionSpec</code>、<code>RoundRobinPartitionFunctionSpec</code> 或自定义分区函数），再叠加一个布尔开关 <code>scaleWriter</code>：</p>
+
+<ul>
+<li><strong>单队列快路径（<code>kGather</code> 或 <code>M == 1</code>）</strong>：在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L378-L383"><code>LocalPartition</code> 构造函数</a> 中，只要 <code>numPartitions_ == 1</code>，就不创建 <code>partitionFunction_</code>；到了 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L608-L621"><code>LocalPartition::addInput()</code></a>，<code>singlePartition</code> 直接命中 <code>0</code>（<code>RoundRobinPartitionFunction</code> 每整批轮询一个分区时同样走这条 <code>singlePartition.has_value()</code> 快路径），无需逐行拷贝或建索引缓冲区，整批 <code>RowVectorPtr</code> 零拷贝直接入队。</li>
+<li><strong>多队列拆批策略（<code>kRepartition</code>）</strong>：当某批输入分散到多个分区时，<code>LocalPartition</code> 提供两种写队列路径（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L540-L600"><code>populateAndEnqueuePartitions()</code></a>）：
+  <ul>
+  <li><strong>Dictionary 零拷贝包装模式（<code>singlePartitionBufferSize_ == 0</code>）</strong>：当下游分区数小于 <code>minLocalExchangePartitionCountToUsePartitionBuffer</code>，或 <code>eagerFlush(*planNode)</code> 检测到上游存在小规模 <code>Partial Limit</code>（<code>offset + count &lt; 10'000</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L80-L89"><code>LocalPlanner.cpp:80-89</code></a>）时，直接用 <code>indexBuffers</code> 把原输入列包成 <code>DictionaryVector</code> 立即入队，延迟最低。</li>
+  <li><strong>分区攒批拷贝模式（<code>singlePartitionBufferSize_ &gt; 0</code>）</strong>：当下游分区数较多时，每批只分到几行的小 Dictionary 会导致下游算子向量化效率暴跌且把整批大内存死死钉住；因此 <code>LocalPartition</code> 先拷贝进每分区的 <code>partitionBuffers_</code>，直到所有分区缓冲之和（字符串缓冲按非空分区数摊分）达到 <code>singlePartitionBufferSize_ * numPartitions_</code> 再统一刷出。</li>
+  </ul>
+</li>
+<li><strong>表写动态扩容（<code>scaleWriter == true</code>）</strong>：在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L142-L154"><code>createScaleWriterLocalPartition()</code></a> 中，如果底层是 <code>RoundRobinPartitionFunctionSpec</code>（无分区表写），创建 <code>ScaleWriterLocalPartition</code>；否则（分区表写）创建 <code>ScaleWriterPartitioningLocalPartition</code>，配合 <code>Task::createLocalExchangeQueuesLocked()</code> 挂载的 <code>SkewedPartitionRebalancer</code>，在吞吐或倾斜超过阈值时动态激活更多 <code>TableWriter</code> 线程，避免小数据量写出一堆碎文件。</li>
+</ul>
+
+<p><strong>共享字节级背压（<code>LocalExchangeMemoryManager</code>）</strong>：上游 <code>N</code> 个 <code>LocalPartition</code> 与下游 <code>M</code> 个 <code>LocalExchange</code> 之间存在 <code>M</code> 条 <code>LocalExchangeQueue</code>（每条对应一个下游 <code>Driver</code> 的 <code>ctx-&gt;partitionId</code>），但这 <code>M</code> 条队列<strong>共享同一个 <code>LocalExchangeMemoryManager</code> 实例</strong>（上限取 <code>maxLocalExchangeBufferSize</code>，默认 32 MB，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L3867-L3876"><code>Task.cpp:3867-3876</code></a>）：</p>
+
+<ol>
+<li>生产者调用 <code>LocalExchangeQueue::enqueue(input, inputBytes, &amp;future)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L125-L153"><code>LocalPartition.cpp:125-153</code></a>）：先入队并唤醒等待数据的消费者 <code>consumerPromises_</code>；同时调用 <code>memoryManager_-&gt;increaseMemoryUsage(future, inputBytes)</code>，一旦 <code>bufferedBytes_ &gt;= maxBufferSize_</code>，登记一个 <code>ContinuePromise</code> 并返回 <code>BlockingReason::kWaitForConsumer</code>。若单次 <code>addInput()</code> 往多个分区队列入队均触发背压，<code>LocalPartition::isBlocked()</code> 会用 <code>folly::collectAll(futures_)</code> 一次性等待全部水位回落（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L646-L656"><code>LocalPartition.cpp:646-656</code></a>）。</li>
+<li>消费者调用 <code>LocalExchangeQueue::next()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L168-L202"><code>LocalPartition.cpp:168-202</code></a>）：弹出队首批次后调用 <code>decreaseMemoryUsage(size)</code>；一旦 <code>bufferedBytes_ &lt; maxBufferSize_</code>，把积攒的 <code>promises_</code> 移出锁外批量 <code>setValue()</code>，唤醒所有被背压挂起的上游 <code>Driver</code>。同时把弹出的 <code>RowVectorPtr</code> 压入共享 <code>LocalExchangeVectorPool</code>，待下游消费完、引用计数回到 <code>1</code> 时供上游 <code>wrapChildren()</code> 原地复用外壳对象，减少重复堆分配。</li>
+</ol>
+
+<h2 id="ch3-intra-task-bridges-taxonomy">3. Task 内跨 Pipeline 桥接全景：四对原语、三种注册时机与外部源谱系</h2>
+
+<p>初看 Velox 的跨流水线通信，很容易产生一个直觉疑问：既然已经有了 <code>LocalExchangeQueue</code>，为什么还要单独造 <code>LocalMergeSource</code>、<code>MergeJoinSource</code> 和 <code>JoinBridge</code>？答案非常硬核：<strong>因为不同算子在数据有序性、内存工作集和同步语义上的物理需求完全冲突</strong>。</p>
+
+<p>以 <code>LocalMerge</code> 为例：假设上游 16 个 <code>Driver</code> 各自通过 <code>Partial OrderBy</code> 排好了一条有序流，下游 1 个 <code>LocalMerge</code> 用败者树（<code>TreeOfLosers</code>）做 16 路归并。如果把这 16 个生产者全部塞进 <code>LocalPartition(kGather)</code> 的 <strong>1 条共享 <code>LocalExchangeQueue</code></strong>，16 个线程并发 <code>enqueue()</code> 会把各自排好的有序批次彻底打散交错，下游从队列弹出来的是一锅乱序数据，归并算法的单调性前提瞬间破产！因此，<code>LocalMerge</code> 必须按<strong>每个生产者 Driver 独占 1 条有序 FIFO 队列</strong>来建桥（总数等于上游所有生产流水线的 <code>numTotalDrivers</code> 之和），绝不能按消费者数量建队列。</p>
+
+<figure class="blog-diagram" id="fig-bridges-taxonomy">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 3：Task 内四大跨 Pipeline 桥接原语全景对比">
+    <img src="/images/velox-local-planner/02-intra-task-bridges-taxonomy.svg" alt="四大跨 Pipeline 桥接全景对比：LocalPartition 与 LocalExchangeQueue、CallbackSink 与 LocalMergeSource、CallbackSink 与 MergeJoinSource、HashBuild 与 HashJoinBridge" loading="lazy">
+  </div>
+  <figcaption>图 3：Task 内四类跨 Pipeline 桥接器的物理结构与创建时机对照。注意队列数量维度的本质差异：<code>LocalExchangeQueue</code> 按<strong>消费者 Driver 数 <code>M</code></strong> 建槽，<code>LocalMergeSource</code> 按<strong>生产者 Driver 数 <code>N</code></strong> 建槽，<code>MergeJoinSource</code> 是严格 1-to-1 单槽握手门，<code>HashJoinBridge</code> 则是全量物化后的同步栅栏。</figcaption>
+</figure>
+
+<h3 id="sec3-1-complete-matrix">3.1 五类 Pipeline 边界与外部源统一谱系表</h3>
+
+<p>把 Task 内全部 5 类 Pipeline 切口（Pair A 到 Pair E）与面向 Task 外部的 4 类源算子放进同一张对照表，就能彻底消除所有 <code>XXSource</code> / <code>XXSink</code> / <code>XXBridge</code> 的命名混淆：</p>
+
+<div class="doc-table">
+<table>
+<thead>
+<tr>
+<th>边界类别</th>
+<th>上游 Sink 算子</th>
+<th>跨线共享媒介与数量</th>
+<th>下游消费算子（身份）</th>
+<th>并发度关系</th>
+<th>背压与启动控制</th>
+<th>共享对象创建时机（<code>Task.cpp</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Pair A：本地重分区 / 汇聚</strong><br>(<code>LocalPartitionNode</code>)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.h#L204"><code>LocalPartition</code></a> / <code>ScaleWriter*</code></td>
+<td><code>M</code> 条 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.h#L87"><code>LocalExchangeQueue</code></a> + 1 个共享 <code>LocalExchangeMemoryManager</code></td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.h#L168"><code>LocalExchange</code></a><br>（<code>SourceOperator</code>）</td>
+<td><code>N -&gt; M</code><br>（<code>kGather</code> 时 <code>M = 1</code>）</td>
+<td>无启动门控；共享原子字节水位（默认 32 MB）背压 <code>kWaitForConsumer</code></td>
+<td><strong>阶段 1（建 Driver 前）</strong>：<code>createSplitGroupStateLocked()</code> 扫描 <code>needsLocalExchange()</code> 预建 <code>M</code> 条队列；所有 Driver 建完后调 <code>noMoreLocalExchangeProducers()</code> 封口</td>
+</tr>
+<tr>
+<td><strong>Pair B：本地有序归并 / 混合并集</strong><br>(<code>LocalMergeNode</code> / <code>MixedUnionNode</code>)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/CallbackSink.h#L28"><code>CallbackSink</code></a><br>（带 <code>startedCb</code>）</td>
+<td><code>N</code> 条 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.cpp#L68"><code>LocalMergeSource</code></a>（每条为容量 <code>q</code> 的环形缓冲，默认 <code>q = 2</code>）</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Merge.h#L357"><code>LocalMerge</code></a> / <code>MixedUnion</code><br>（<code>SourceOperator</code>）</td>
+<td><code>N -&gt; 1</code><br>（消费端强单线程）</td>
+<td><strong>有 <code>startedCb</code> 懒启动门控</strong>（按轮激活 <code>K</code> 路）+ 环形队列满时批计数背压</td>
+<td><strong>阶段 2（生产者构造时）</strong>：每个 Producer 构造 <code>CallbackSink</code> 时调 <code>addLocalMergeSource()</code> 追加 1 条；消费端在运行期首次 <code>isBlocked()</code> 才调用 <code>getLocalMergeSources()</code> 一次性取齐</td>
+</tr>
+<tr>
+<td><strong>Pair C：归并连接右流</strong><br>(<code>MergeJoinNode</code> 右分支)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/CallbackSink.h#L28"><code>CallbackSink</code></a><br>（<code>startedCb = nullptr</code>）</td>
+<td>1 个 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.h#L62"><code>MergeJoinSource</code></a>（1 槽同步交接器）</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeJoin.cpp#L118"><code>MergeJoin</code></a><br>（普通 <code>Operator</code>，左流同链）</td>
+<td><code>1 -&gt; 1</code><br>（双端强单线程）</td>
+<td>无启动门控；每写入 1 批立即 <code>waitForConsumer()</code> 挂起，消费者取走后唤醒</td>
+<td><strong>阶段 2（消费者构造时）</strong>：依赖 Pre-order 顺序，消费端构造 <code>MergeJoin</code> 时先调 <code>createMergeJoinSource()</code>；随后右子树构造 <code>CallbackSink</code> 时调 <code>getMergeJoinSource()</code> 取出</td>
+</tr>
+<tr>
+<td><strong>Pair D：全量构表连接</strong><br>(<code>HashJoinNode</code> / <code>NLJ</code> / <code>Spatial</code> / <code>VectorSearch</code>)</td>
+<td><code>HashBuild</code> / <code>NestedLoopJoinBuild</code> / <code>SpatialJoinBuild</code></td>
+<td>1 个 <code>HashJoinBridge</code> / <code>NestedLoopJoinBridge</code>（同步栅栏 + 共享表）</td>
+<td><code>HashProbe</code> / <code>NestedLoopJoinProbe</code><br>（普通 <code>Operator</code>，左流同链）</td>
+<td><code>B -&gt; P</code><br>（彼此独立）</td>
+<td>非流式队列；Build 全员 <code>allPeersArrived()</code> 合并建表后通过 <code>setHashTable()</code> 一次性唤醒全部 Probe</td>
+<td><strong>阶段 1（建 Driver 前）</strong>：<code>createSplitGroupStateLocked()</code> 预建 Bridge；所有 Driver 建完后调 <code>bridge-&gt;start()</code> 开启</td>
+</tr>
+<tr>
+<td><strong>Pair E：Task 根输出</strong><br>（<code>driverFactories_[0]</code> 尾端）</td>
+<td>嵌入式 <code>CallbackSink</code>（<code>id="N/A"</code>）或分布式 <code>PartitionedOutput</code></td>
+<td>宿主进程 <code>Consumer</code> 回调，或全局 <code>OutputBufferManager</code> 序列化页缓冲</td>
+<td>宿主机调用方 / 远端 Task 的 <code>ExchangeClient</code></td>
+<td><code>P -&gt; 外部</code></td>
+<td>回调返回 <code>BlockingReason</code> 或 <code>OutputBufferManager</code> 字节水位背压</td>
+<td>根 <code>CallbackSink</code> 由 <code>makeOutputSinkSupplier(consumerSupplier)</code> 在 <code>LocalPlanner::plan()</code> 挂载；分布式场景 <code>consumerSupplier == nullptr</code>，由 <code>PartitionedOutputNode</code> 充当尾算子</td>
+</tr>
+<tr>
+<td><strong>对照：Task 外部输入源</strong><br>（<code>inputDriver == true</code>）</td>
+<td>无本地上游（Split 驱动）</td>
+<td>文件连接器 / <code>InMemoryExchangeClient</code> / <code>MergeExchangeSource</code> / 内存常量</td>
+<td><code>TableScan</code> / <code>Exchange</code> / <code>MergeExchange</code> / <code>Values</code>（均 <code>SourceOperator</code>）</td>
+<td>各自独立（<code>MergeExchange</code> 强制 1 线程）</td>
+<td>按 Split 异步拉取或等待 <code>Task::addSplit()</code></td>
+<td><code>ExchangeClient</code> 由 <code>Task</code> 按需创建；<code>MergeExchangeSource</code> 由 <code>MergeExchange::addMergeSources()</code> 收到远端 Task Split 后动态创建，每远端 Task 1 条</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="sec3-2-three-registration-timings">3.2 三套桥接注册时序：为什么 <code>Task::createDriversLocked()</code> 顺序不能乱</h3>
+
+<p>把上表最右侧一列串起来，就能看到 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1704-L1815"><code>Task::createSplitGroupStateLocked()</code> 与 <code>Task::createDriversLocked()</code></a> 之间严丝合缝的三阶段协作协议：</p>
+
+<ol>
+<li><strong>第一阶段：建 Driver 之前预分配（<code>createSplitGroupStateLocked</code>）</strong>。此时还没有任何 <code>Driver</code> 实例，<code>Task</code> 遍历全部 <code>driverFactories_</code>：看到 <code>factory-&gt;needsLocalExchange()</code>，就按<strong>消费者</strong>的 <code>factory-&gt;numDrivers</code> 建好 <code>M</code> 条 <code>LocalExchangeQueue</code>；看到 <code>needsHashJoinBridges()</code> 等，就建好所有 <code>JoinBridge</code>。这样后续建任何 Producer 或 Consumer 时都能直接按 <code>planNodeId</code> 拿到现成对象。</li>
+<li><strong>第二阶段：按 Pre-order（<code>pipeline = 0 .. numPipelines - 1</code>）逐厂实例化 Driver</strong>。由于消费者永远排在生产者前面：
+  <ul>
+  <li>对于 <code>MergeJoin</code>，<code>pipeline 0</code> 里的 <code>DriverFactory::createDriver()</code> 遇到 <code>MergeJoinNode</code> 时立即调用 <code>ctx-&gt;task-&gt;createMergeJoinSource()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L756-L760"><code>LocalPlanner.cpp:756-760</code></a>）；等循环走到右分支对应的 <code>pipeline k (k &gt; 0)</code> 构造 <code>CallbackSink</code> 时，<code>getMergeJoinSource()</code> 内的 <code>VELOX_CHECK(it != end())</code> 必然成立！</li>
+  <li>对于 <code>LocalMerge</code>，消费端 <code>LocalMerge</code> 构造函数<strong>并不急着拉取源列表</strong>；等循环走到后面的生产流水线时，每一个 Producer Driver 在构造末尾 <code>CallbackSink</code> 时调用 <code>ctx-&gt;task-&gt;addLocalMergeSource()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L181-L185"><code>LocalPlanner.cpp:181-185</code></a>），把属于自己的那条 <code>LocalMergeSource</code> 塞进 <code>splitGroupStates_[splitGroupId].localMergeSources[planNodeId]</code> 向量里。不管上游是 1 条 16 并发的流水线，还是 16 条各 1 并发的子流水线，全部 <code>Driver</code> 创建完毕时，这个向量里不多不少正好集齐 <code>N</code> 条源队列。</li>
+  <li>对于 <code>LocalPartition</code>，每个生产者构造时对全部 <code>M</code> 条队列调用 <code>queue-&gt;addProducer()</code>（<code>pendingProducers_++</code>）。</li>
+  </ul>
+</li>
+<li><strong>第三阶段：全员建毕后的统一封口与发令</strong>。循环一结束，<code>Task::createDriversLocked()</code> 立刻调用 <code>noMoreLocalExchangeProducers(splitGroupId)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1785"><code>Task.cpp:1785</code></a>），锁定所有 <code>LocalExchangeQueue</code> 的生产者总数（否则消费者永远不知道 <code>pendingProducers_ == 0</code> 是“全结束”还是“还有生产者未注册”）；接着对所有 <code>JoinBridge</code> 调用 <code>bridge-&gt;start()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1807-L1812"><code>Task.cpp:1807-1812</code></a>）；最后在 <code>Task::createAndStartDrivers()</code> 持锁一次性把所有 <code>Driver</code> 推进线程池！</li>
+</ol>
+
+<div class="lp-warn">
+<p><strong>为什么还要有 <code>planNodeBoundary()</code> 统计边界标记？</strong>因为 <code>LocalPartitionNode</code>、<code>LocalMergeNode</code>、<code>MergeJoinNode</code> 这些跨线节点在运行时都被拆成了“上游 Sink + 下游 Source/Probe”两个共享同一 <code>planNodeId</code> 的算子。如果不做区分，<code>Task::toPlanStats()</code> 汇总节点吞吐时就会把同一批数据统计两遍！因此 Velox 给 <code>Operator</code> 设计了 <code>planNodeBoundary()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Operator.h#L376-L378"><code>Operator.h:376-378</code></a>）：上游的 <code>LocalPartition</code> 和馈送 <code>LocalMerge</code>/<code>MergeJoin</code> 的 <code>CallbackSink</code> 标记为 <code>Boundary::kInput</code>（只计入节点输入统计），下游的 <code>LocalExchange</code> 和 <code>LocalMerge</code> 标记为 <code>Boundary::kOutput</code>（只计入节点输出统计），从而让 EXPLAIN ANALYZE 里的行计数丝毫不差。</p>
+</div>
+
+<h2 id="ch4-callbacksink-lazy-start">4. CallbackSink 怎么 start？揭秘 Driver 逆序 isBlocked 与 MergeSource 懒启动协议</h2>
+
+<p>读懂了第 3 章的最后一步，一个尖锐的工程矛盾立刻浮出水面：<strong><code>Task::createAndStartDrivers()</code> 是一股脑把全部流水线的所有 <code>Driver</code> 同时 <code>Driver::enqueue()</code> 进线程池的</strong>。假设一个查询有 <code>N = 64</code> 路并发的 <code>TableScan -&gt; Partial OrderBy -&gt; CallbackSink</code> 喂给下游的 <code>LocalMerge</code>，并且我们配了 <code>local_merge_max_num_merge_sources = K = 8</code>，希望通过 <a href="/2026/01/18/velox-multi-round-local-merge/">Multi-Round LocalMerge</a> 把同时活跃的排序工作集压在 8 路以内。如果 64 个生产者 <code>Driver</code> 刚上线程就各自开始拉 Split、读 Parquet、把 64 份数据全塞进 <code>OrderBy</code> 内存排序缓冲区，即便 <code>LocalMerge</code> 只消费前 8 条队列，第 9 到 64 号生产者照样会在把第一批结果推给 <code>CallbackSink</code> 之前就把整个节点的内存打爆 OOM！</p>
+
+<p>为了在<strong>不让 <code>TableScan</code> 和 <code>OrderBy</code> 感知任何归并分轮逻辑</strong>的前提下，把第 <code>K .. N-1</code> 号生产者死死拦在“读第 1 行数据之前”，Velox 设计了一套跨组件懒启动握手协议。很多读者初看代码容易把几个带 <code>start</code> / <code>started</code> 字样的方法搅混，先在这里一刀切清：</p>
+
+<h3 id="sec4-1-disambiguate-starts">4.1 彻底区分三组容易混淆的“启动”概念</h3>
+
+<ol>
+<li><strong><code>Operator::initialize()</code>（算子一次性内存初始化，不是 <code>start()</code>）</strong>：核对 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Operator.h#L270"><code>Operator.h:270</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Driver.cpp#L346-L354"><code>Driver::initializeOperators()</code></a>，<code>Operator</code> 基类并<strong>没有</strong> <code>start()</code> 虚方法，只有 <code>initialize()</code>。它在每条 <code>Driver</code> 首次进入 <code>runInternal()</code> 时从 <code>op[0]</code> 到 <code>op[K-1]</code> 各调用一次，用于做那些不能放在构造函数里的动作（因为构造发生在 <code>Task</code> 持锁期间，不能向 <code>MemoryPool</code> 申请内存以免死锁仲裁器）。注意 <code>TableScan::initialize()</code> 不会发 I/O，<code>OrderBy::initialize()</code> 不会分配排序行存，<code>LocalMerge::initialize()</code> 也只是重置计时器（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Merge.cpp#L69-L72"><code>Merge.cpp:69-72</code></a>）。</li>
+<li><strong><code>MergeSource::start()</code>（消费端发令枪：打开某一路生产者的门闸）</strong>：位于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.h#L33"><code>MergeSource.h:33</code></a>。由消费者 <code>LocalMerge</code> 在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Merge.cpp#L89"><code>Merge::isBlocked()</code></a> -&gt; <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Merge.cpp#L179-L215"><code>maybeStartNextMergeSourceGroup()</code></a> 里按轮调用（<code>MixedUnion</code> 则在 <code>isBlocked() -&gt; startSources()</code> 里一次性启动全部源，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MixedUnion.cpp#L52-L60"><code>MixedUnion.cpp:52-60</code></a>）。调用它只会把对应 <code>LocalMergeSourceQueue::started_</code> 置 <code>true</code> 并唤醒挂在上面的 <code>producerPromises_</code>。</li>
+<li><strong><code>MergeSource::started(ContinueFuture*)</code> + <code>CallbackSink::startedCb_</code>（生产端门禁卡：未获令即挂起）</strong>：位于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.h#L37"><code>MergeSource.h:37</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/CallbackSink.cpp#L49-L60"><code>CallbackSink.cpp:49-60</code></a>。在 <code>LocalPlanner.cpp:203-205</code> 的 <code>makeMergeSinkSupplier()</code> 中，<code>LocalPlanner</code> 把 <code>[mergeSource](ContinueFuture* future) { return mergeSource-&gt;started(future); }</code> 作为 <code>startedCb_</code> 注入上游末尾的 <code>CallbackSink</code>。</li>
+</ol>
+
+<h3 id="sec4-2-sink-first-handshake">4.2 关键拼图：为什么 <code>CallbackSink</code> 在流水线最尾端，却能拦住最开头的 <code>TableScan</code>？</h3>
+
+<p>这套拦截机制之所以能够成立，依赖一条调度不变量：<strong><code>CallbackSink</code> 排在生产者 <code>Driver</code> 的最后一个槽位（<code>operators_.size() - 1</code>），但 <code>Driver::runInternal()</code> 每次推进循环都是“从尾到头（Sink -&gt; Source）”逆序扫描的！</strong></p>
+
+<figure class="blog-diagram" id="fig-lazy-start">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 4：CallbackSink 懒启动协议与 Driver 逆序 isBlocked 门控时序">
+    <img src="/images/velox-local-planner/04-callbacksink-mergesource-lazy-start.svg" alt="CallbackSink 懒启动四泳道时序图：展示 LocalMerge Consumer、LocalMergeSource 状态机、Round 1 生产者与 Round 2 生产者如何在 Driver 逆序轮询下实现零内存挂起与分轮唤醒" loading="lazy">
+  </div>
+  <figcaption>图 4：<code>CallbackSink</code> 与 <code>LocalMergeSource</code> 的四泳道交互时序。T1 时刻所有生产者同时进入 <code>Driver::runInternal()</code>，由于循环起点是 <code>i = operators_.size() - 1</code>，未获放行的 Round 2 生产者在第 1 步 <code>CallbackSink::isBlocked()</code> 即触发 <code>kWaitForConsumer</code> 离线程休眠，<code>i</code> 根本没有机会递减到 <code>OrderBy</code> 或 <code>TableScan</code>。</figcaption>
+</figure>
+
+<p>对照三处源码，逐行跟踪 <strong>Round 2 生产者 <code>Driver #K</code></strong> 从入队线程到被 Round 2 唤醒的完整状态跃迁：</p>
+
+<div class="code-label">1. velox/exec/Driver.cpp:621-677 &amp; 1462-1467 — 逆序起点与 Sink-First isBlocked</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="built_in">initializeOperators</span>();
+<span class="type">int32_t</span> startingOperator = <span class="built_in">getStartingOperator</span>(); <span class="comment">// 默认返回 operators_.size() - 1 (Sink!)</span>
+...
+<span class="keyword">for</span> (;;) {
+  <span class="keyword">for</span> (<span class="type">int32_t</span> i = startingOperator; i &gt;= <span class="number">0</span>; --i) {
+    <span class="keyword">auto</span>* op = operators_[i].<span class="built_in">get</span>();
+    curOperatorId_ = i;
+    ...
+    <span class="built_in">CALL_OPERATOR</span>(blockingReason_ = op-&gt;<span class="built_in">isBlocked</span>(&amp;future), op, curOperatorId_, kOpMethodIsBlocked);
+    <span class="keyword">if</span> (blockingReason_ != BlockingReason::kNotBlocked) {
+      <span class="keyword">return</span> <span class="built_in">blockDriver</span>(self, i, std::<span class="built_in">move</span>(future), blockingState, guard); <span class="comment">// 立即离线程挂起！</span>
+    }
+    <span class="comment">// 只有 i == operators_.size() - 1 的 CallbackSink 返回 kNotBlocked，循环才会 --i 走向 OrderBy / TableScan</span>
+  }
+}</code></pre>
+
+<div class="code-label">2. velox/exec/CallbackSink.cpp:49-60 — 一次性 startedCb_ 门禁与背压复用</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function">BlockingReason <span class="title">CallbackSink::isBlocked</span><span class="params">(ContinueFuture* future)</span> </span>{
+  <span class="keyword">if</span> (startedCb_ != <span class="literal">nullptr</span>) {
+    blockingReason_ = <span class="built_in">startedCb_</span>(&amp;future_); <span class="comment">// 仅首次调用！触发 LocalMergeSource::started()</span>
+    startedCb_ = <span class="literal">nullptr</span>;                   <span class="comment">// 立刻清空，之后不再重查启动门控</span>
+  }
+  <span class="keyword">if</span> (blockingReason_ != BlockingReason::kNotBlocked) {
+    *future = std::<span class="built_in">move</span>(future_);
+    blockingReason_ = BlockingReason::kNotBlocked;
+    <span class="keyword">return</span> BlockingReason::kWaitForConsumer;
+  }
+  <span class="keyword">return</span> BlockingReason::kNotBlocked;
+}</code></pre>
+
+<div class="code-label">3. velox/exec/MergeSource.cpp:112-125 &amp; 166-186 — 状态机门控与锁外唤醒</div>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">LocalMergeSourceQueue::start</span><span class="params">(ScopedPromiseNotification&amp; notification)</span> </span>{
+  <span class="built_in">VELOX_CHECK</span>(!started_);
+  started_ = <span class="literal">true</span>;
+  <span class="built_in">notifyProducers</span>(notification); <span class="comment">// 移入 RAII 对象的 promises_，出写锁后统一 setValue()</span>
+}
+
+<span class="function">BlockingReason <span class="title">LocalMergeSourceQueue::started</span><span class="params">(ContinueFuture* future)</span> </span>{
+  <span class="keyword">if</span> (started_) {
+    <span class="keyword">return</span> BlockingReason::kNotBlocked; <span class="comment">// 若消费端已先一步 start()，零挂起直接放行</span>
+  }
+  producerPromises_.<span class="built_in">emplace_back</span>(<span class="string">"LocalMergeSourceQueue::started"</span>);
+  *future = producerPromises_.<span class="built_in">back</span>().<span class="built_in">getSemiFuture</span>();
+  <span class="keyword">return</span> BlockingReason::kWaitForConsumer;
+}</code></pre>
+
+<p>把这三段代码拼合起来，整套时序严丝合缝且完全免于竞态：</p>
+
+<ul>
+<li><strong>Step 1（T1，生产者抢先上线程）</strong>：<code>Driver #K</code> 在线程池拿到 CPU，跑完轻量级 <code>initializeOperators()</code> 后，<code>for</code> 循环从 <code>i = operators_.size() - 1</code>（即 <code>CallbackSink</code>）起步。首次调用 <code>CallbackSink::isBlocked(&amp;future)</code> 时，<code>startedCb_</code> 非空，立刻调用 <code>LocalMergeSource::started(&amp;future_)</code> 并把 <code>startedCb_</code> 置空（<strong>one-shot 一次性门禁</strong>）。</li>
+<li><strong>Step 2（T1 -&gt; T3，零内存休眠）</strong>：此时 <code>LocalMerge</code> 的 <code>maybeStartNextMergeSourceGroup()</code> 只激活了 <code>sources_[0..K-1]</code>，因此 <code>sources_[K]</code> 里的 <code>started_ == false</code>。<code>started()</code> 创建 <code>ContinuePromise</code> 存入 <code>producerPromises_</code> 并返回 <code>kWaitForConsumer</code>；<code>CallbackSink::isBlocked()</code> 把 <code>future_</code> 移交给 <code>Driver</code>；<code>Driver::runInternal()</code> 立刻命中 <code>blockDriver()</code> 返回 <code>StopReason::kBlock</code>，交由 <code>BlockingState::setResume()</code> 挂回调并释放线程。<strong>整个过程中 <code>i</code> 连一次 <code>--i</code> 都没执行过，<code>OrderBy</code> 没分配 1 字节排序缓冲，<code>TableScan</code> 没打开 1 个 Parquet 文件句柄！</strong></li>
+<li><strong>Step 3（竞态对称性）</strong>：对于 Round 1 的 <code>Driver #0..K-1</code>，如果消费端 <code>LocalMerge::isBlocked()</code> 先于生产者执行 <code>source-&gt;start()</code>，写锁保护的 <code>started_</code> 已为 <code>true</code>，生产者随后调用 <code>started()</code> 看到 <code>started_ == true</code> 直接返回 <code>kNotBlocked</code>，零上下文切换继续往 <code>--i</code> 推进到 <code>OrderBy</code> 与 <code>TableScan</code>；如果生产者先到达，则先挂进 <code>producerPromises_</code>，几微秒后消费端 <code>start()</code> 把它唤醒，两种调度交错等价安全。</li>
+<li><strong>Step 4（T4，Round 2 精准唤醒与锁外通知）</strong>：当 Round 1 的 <code>0..K-1</code> 路全部耗尽 EOF 并由 <code>LocalMerge</code> 归并写完第一组落盘文件 <code>G0</code> 后，<code>finishMergeSourceGroup()</code> 置空 <code>sourceMerger_</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Merge.cpp#L129-L144"><code>Merge.cpp:129-144</code></a>）。下一轮循环 <code>Merge::isBlocked()</code> 再次进入 <code>maybeStartNextMergeSourceGroup()</code>，对 <code>sources_[K..2K-1]</code> 逐个调用 <code>source-&gt;start()</code>。所有待通知的 <code>ContinuePromise</code> 先转移到栈上的 <code>ScopedPromiseNotification</code>，<strong>在 <code>queue_.withWLock(...)</code> 释放写锁后</strong>才在析构函数里执行 <code>promise.setValue()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.cpp#L35-L39"><code>MergeSource.cpp:35-39</code></a>），避免在持队列锁时同步触发 <code>BlockingState::setResume() -&gt; Driver::enqueue()</code> 拿 <code>Task::mutex_</code> 引发锁序反转死锁。</li>
+<li><strong>Step 5（唤醒后直接切入数据面背压）</strong>：<code>Driver #K</code> 被重新排入线程池，再次从 <code>i = operators_.size() - 1</code> 进 <code>CallbackSink::isBlocked()</code>。由于 <code>startedCb_</code> 早在 Step 1 被清空且 <code>blockingReason_</code> 已归位 <code>kNotBlocked</code>，这次直接通过！循环顺利 <code>--i</code> 进入 <code>OrderBy</code> 与 <code>TableScan</code> 开始干活。此后每当 <code>CallbackSink::addInput()</code> 调 <code>enqueue()</code> 把容量为 <code>2</code> 的 <code>boost::circular_buffer</code> 塞满时（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.cpp#L179-L184"><code>MergeSource.cpp:179-184</code></a>），<code>blockingReason_</code> 再次变为 <code>kWaitForConsumer</code>，复用完全相同的 <code>CallbackSink::isBlocked()</code> 分支挂起生产者，直到 <code>LocalMerge::SourceStream::fetchMoreData()</code> 消费腾出槽位。</li>
+</ul>
+
+<div class="lp-note">
+<p><strong>与《Multi-Round LocalMerge》的接缝复用</strong>：同时看看另外两个复用 <code>MergeSource</code> 的角色。<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Merge.cpp#L594-L605"><code>SpillMerger::createMergeSources()</code></a> 在 Phase 2 并行回读落盘文件组时，直接复用了 <code>MergeSource::createLocalMergeSource(queueSize)</code>，并在建完后立刻对全部 <code>G</code> 条源调 <code>source-&gt;start()</code>，让异步 <code>spillExecutor</code> 读线程一启动就畅通无阻地 <code>enqueue()</code>（否则 <code>LocalMergeSourceQueue::enqueue()</code> 里的 <code>VELOX_CHECK(started_)</code> 会直接断言失败）；而远端网络归并使用的 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.cpp#L234-L238"><code>MergeExchangeSource</code></a> 走的是 <code>InMemoryExchangeClient</code> 拉模式，其 <code>start()</code> 是空实现、<code>started()</code> 直接 <code>VELOX_NYI()</code>。</p>
+</div>
+
+<h2 id="ch5-e2e-walkthroughs">5. 两组端到端源码级推演：多 Pipeline 复杂查询与 MergeJoin vs LocalMerge 对照</h2>
+
+<p>为了把前面四章的切分规则、并发度计算、桥接注册与运行态门控彻底钉死，我们用两条具象查询做代码级端到端走查。</p>
+
+<h3 id="sec5-1-walkthrough-1">5.1 推演一：单 Task 多阶段并行度跳变 + HashJoin + Multi-Round LocalMerge</h3>
+
+<div class="lp-example">
+<p><strong>追踪查询（单 Task 物理片段，<code>Task::start(maxDrivers=16)</code>，<code>maxLocalExchangePartitionCount=8</code>，<code>localMergeMaxNumMergeSources=4</code>，嵌入式 <code>consumerSupplier</code> 非空）</strong></p>
+<pre><code class="language-sql">SELECT o.region, d.tier, SUM(o.amount) AS total_amt
+FROM orders o JOIN dim_region d ON o.region = d.region
+WHERE o.status = 'PAID'
+GROUP BY o.region, d.tier
+ORDER BY total_amt DESC;</code></pre>
+<p>物理 <code>PlanFragment</code> 自底向上结构为：<code>TableScan(orders) -&gt; Filter -&gt; Project -&gt; PartialAgg -&gt; LocalPartition(kRepartition, hash(region)) -&gt; FinalAgg -&gt; HashJoin(Build: TableScan(dim_region)) -&gt; PartialOrderBy -&gt; LocalMerge(total_amt DESC)</code>（假设 <code>dim_region</code> 分片配置了并发上限或小表 4 并发）。</p>
+</div>
+
+<figure class="blog-diagram" id="fig-e2e-trace">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 5：端到端单 Task 多 Pipeline 实例化与三类跨线桥接蓝图">
+    <img src="/images/velox-local-planner/05-e2e-multi-pipeline-query-trace.svg" alt="单 Task 4 条流水线 29 个 Driver 与三类跨线桥接（8 条 LocalExchangeQueue、1 个 HashJoinBridge、8 条 LocalMergeSource）的完整实例化与连接拓扑" loading="lazy">
+  </div>
+  <figcaption>图 5：追踪查询经过 <code>LocalPlanner::plan()</code> 与 <code>Task::createDriversLocked()</code> 后在单个 <code>Task</code> 内实例化的 4 条流水线（共 29 个 <code>Driver</code>）与 3 类内存桥接。建厂与实例化顺序严格遵循 <code>P0 -&gt; P1 -&gt; P2 -&gt; P3</code>（DFS Pre-order），而运行期数据流向为 <code>P2 / P3 -&gt; P1 -&gt; P0</code>。</figcaption>
+</figure>
+
+<p>逐步跟踪 <code>LocalPlanner::plan()</code> 与 <code>Task::createDriversLocked()</code> 的精确执行轨迹：</p>
+
+<ol>
+<li><strong>步骤 1：<code>DriverAdapter::inspect()</code> 预检</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L405-L409"><code>LocalPlanner.cpp:405-409</code></a>）：若有全局注册的 <code>DriverAdapter</code>（例如 GPU cuDF 加速适配器或自定义监控适配器），先逐一通知 <code>adapter.inspect(planFragment)</code>。</li>
+<li><strong>步骤 2：<code>detail::plan()</code> 递归切分（Pre-order 生成 4 厂）</strong>：
+  <ul>
+  <li><strong><code>P0</code>（<code>driverFactories_[0]</code>，<code>outputDriver=true</code>）</strong>：入口为 <code>LocalMergeNode</code>，挂接根 <code>makeOutputSinkSupplier(consumerSupplier)</code>。遇到 <code>LocalMergeNode</code>，<code>mustStartNewPipeline</code> 返回 <code>true</code>，切出 <code>P1</code>。<code>P0.planNodes = [LocalMergeNode]</code>，因 <code>LocalMergeNode::requiresSingleThread() == true</code>，算出 <code>numDrivers = 1</code>。</li>
+  <li><strong><code>P1</code>（<code>driverFactories_[1]</code>）</strong>：收到 <code>LocalMergeNode</code> 的 <code>makeMergeSinkSupplier(localMerge, supportsDrain=false)</code> 作为末尾 Sink。向下依次不切地穿过 <code>PartialOrderByNode</code>、<code>HashJoinNode</code>（走 <code>sources[0]</code>）、<code>FinalAggNode</code>，抵达 <code>LocalPartitionNode(kRepartition)</code> 时 <code>mustStartNewPipeline</code> 返回 <code>true</code>，先递归左子切出 <code>P2</code>！随后回溯到 <code>HashJoinNode</code> 的 <code>sources[1]</code>，因 <code>sourceId == 1 != 0</code> 切出 <code>P3</code>。最终 <code>P1.planNodes = [LocalPartitionNode, FinalAggNode, HashJoinNode, PartialOrderByNode]</code>，受 <code>maxLocalExchangePartitionCount = 8</code> 封顶，算出 <code>numDrivers = 8</code>。</li>
+  <li><strong><code>P2</code>（<code>driverFactories_[2]</code>，<code>inputDriver=true</code>）</strong>：收到 <code>LocalPartitionNode</code> 的 <code>LocalPartition</code> 工厂。一路下探到 <code>TableScan(orders)</code>（叶子），<code>P2.planNodes = [TableScan(orders), Filter, Project, PartialAgg]</code>。所有节点均可并行，算出 <code>numDrivers = 16</code>。建 <code>Driver</code> 时 <code>Filter + Project</code> 自动融合为一个 <code>FilterProject</code> 算子。</li>
+  <li><strong><code>P3</code>（<code>driverFactories_[3]</code>，<code>inputDriver=true</code>）</strong>：收到 <code>HashJoinNode</code> 的 <code>HashBuild</code> 工厂，<code>P3.planNodes = [TableScan(dim_region)]</code>，设其 <code>numDrivers = 4</code>。</li>
+  </ul>
+</li>
+<li><strong>步骤 3：<code>Task::createSplitGroupStateLocked()</code> 预建桥接</strong>：扫描 <code>P1</code> 发现 <code>needsLocalExchange()</code> 且 <code>P1.numDrivers == 8</code>，于是创建 <strong>8 条 <code>LocalExchangeQueue</code></strong>（共享 1 个 32 MB <code>LocalExchangeMemoryManager</code> 与 1 个 <code>LocalExchangeVectorPool</code>）；同时发现 <code>P1.needsHashJoinBridges()</code> 包含 <code>HashJoinNode</code>，创建 <strong>1 个 <code>HashJoinBridge</code></strong>。</li>
+<li><strong>步骤 4：<code>Task::createDriversLocked()</code> 按 <code>P0 -&gt; P1 -&gt; P2 -&gt; P3</code> 建 29 个 <code>Driver</code></strong>：
+  <ul>
+  <li>建 <code>P0</code>（1 个 Driver）：<code>[LocalMerge, Root CallbackSink]</code>；</li>
+  <li>建 <code>P1</code>（8 个 Driver，<code>partitionId = 0..7</code>）：每个 Driver 包含 <code>[LocalExchange(partitionId), FinalAgg, HashProbe, PartialOrderBy, Merge CallbackSink]</code>，期间 8 次调用 <code>addLocalMergeSource()</code>，在 Task 中注册出 <strong>8 条 <code>LocalMergeSource</code></strong>（每条初始 <code>started_ = false</code>）；</li>
+  <li>建 <code>P2</code>（16 个 Driver）：每个包含 <code>[TableScan, FilterProject, PartialAgg, LocalPartition(8)]</code>，每个 <code>LocalPartition</code> 向全部 8 条 <code>LocalExchangeQueue</code> 调用 <code>addProducer()</code>（每条队列 <code>pendingProducers_ = 16</code>）；</li>
+  <li>建 <code>P3</code>（4 个 Driver）：每个包含 <code>[TableScan, HashBuild]</code>；</li>
+  <li>若存在 <code>DriverAdapter</code>，在每个 <code>Driver</code> 构造末尾（<code>driver-&gt;isAdaptable_ == true</code>）执行 <code>adapter.adapt(*this, *driver)</code>，可通过 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L807-L833"><code>DriverFactory::replaceOperators()</code></a> 原位替换算子区间并重编 <code>operatorId</code>，之后锁死 <code>isAdaptable_ = false</code>；</li>
+  <li>最后调用 <code>noMoreLocalExchangeProducers()</code> 与 <code>HashJoinBridge::start()</code>，全员入队线程池。</li>
+  </ul>
+</li>
+<li><strong>步骤 5：运行态联动</strong>：<code>P0</code> 的 <code>LocalMerge</code> 仅激活 <code>P1</code> 的前 4 个 Driver（<code>0..3</code>），<code>P1</code> 的后 4 个 Driver（<code>4..7</code>）立刻在末尾 <code>CallbackSink::isBlocked()</code> 上零内存休眠；<code>P3</code> 的 4 个 <code>HashBuild</code> 建完哈希表后唤醒 <code>P1</code> 活跃的 4 个 <code>HashProbe</code>；<code>P2</code> 的 16 个扫描线程受 <code>LocalExchangeMemoryManager</code> 32 MB 背压限速（因为下游 <code>Q4..Q7</code> 对应的消费 Driver 还在休眠，一旦积压满 32 MB，上游扫描自动减速而不爆内存！）；等 Round 1 落盘完毕，<code>LocalMerge</code> 唤醒 <code>P1[4..7]</code>，<code>Q4..Q7</code> 迅速抽干并解除上游背压，跑完 Round 2 后由 <code>SpillMerger</code> 产出最终全局有序流交回根 <code>CallbackSink</code>。</li>
+</ol>
+
+<h3 id="sec5-2-walkthrough-2">5.2 推演二：<code>MergeJoin + MergeJoinSource</code> vs <code>LocalMerge + LocalMergeSource</code></h3>
+
+<p>同是用 <code>CallbackSink</code> 搭桥，为什么 <code>MergeJoin</code> 不用 <code>LocalMergeSource</code>，反而单独写了一个 <code>MergeJoinSource</code>？逐项对比两者的源码（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L286-L310"><code>LocalPlanner.cpp:286-310</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.cpp#L343-L419"><code>MergeSource.cpp:343-419</code></a>）就能一眼看穿设计意图：</p>
+
+<ul>
+<li><strong>左流是否切分</strong>：<code>LocalMergeNode</code> 在 <code>mustStartNewPipeline()</code> 中对<strong>全部</strong>子源返回 <code>true</code>，所以 <code>LocalMerge</code> 本身是无 <code>addInput()</code> 的 <code>SourceOperator</code>；而 <code>MergeJoinNode</code> 未被特判，只命中末尾的 <code>return sourceId != 0</code>，因此<strong>左输入（<code>sources[0]</code>）留在原流水线直接通过 <code>MergeJoin::addInput()</code> 喂入</strong>，只有右输入（<code>sources[1]</code>）被切到独立流水线！</li>
+<li><strong>并发度与桥接基数</strong>：<code>LocalMerge</code> 的上游可以是 <code>N</code> 路并发（1 厂 <code>N</code> Driver 或多厂合计 <code>N</code> Driver），因此需要 <code>N</code> 条 <code>LocalMergeSource</code>；而 <code>MergeJoin</code> 自己和右分支被 <code>MergeJoinNode::requiresSingleThread()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.h#L3809"><code>PlanNode.h:3809</code></a>）与 <code>maxDriversForConsumer()</code> 双重锁死为 <strong>1-to-1 单线程</strong>，如果右表物理上来自多并发 <code>TableScan</code>，计划器必须先在右子树顶部插入 <code>LocalMerge</code> 或 <code>LocalPartition(kGather)</code> 汇聚成单路有序流，再喂给 <code>MergeJoin</code>。</li>
+<li><strong>无 <code>startedCb</code>，但有更严的“1 槽锁步（Lockstep）”背压</strong>：构造 <code>MergeJoin</code> 右侧 <code>CallbackSink</code> 时传入 <code>startedCb = nullptr</code>（无需分轮启动，因为总共就 1 个右表生产者）。但看 <code>MergeJoinSource::enqueue()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeSource.cpp#L399-L402"><code>MergeSource.cpp:399-402</code></a>）：它内部没有环形队列，只有单个 <code>RowVectorPtr data</code> 槽位，每次 <code>enqueue()</code> 写入 1 批后<strong>无条件调用 <code>waitForConsumer(future)</code> 返回 <code>kWaitForConsumer</code></strong>，直到 <code>MergeJoin::getNextFromRightSide()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/MergeJoin.cpp#L1172-L1185"><code>MergeJoin.cpp:1172-1185</code></a>）调 <code>rightSource_-&gt;next()</code> 取走该批并触发 <code>producerPromise_</code>，右表生产者才能继续生产下一批。此外，一旦左表提前耗尽或连接键已越界，<code>MergeJoin::close()</code> 调用 <code>rightSource_-&gt;close()</code> 把 <code>state.atEnd = true</code> 并唤醒生产者，右表 <code>enqueue()</code> 发现 <code>state.atEnd</code> 后直接丢弃剩余数据返回，避免消费者提前结束导致右表永久挂死。</li>
+</ul>
+
+<h2 id="ch6-architecture-critique">6. 深模块与接缝四把标尺评析：为什么这套设计既克制又有明确边界</h2>
+
+<p>跳出单行源码，用“深模块（Deep Module）”与“接缝（Seam）”四把工程标尺来审视 <code>LocalPlanner + CallbackSink + MergeSource / LocalExchangeQueue</code> 这一整组抽象，能清楚看到它做得最克制的地方，以及当前版本（<code>c8cc57ab9602</code>）依然存在的真实边界与演进约束。</p>
+
+<h3 id="sec6-1-four-rulers">6.1 四把标尺逐项复盘</h3>
+
+<ol>
+<li><strong>模块深度与窄接口（Depth &amp; Narrow Interface）</strong>：
+  <ul>
+  <li><code>LocalPlanner</code> 对外暴露的公共主入口只有 1 个静态方法 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.h#L27-L32"><code>LocalPlanner::plan()</code></a>（外加 2 个服务 Grouped Execution 的静态辅助函数），调用方 <code>Task</code> 只需传入不可变 <code>PlanFragment</code>、可选 <code>ConsumerSupplier</code>、<code>QueryConfig</code> 与 <code>maxDrivers</code>，就能收回整套切分完毕、并发度定型、首尾与混合 Bridge 全部标定好的 <code>DriverFactory</code> 列表。</li>
+  <li><code>CallbackSink</code> 只有 70 行实现代码（<code>CallbackSink.cpp</code>），却把“根回调输出”、“<code>LocalMerge</code> 懒门控生产”、“<code>MixedUnion</code> Barrier Drain 生产”和“<code>MergeJoin</code> 单槽右流生产”四种完全不同的跨线输出协议，全部折进了标准 <code>Operator</code> 的 <code>addInput / isBlocked / getOutput / noMoreInput</code> 窄接口里，<code>Driver</code> 主调度循环里连一行 <code>if (isLocalMergeProducer)</code> 都不需要写。</li>
+  </ul>
+</li>
+<li><strong>接缝选址与双适配器验证（Seam Placement &amp; &gt;= 2 Adapters）</strong>：
+  <ul>
+  <li><code>MergeSource</code> 接缝切在“有序批次流提供方”与“<code>TreeOfLosers</code> 多路归并引擎”之间，背后真实存在两个结构迥异的适配器：内存级有界环形缓冲 <strong><code>LocalMergeSource</code></strong>（同时服务本地跨 Pipeline 归并与 <code>SpillMerger</code> 落盘回读）以及跨节点网络拉取 <strong><code>MergeExchangeSource</code></strong>（包装 <code>InMemoryExchangeClient</code> 与反序列化流）。两套适配器共享一套 <code>Merge</code> / <code>SourceMerger</code> / <code>SourceStream</code> 归并核心，是经得起检验的真接缝。</li>
+  <li><code>CallbackSink</code> 的两枚回调槽（<code>consumeCb_</code> + 可选 <code>startedCb_</code>）更是支撑了 <strong>4 类真实调用方</strong>（Root Consumer、<code>LocalMerge</code>、<code>MixedUnion</code>、<code>MergeJoin</code>），不存在“为假想扩展提前抽象”的浅接口浪费。</li>
+  </ul>
+</li>
+<li><strong>删除测试与 <code>Driver::runInternal</code> 逆序不变量（The Deletion Test）</strong>：
+  <ul>
+  <li>试想如果删掉 <code>CallbackSink::startedCb_</code>，或者把 <code>Driver::runInternal()</code> 改成“从 <code>TableScan</code> 正序往 <code>CallbackSink</code> 推”：要实现 Multi-Round LocalMerge 的零内存延迟启动，就必须在所有上游源算子（<code>TableScan</code>、<code>Values</code>、<code>Exchange</code>、<code>LocalExchange</code> 等十余个类）里全部侵入式塞进门控等待逻辑，或者在每条生产链最开头额外插入一个专用的 <code>WaitForStartOperator</code>。正因为 <code>Driver</code> 本身坚持“消费者优先、逆序 <code>isBlocked</code> 排空下游”的调度不变量，<code>CallbackSink</code> 在链尾加上 4 行 <code>if (startedCb_)</code> 就以近乎零成本获得了整条流水线的启动拦截权。</li>
+  </ul>
+</li>
+<li><strong>当前实现的真实边界与工程局限（Honest Limitations）</strong>：
+  <ul>
+  <li><strong>静态并发度固化在 <code>plan()</code> 阶段</strong>：除 <code>ScaleWriter</code> 在写表侧能动态调大活跃分区外，其余所有流水线的 <code>numDrivers</code> 在第一行数据还没读到时就已经由 <code>LocalPlanner::plan()</code> 静态写死。如果中间某步过滤选择率极低导致 99.9% 的行被滤掉，下游 <code>LocalPartition(kRepartition)</code> 依然会实例化并调度满额 <code>numDrivers</code> 个空转 <code>Driver</code> 与对应队列。</li>
+  <li><strong><code>detail::maxDrivers()</code> 中 <code>TableWriteNode</code> 的早退隐患</strong>：回头看 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L371-L379"><code>LocalPlanner.cpp:371-379</code></a>，遍历 <code>planNodes</code> 遇到 <code>TableWriteNode</code> 时代码直接执行 <code>return queryConfig.taskWriterCount()</code>，既没有与前面节点累积下来的 <code>count</code>（如上游 <code>LocalPartition(kRepartition)</code> 的 <code>maxLocalExchangePartitionCount</code>）取 <code>std::min</code>，也没有继续检查排在 <code>TableWriteNode</code> 后面的节点是否 <code>requiresSingleThread()</code>。这在标准“<code>TableWrite</code> 位于流水线末端且上游未收窄”的计划里相安无事，但在构造非标准复合流水线时容易踩坑。</li>
+  <li><strong><code>MergeJoin</code> 右侧硬锁单线程的并行瓶颈</strong>：<code>maxDriversForConsumer()</code> 强制把 <code>MergeJoin</code> 右侧压成 <code>1</code> 线程，意味着即使右表本身按连接键做了大基数过滤或复杂投影计算，也只能单核执行；想并行预处理右表，优化器必须显式多插一层 <code>LocalMerge</code> 或 <code>LocalPartition(kGather)</code> 切出并行子流水线。</li>
+  <li><strong><code>DriverAdapter</code> 面向内部数组结构的白盒篡改</strong>：<code>DriverFactory::replaceOperators()</code> 直接通过友元关系增删 <code>Driver::operators_</code> 向量并重编 <code>operatorId</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L807-L833"><code>LocalPlanner.cpp:807-833</code></a>），这给 GPU/自定义融合算子留出了极强的改造空间，但代价是 <code>DriverAdapter</code> 与内部算子数组下标、统计初始化顺序以及 <code>PipelinePushdownFilters</code> 尺寸强耦合，维护门槛远高于标准 <code>PlanNodeTranslator</code>。</li>
+  </ul>
+</li>
+</ol>
+
+<p>把全篇收拢回最初那条物理主轴：<strong><code>Driver</code> 的简洁模型（单线程、一维算子数组、逆序排空）不是天生的，而是靠 <code>LocalPlanner</code> 在计划编译期把“分支扇入”与“并发度跳变”统统切到流水线之外，再用四套各司其职的内存桥接原语承接跨线程同步换来的</strong>。理解了这层分工，再回头阅读 <a href="/2026/03/13/velox-task-driver/">《Velox Task &amp; Driver》</a> 里的线程调度状态机与 <a href="/2026/01/18/velox-multi-round-local-merge/">《Velox Multi-Round LocalMerge》</a> 里的两阶段落盘归并，整个 Velox 单节点执行引擎的拼图就闭合了。</p>
+
+</div>
+
+  </div>
+
+  <nav class="md-post-pager" aria-label="上下篇导航">
+    
+    
+    
+      <a class="md-pager-card" href="/2026/03/13/velox-task-driver/">
+        <span class="md-pager-dir">&larr; 专栏上一篇</span>
+        <span class="md-pager-title">Velox Task &amp; Driver</span>
+      </a>
+    
+    
+      <a class="md-pager-card is-next" href="/2024/07/30/velox-query/">
+        <span class="md-pager-dir">专栏下一篇 &rarr;</span>
+        <span class="md-pager-title">Velox Query In the Presto Worker</span>
+      </a>
+    
+  </nav>
+</article>
+
+<!-- Desktop Left Collapsible Scrollspy TOC + Collapsed Linear Ghost Ticks + Split-Screen Capsule -->
+<aside class="md-toc-rail" id="md-toc-rail" aria-label="本页目录"></aside>
+<div class="md-ghost-rail" id="md-ghost-rail" aria-label="收起的阅读进度刻度"></div>
+<div class="md-fab-wrap" id="md-fab-wrap"></div>
+
+    <footer class="md-footer">
+      <div class="md-footer-left">
+        <span>&copy; 2017–2027 duanmeng</span>
+        <span class="md-sep">·</span>
+        <a href="/series/">专题连载</a>
+        <span class="md-sep">·</span>
+        <a href="/archives/">全部文章 (62)</a>
+      </div>
+      <div class="md-footer-right">
+        
+          <a href="https://github.com/duanmeng" target="_blank" rel="noopener">GitHub</a>
+        
+        
+          <span class="md-sep">·</span>
+          <a href="mailto:duanmeng@apache.org">Email</a>
+        
+      </div>
+    </footer>
+  </div>
+
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="md-search-modal" id="md-search-modal" aria-hidden="true">
+    <div class="md-search-backdrop" id="md-search-close"></div>
+    <div class="md-search-dialog" role="dialog" aria-label="全站文章搜索">
+      <div class="md-search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" id="md-search-input" placeholder="输入标题、C++ 类名、论文名或关键词（如 Velox / Paimon / Nimble / Aurora / FSDP）..." autocomplete="off">
+        <kbd class="md-kbd" id="md-search-esc">ESC</kbd>
+      </div>
+      <div class="md-search-results" id="md-search-results"></div>
+    </div>
+  </div>
+
+  <script defer src="/js/main.js"></script>
+  
+</body>
+</html>
