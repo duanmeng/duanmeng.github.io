@@ -6,12 +6,12 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="HandheldFriendly" content="True">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-    <meta name="description" content=":root{     --paper:#f5f0e8; --paper-2:#ede8df; --ink:#0c0e1a; --border:#d4cdc0;     --muted:#7a7060; --code-bg:#f0ece0; --accent:#c1440e; --link:#1c4fa0;     --serif:&#39;Newsreader&#39;,&#39;Noto Ser">
+    <meta name="description" content="body:has(.zerocopy-article) #header-post #toc .toc-level-2::before, body:has(.zerocopy-article) #toc-footer .toc-level-2::before { display: none; } .zerocopy-article [id] { scroll-margin-top: 1.8rem">
 <meta property="og:type" content="article">
 <meta property="og:title" content="[Back-To-Basic] - Zero Copy">
 <meta property="og:url" content="https://duanmeng.github.io/2018/05/19/zero-copy/index.html">
 <meta property="og:site_name" content="Macduan Notes">
-<meta property="og:description" content=":root{     --paper:#f5f0e8; --paper-2:#ede8df; --ink:#0c0e1a; --border:#d4cdc0;     --muted:#7a7060; --code-bg:#f0ece0; --accent:#c1440e; --link:#1c4fa0;     --serif:&#39;Newsreader&#39;,&#39;Noto Ser">
+<meta property="og:description" content="body:has(.zerocopy-article) #header-post #toc .toc-level-2::before, body:has(.zerocopy-article) #toc-footer .toc-level-2::before { display: none; } .zerocopy-article [id] { scroll-margin-top: 1.8rem">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure1.gif">
 <meta property="og:image" content="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure2.gif">
@@ -19,7 +19,7 @@
 <meta property="og:image" content="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure4.gif">
 <meta property="og:image" content="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure5.gif">
 <meta property="article:published_time" content="2018-05-19T11:48:31.000Z">
-<meta property="article:modified_time" content="2026-09-19T13:10:10.555Z">
+<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="Linux">
 <meta property="article:tag" content="Storage">
@@ -100,7 +100,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">[Back-To-Basic] - Zero Copy</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E4%BC%A0%E8%BE%93-%E5%B8%B8%E8%A7%84%E5%81%9A%E6%B3%95"><span class="toc-number">1.1.</span> <span class="toc-text">数据传输-常规做法</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E5%88%9D%E6%AD%A5"><span class="toc-number">1.2.</span> <span class="toc-text">Zero Copy初步</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E6%9C%80%E7%BB%88%E5%BD%A2%E6%80%81"><span class="toc-number">1.3.</span> <span class="toc-text">Zero Copy最终形态</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">1.4.</span> <span class="toc-text">References</span></a></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#running-example"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E4%BC%A0%E8%BE%93-%E5%B8%B8%E8%A7%84%E5%81%9A%E6%B3%95"><span class="toc-number">2.</span> <span class="toc-text">2. 数据传输-常规做法：read() + write() 的四次拷贝账单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#mmap-and-write"><span class="toc-number">3.</span> <span class="toc-text">3. 路径二：mmap() + write() 与缺页 &#x2F; SIGBUS 陷阱</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E5%88%9D%E6%AD%A5"><span class="toc-number">4.</span> <span class="toc-text">4. Zero Copy 初步：sendfile() 消除用户态中转</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E6%9C%80%E7%BB%88%E5%BD%A2%E6%80%81"><span class="toc-number">5.</span> <span class="toc-text">5. Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#splice-and-pipe"><span class="toc-number">6.</span> <span class="toc-text">6. 路径四：splice() 管道零拷贝 —— 打破 fd 类型限制</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#comparison-and-boundaries"><span class="toc-number">7.</span> <span class="toc-text">7. 全景算账对照与真实工程边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#engineering-boundaries"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 生产系统的真实选型：Page Cache 零拷贝 vs O_DIRECT vs 现代延伸</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">8.</span> <span class="toc-text">8. References</span></a></li></ol>
     </div>
   </span>
 </div>
@@ -192,157 +192,293 @@
 
   <div class="content" itemprop="articleBody">
     
-
-
-
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&amp;family=Noto+Serif+SC:wght@400;500;600&amp;family=DM+Mono:ital,wght@0,400;0,500;1,400&amp;display=swap" rel="stylesheet">
 <style>
-  :root{
-    --paper:#f5f0e8; --paper-2:#ede8df; --ink:#0c0e1a; --border:#d4cdc0;
-    --muted:#7a7060; --code-bg:#f0ece0; --accent:#c1440e; --link:#1c4fa0;
-    --serif:'Newsreader','Noto Serif SC',serif;
-    --mono:'DM Mono','Noto Sans Mono CJK SC','Sarasa Mono SC',monospace;
-  }
-  *{box-sizing:border-box;}
-  html{-webkit-text-size-adjust:100%;}
-  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:17px;line-height:1.78;font-weight:400;}
-  .wrap{max-width:960px;margin:0 auto;padding:0 28px;}
-
-  .masthead{padding:34px 0 22px;border-bottom:3px double var(--ink);}
-  .top-bar{display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);padding-bottom:14px;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px;}
-  .masthead-title{font-family:var(--serif);font-weight:600;font-size:52px;line-height:1.06;letter-spacing:-.01em;margin:20px 0 0;}
-  .masthead-title em{font-style:italic;color:var(--link);}
-  .deck-rule{margin-top:20px;padding-top:12px;border-top:1px solid var(--border);font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:flex;gap:22px;flex-wrap:wrap;}
-
-  .post-body{padding-top:8px;}
-  .post-body h1{font-family:var(--serif);font-weight:600;font-size:38px;line-height:1.12;letter-spacing:-.01em;margin:54px 0 10px;padding-top:24px;border-top:3px double var(--ink);}
-  .post-body h2{font-family:var(--serif);font-weight:600;font-size:30px;line-height:1.18;letter-spacing:-.01em;margin:44px 0 10px;padding-top:22px;border-top:1px solid var(--border);}
-  .post-body h3{font-family:var(--serif);font-weight:600;font-size:22px;margin:32px 0 6px;line-height:1.3;}
-  .post-body h4{font-family:var(--mono);font-weight:500;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:26px 0 8px;}
-  .post-body h5,.post-body h6{font-family:var(--serif);font-weight:600;font-size:17px;margin:22px 0 4px;}
-  .post-body p{margin:14px 0;}
-  .post-body strong{font-weight:600;}
-  .post-body em{font-style:italic;}
-  .post-body a{color:var(--link);text-decoration:underline;text-underline-offset:2px;}
-  .post-body a:hover{color:var(--accent);}
-  .post-body img{max-width:100%;height:auto;}
-  .post-body hr{border:none;border-top:1px solid var(--border);margin:34px 0;}
-  .post-body ul,.post-body ol{margin:14px 0;padding-left:1.5em;}
-  .post-body li{margin:5px 0;}
-  .post-body li>ul,.post-body li>ol{margin:5px 0;}
-  .post-body blockquote{margin:20px 0;padding:12px 20px;border-left:3px solid var(--accent);background:var(--paper-2);color:#333;}
-  .post-body blockquote p{margin:6px 0;}
-
-  .post-body code{font-family:var(--mono);font-size:14.5px;background:var(--code-bg);border:1px solid var(--border);border-radius:2px;padding:1px 6px;}
-  .post-body pre{font-family:var(--mono);font-size:14px;font-weight:400;line-height:1.6;background:var(--code-bg);border:1px solid var(--border);border-left:3px solid var(--muted);border-radius:2px;padding:16px 18px;margin:20px 0;overflow-x:auto;}
-  .post-body pre code{background:none;border:none;border-radius:0;padding:0;font-size:14px;}
-
-  .tbl-wrap{overflow-x:auto;margin:22px 0;border:1px solid var(--border);border-radius:2px;}
-  .post-body table{width:100%;border-collapse:collapse;font-family:var(--mono);font-weight:400;}
-  .post-body thead th{background:var(--paper-2);font-weight:400;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:left;padding:11px 14px;border-bottom:1px solid var(--border);white-space:nowrap;}
-  .post-body tbody td{font-size:14px;padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:top;line-height:1.55;}
-  .post-body tbody tr:nth-child(even){background:var(--paper-2);}
-  .post-body tbody tr:last-child td{border-bottom:none;}
-
-  .colophon{border-top:3px double var(--ink);margin-top:50px;padding:26px 0 56px;font-family:var(--mono);font-size:12px;letter-spacing:.04em;color:var(--muted);line-height:1.7;}
-  .colophon b{color:var(--ink);font-weight:500;}
-
-  @media (max-width:760px){
-    body{font-size:16px;}
-    .wrap{padding:0 18px;}
-    .masthead-title{font-size:38px;}
-    .post-body h1{font-size:30px;}
-    .post-body h2{font-size:25px;}
-  }
-
-  .post-body pre code.hljs{background:none;padding:0;color:#0c0e1a;}
-  .post-body .hljs-comment,.post-body .hljs-quote{color:#9b917b;font-style:italic;}
-  .post-body .hljs-keyword,.post-body .hljs-selector-tag,.post-body .hljs-doctag,.post-body .hljs-name{color:#a3402a;font-weight:500;}
-  .post-body .hljs-string,.post-body .hljs-meta .hljs-string{color:#4e7a36;}
-  .post-body .hljs-number,.post-body .hljs-literal,.post-body .hljs-symbol,.post-body .hljs-bullet{color:#2f6f9f;}
-  .post-body .hljs-type,.post-body .hljs-class .hljs-title,.post-body .hljs-title.class_,.post-body .hljs-built_in{color:#1c4fa0;}
-  .post-body .hljs-function .hljs-title,.post-body .hljs-title.function_,.post-body .hljs-title{color:#6b3fa0;}
-  .post-body .hljs-attr,.post-body .hljs-attribute,.post-body .hljs-property,.post-body .hljs-meta{color:#9a6a1a;}
-  .post-body .hljs-params,.post-body .hljs-variable,.post-body .hljs-template-variable{color:#0c0e1a;}
-  .post-body .hljs-deletion{background:#f5e0db;}
-  .post-body .hljs-addition{background:#e6f0db;}
-  .post-body .hljs-emphasis{font-style:italic;}
-  .post-body .hljs-strong{font-weight:600;}
+body:has(.zerocopy-article) #header-post #toc .toc-level-2::before,
+body:has(.zerocopy-article) #toc-footer .toc-level-2::before { display: none; }
+.zerocopy-article [id] { scroll-margin-top: 1.8rem; }
+.zerocopy-article .zc-toc { margin: 1.5rem 0 2rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.zerocopy-article .zc-toc-title { margin: 0 0 .55rem; font-weight: 600; font-size: .95rem; color: #3c3832; }
+.zerocopy-article .zc-toc ol { margin: 0; padding-left: 1.3rem; line-height: 1.85; }
+.zerocopy-article .zc-figure { margin: 1.8rem 0; }
+.zerocopy-article .zc-figure-row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+.zerocopy-article .zc-figure img { max-width: 100%; height: auto; border: 1px solid #e6e0d6; border-radius: 4px; background: #fff; }
+.zerocopy-article figcaption { margin-top: .65rem; color: #706b63; font-size: 13px; line-height: 1.7; }
+.zerocopy-article .tbl-wrap { max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+.zerocopy-article .tbl-wrap > table { width: 100%; min-width: 680px; border-collapse: collapse; table-layout: auto; }
+.zerocopy-article .tbl-wrap th,
+.zerocopy-article .tbl-wrap td { min-width: 110px; white-space: normal; word-break: normal; vertical-align: top; }
+.zerocopy-article pre { max-width: 100%; overflow-x: auto; }
+.zerocopy-article code { overflow-wrap: anywhere; }
+.zerocopy-article pre code { overflow-wrap: normal; }
+.zerocopy-article .detail-reading-note { padding: .95rem 1.15rem; background: #f7f2ea; border-left: 3px solid #c9bfb0; line-height: 1.8; margin: 1.2rem 0 1.6rem; }
+.zerocopy-article .detail-example-box { padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.8; margin: 1.25rem 0 1.6rem; }
+.zerocopy-article .detail-callout { padding: .9rem 1.1rem; background: #faf7f1; border-left: 3px solid #8d76b7; line-height: 1.8; margin: 1.4rem 0; }
+.zerocopy-article .detail-code-label { color: #777169; font-size: .82rem; margin: 1.2rem 0 .35rem; }
+.zerocopy-article .detail-trace { font-size: .84rem; line-height: 1.65; }
+@media print {
+  .zerocopy-article .tbl-wrap > table { min-width: 0; }
+}
 </style>
 
+<div class="post-body zerocopy-article">
 
-<div class="wrap">
-  <header class="masthead">
-    <div class="top-bar"><span>LINUX · STORAGE</span><span>2018-05-19</span></div>
-    <h1 class="masthead-title">[Back-To-Basic] - Zero Copy</h1>
-    <div class="deck-rule"><span>2018-05-19</span><span>#Linux　#Storage</span></div>
-  </header>
-  <article class="post-body">
-<h2 id="数据传输-常规做法">数据传输-常规做法</h2>
-<p>考虑从文件中读取数据并通过网络将数据传输到另一个程序的场景，比如，提供静态内容的Web应用程序、FTP服务器、邮件服务器等。常规实现就是从磁盘读取文件内容到一个buffer，然后通过网卡发送，代码实现也很简单：</p>
-<pre><code class="language-java">File.read(fileDesc, buf, len);
-Socket.send(socket, buf, len);
-</code></pre>
-<div class="tbl-wrap"><table><tbody><tr>
-<td><img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure1.gif" width="380" height="220"></td>
-<td>  </td>
-<td><img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure2.gif" width="380" height="220"></td>
-</tr></tbody></table></div>
+<p>在现代 Linux 服务器上，把磁盘文件通过网卡发给远端客户端，真正昂贵的往往不是磁盘读取或网络协议栈本身，而是两项常被隐身在标准 POSIX 接口背后的物理开销：其一是 <strong>Ring 3（用户态）与 Ring 0（内核态）的特权级切换</strong>——在开启 KPTI 页表隔离与 Spectre/Meltdown 缓解的现代 CPU 上，单次系统调用往返耗掉 <strong>0.5–3 µs（数千时钟周期）</strong>，高 IOPS 下频繁的 TLB 刷新与内核栈切换会直接吃掉可观的核时；其二是 <strong>CPU 亲手搬运字节的内存总线浪费</strong>——传统路径要求 CPU 用 <code>memcpy</code> 把同一份有效载荷在 <code>Page Cache ↔ User Buffer ↔ Socket Buffer</code> 之间来回搬运两次，既把 L1/L2/L3 缓存彻底洗掉，又让 DRAM 内存总线承受数倍于有效载荷的冗余读写流量。</p>
 
-<p>然而，如上面两图所示，实际上发生了4次拷贝（copy），4次上下文切换（context switch）和2次系统调用（system call）：</p>
-<ol>
-<li><strong><code>read()</code></strong> 该系统调用导致从用户模式到内核模式的上下文切换。在内部发出<code>sys_read()</code>（或等效函数）以从文件中读取数据。第一个副本由直接内存访问 (DMA) 引擎执行，该引擎从磁盘读取文件内容并将它们存储到内核地址空间缓冲区中（Read buffer）。</li>
-<li>请求的数据量从读取缓冲区复制到用户缓冲区（<code>Application buffer</code>），然后 <code>read()</code> 调用返回。调用的返回导致另一个上下文从内核切换回用户模式。现在数据存储在用户地址空间缓冲区中。</li>
-<li><strong><code>send()</code></strong> 套接字调用导致上下文从用户模式切换到内核模式。执行第三次复制，将数据再次放入内核地址空间缓冲区。不过这一次，数据被放入另一个缓冲区（Socket buffer），该缓冲区与目标套接字相关联。</li>
-<li><strong><code>send()</code></strong> 系统调用返回，创建第四次上下文切换。独立且异步地，当DMA引擎将数据从内核缓冲区传递到协议引擎时（NIC buffer），会发生第四次复制。</li>
-</ol>
-<p><font color="red"><b>上述4个步骤，每个步骤会有一次拷贝，一次上下文切换，步骤1，3有一次系统调用</b></font></p>
-<h2 id="zero-copy初步">Zero Copy初步</h2>
-<p>上面流程可以看到，应用程序除了缓存数据并将其传输回套接字缓冲区外什么都不做。相反，数据可以直接从读取缓冲区传输到套接字缓冲区。 Java的transferTo，C/C++的sendfile方法可以做到这一点。</p>
-<pre><code class="language-java">public void transferTo(long position, long count, WritableByteChannel target);
-</code></pre>
-<pre class="cpp-highlight"><code class="language-cpp"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span>
-<span class="function"><span class="type">ssize_t</span> <span class="title">sendfile</span><span class="params">(<span class="type">int</span> out_fd, <span class="type">int</span> in_fd, <span class="type">off_t</span> *offset, <span class="type">size_t</span> count)</span></span>;
-</code></pre>
-<div class="tbl-wrap"><table><tbody><tr>
-<td><img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure3.gif" width="380" height="220"></td>
-<td>  </td>
-<td><img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure4.gif" width="380" height="220"></td>
-</tr></tbody></table></div>
+<p>所谓 <strong>Zero-Copy（零拷贝）</strong>，并不是字面意义上的“整条硬件链路零字节搬运”——数据从 NVMe 落到内存、再从内存送进 NIC 发送队列，物理上必然要经过两次由外设硬件完成的 <strong>DMA（Direct Memory Access）传输</strong>。Zero-Copy 的精确工程定义是：<strong>在整条 I/O 数据通路上，将 CPU 参与的冗余内存拷贝（<code>CPU memcpy</code>）压降到 0 次，并尽可能压缩 Ring 3 ↔ Ring 0 的特权级切换次数</strong>。</p>
 
-<p>以Java的transferTo为例，上述流程可以被优化为2步：</p>
-<ol>
-<li><code>transferTo</code>/<code>sendFile</code>方法让文件内容被DMA引擎复制到读取缓冲区中。然后数据被内核复制到与输出套接字关联的内核缓冲区中。</li>
-<li>第三次复制发生在DMA引擎将数据从内核套接字缓冲区传递到协议引擎时。</li>
-</ol>
-<h2 id="zero-copy最终形态">Zero Copy最终形态</h2>
-<p>上述优化将上下文切换的次数从四个减少到两个，并将数据拷贝的数量从四个减少到三个（只有一个涉及CPU）。如果底层网络接口卡支持**<code>gather</code>**操作，可以进一步减少内核所做的数据重复。在Linux内核2.4及更高版本中，修改了套接字缓冲区描述符以适配此要求。这种方法不仅减少了多次上下文切换，而且消除了需要CPU 参与的重复数据拷贝。 用户端的用法仍然保持不变，但内部结构发生了变化：</p>
-<p><a><img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure5.gif" width="380" height="220"></a></p>
-<ol>
-<li><code>transferTo</code>/<code>sendFile</code>方法导致文件内容被DMA引擎复制到内核缓冲区中</li>
-<li>没有数据被复制到套接字缓冲区中。相反，只有包含有关数据位置和长度信息的描述符才会附加到套接字缓冲区。DMA引擎将数据直接从内核缓冲区传递到协议引擎，从而消除了剩余的最终CPU拷贝</li>
-</ol>
-<p><font color="red"><b>上述2个步骤，每个步骤会有一次拷贝（DMA），一次系统调用，总共两次拷贝，两次系统调用！</b></font></p>
-<h2 id="references">References</h2>
-<ul>
-<li><a target="_blank" rel="noopener" href="https://developer.ibm.com/articles/j-zerocopy/">https://developer.ibm.com/articles/j-zerocopy/</a></li>
-</ul>
+<p class="detail-reading-note"><strong>阅读说明与沙漏结构</strong>：本文采用<strong>沙漏结构</strong>，以“压缩特权级切换 + 消除 CPU 内存总线拷贝”为唯一物理主轴。第 1 章锁定一条<strong>64 MiB 静态数据块 / Kafka Segment 文件</strong>的贯穿追踪样例；第 2–5 章依次追踪传统 <code>read()+write()</code>、<code>mmap()+write()</code>、<code>sendfile()</code>（引入前与 Linux 2.4+ Scatter-Gather DMA 最终形态）以及 <code>splice()</code> 管道零拷贝四条演进路径，逐一算清系统调用、模式切换、CPU/DMA 拷贝与 DRAM 流量账；第 6 章给出全景对比表，并厘清 <code>O_DIRECT</code>、用户态 TLS 与 <code>kTLS</code>、并发写脏页以及 Kafka / Netty <code>FileRegion</code> 的真实工程边界。</p>
 
-  </article>
-  <footer class="colophon">
-    <b>[Back-To-Basic] - Zero Copy</b><br>
-    #Linux　#Storage　·　2018-05-19
-  </footer>
+<nav class="zc-toc" aria-label="文章目录">
+  <div class="zc-toc-title">目录</div>
+  <ol>
+    <li><a href="#running-example">沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</a></li>
+    <li><a href="#数据传输-常规做法">路径一：传统 read() + write() 的四次拷贝账单</a></li>
+    <li><a href="#mmap-and-write">路径二：mmap() + write() 与缺页 / SIGBUS 陷阱</a></li>
+    <li><a href="#zero-copy初步">路径三（上）：Zero Copy 初步 —— sendfile() 消除用户态中转</a></li>
+    <li><a href="#zero-copy最终形态">路径三（下）：Zero Copy 最终形态 —— Scatter-Gather DMA 消除全部 CPU 拷贝</a></li>
+    <li><a href="#splice-and-pipe">路径四：splice() 管道零拷贝 —— 打破 fd 类型限制</a></li>
+    <li><a href="#comparison-and-boundaries">全景算账对照与真实工程边界（O_DIRECT / kTLS / Kafka / Netty）</a></li>
+    <li><a href="#references">References</a></li>
+  </ol>
+</nav>
+
+<h2 id="running-example">1. 沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</h2>
+
+<p>在对比各类 Linux I/O 系统调用之前，先固定一条贯穿全文的具象工作负载，后面所有机制都在同一把物理尺子上算账：</p>
+
+<div class="detail-example-box">
+  <p style="margin-top:0;"><strong>贯穿全文的追踪样例（Running Example）</strong></p>
+  <ul style="margin-bottom:0;">
+    <li><strong>传输载荷</strong>：一份 <strong>64 MiB</strong>（<code>67,108,864 B</code> = <strong>16,384 个 4 KiB 内存页</strong>）的不可变静态文件或 <strong>Kafka Segment 日志段</strong>，初始位于 NVMe SSD，目标是经由已建立的 TCP Socket 通过网卡（NIC）发送给下游消费者。</li>
+    <li><strong>传统缓冲粒度</strong>：用户态应用分配 <code>64 KiB</code> 中转缓冲（<code>16</code> 页/次），传完整个 64 MiB 文件需循环 <strong>1,024 轮</strong>。</li>
+    <li><strong>核心衡量指标</strong>：每条路径统一核算五项硬指标——① <strong>系统调用次数</strong>；② <strong>Ring 3 ↔ Ring 0 特权级切换次数</strong>；③ <strong>CPU <code>memcpy</code> 次数与字节量</strong>；④ <strong>DMA 传输次数与字节量</strong>；⑤ <strong>DRAM 内存总线总读写流量（MiB）与内存常驻副本数</strong>。</li>
+  </ul>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-<script>document.querySelectorAll('.post-body pre code[class*="language-"]').forEach(function(el){try{hljs.highlightElement(el);}catch(e){}});</script>
+<p>先看物理底线：若数据必须经由主机内存（RAM）从 NVMe 到达 NIC，<strong>物理下界</strong>是 NVMe 控制器 1 次 DMA 写进内存（<code>64 MiB</code> write）+ NIC 控制器 1 次 DMA 从内存读出（<code>64 MiB</code> read）= <strong>2 次 DMA 拷贝、128 MiB DRAM 总线流量、0 次 CPU 拷贝</strong>。任何超出这条底线的总线流量与 CPU 周期，都是软件抽象层付出的“拷贝税”。</p>
 
+<h2 id="数据传输-常规做法">2. 数据传输-常规做法：read() + write() 的四次拷贝账单</h2>
 
+<p><strong>问题场景</strong>：静态文件 Web 服务器、FTP 服务器、邮件服务或消息队列 Broker 需要把磁盘文件原封不动地发往网络套接字，应用层并不修改任何一个载荷字节。</p>
+
+<p><strong>朴素实现</strong>：最直观的 POSIX 写法是申请一块用户态 buffer，循环调用 <code>read()</code> 读入内存、再调用 <code>write()</code> / <code>send()</code> 写出到 Socket：</p>
+
+<p class="detail-code-label">传统用户态中转代码示意（Java / C 语义等价）</p>
+<pre class="cpp-highlight"><code class="language-java">File.read(fileDesc, buf, len);
+Socket.send(socket, buf, len);</code></pre>
+
+<figure class="zc-figure">
+  <div class="zc-figure-row">
+    <img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure1.gif" alt="传统 read 与 write 路径上的两次上下文切换与内核用户空间切换示意图" width="380" height="220" loading="lazy">
+    <img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure2.gif" alt="传统 read 与 write 路径上的四次数据拷贝示意图：磁盘到内核读缓冲、读缓冲到用户缓冲、用户缓冲到套接字缓冲、套接字缓冲到网卡" width="380" height="220" loading="lazy">
+  </div>
+  <figcaption>图 1（左）与图 2（右）：传统 <code>read() + send()</code> 路径的上下文切换与四次数据拷贝全景（原图来源：IBM Developer）。</figcaption>
+</figure>
+
+<p><strong>算账拆解（单轮 <code>read() + send()</code> 与 64 MiB 追踪样例）</strong>：表面上只有两行调用，硬件底层实际发生了 <strong>4 次数据拷贝（2 次 DMA + 2 次 CPU）、4 次特权级切换、2 次系统调用</strong>：</p>
+
+<ol>
+<li><strong><code>read()</code> 进入内核（切换 #1，DMA 拷贝 #1）</strong>：进程从 Ring 3 陷入 Ring 0，内核发出块设备 I/O 请求，NVMe DMA 引擎将文件内容从磁盘写入内核 <strong>Page Cache（Read Buffer）</strong>。此时消耗 <code>64 MiB</code> DRAM 写流量，CPU 不参与搬运。</li>
+<li><strong><code>read()</code> 返回用户态（切换 #2，CPU 拷贝 #1）</strong>：内核调用 <code>copy_to_user()</code>，由 <strong>CPU 逐字节拷贝</strong>数据从 Page Cache 进入用户态 <code>Application buffer</code>，随后切回 Ring 3。此步额外消耗 <code>64 MiB</code> DRAM 读 + <code>64 MiB</code> DRAM 写 = <strong>128 MiB</strong> 总线流量，并冲刷 CPU L1/L2/L3 缓存。</li>
+<li><strong><code>send()</code> / <code>write()</code> 再次陷入内核（切换 #3，CPU 拷贝 #2）</strong>：进程重新切入 Ring 0，内核调用 <code>copy_from_user()</code>，由 <strong>CPU 再次拷贝</strong>数据从 <code>Application buffer</code> 写入与目标 Socket 绑定的内核 <strong>Socket Buffer（<code>sk_buff</code>）</strong>。此步再消耗 <strong>128 MiB</strong> 总线流量。</li>
+<li><strong><code>send()</code> 返回与异步发包（切换 #4，DMA 拷贝 #2）</strong>：系统调用返回 Ring 3；与此同时，网卡 DMA 引擎异步从 Socket Buffer 读出数据送入 NIC TX 队列（<code>64 MiB</code> DRAM 读流量）。</li>
+</ol>
+
+<div class="detail-callout">
+<p style="margin:0;"><strong>64 MiB 账单汇总（64 KiB 缓冲 × 1,024 轮）</strong>：传统路径共触发 <strong>2,048 次系统调用</strong>、<strong>4,096 次 Ring 3 ↔ Ring 0 切换</strong>；数据在内存里被写下 <strong>3 份独立副本</strong>（Page Cache + User Buffer + Socket Buffer）；DRAM 总线累计吞吐 <code>64 + 128 + 128 + 64 = 384 MiB</code>，达到物理下界（<code>128 MiB</code>）的 <strong>3 倍</strong>。应用程序充当的纯粹是一个毫无意义的“用户态搬运中转站”。</p>
+</div>
+
+<h2 id="mmap-and-write">3. 路径二：mmap() + write() 与缺页 / SIGBUS 陷阱</h2>
+
+<p><strong>问题场景</strong>：既然用户态没有改动数据，能否跳过 <code>Page Cache → User Buffer</code> 这第一次 CPU 拷贝，让进程直接引用内核 Page Cache 里的物理页？</p>
+
+<p><strong>真实解法</strong>：用 <code>mmap()</code> 替代 <code>read()</code>，把文件对应的 Page Cache 物理页直接映射到进程的虚拟地址空间（建立页表项 PTE），随后把这段虚拟地址直接传给 <code>write()</code> / <code>send()</code>：</p>
+
+<p class="detail-code-label">mmap() + write() 调用示意（C / POSIX）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="type">void</span>* addr = <span class="built_in">mmap</span>(<span class="literal">nullptr</span>, len, PROT_READ, MAP_SHARED, in_fd, offset);
+<span class="comment">// 内核直接从共享的 Page Cache 物理页拷贝到 Socket Buffer，跳过用户态独立副本</span>
+<span class="built_in">write</span>(out_fd, addr, len);
+<span class="built_in">munmap</span>(addr, len);</code></pre>
+
+<p><strong>算账对照</strong>：对单次 <code>mmap() + write()</code> 而言，系统调用仍是 <strong>2 次</strong>（若按 64 MiB 一次性映射再写出，系统调用可压到 2–3 次含 <code>munmap</code>，但切换模式仍是每对调用 <strong>4 次 Ring 3 ↔ Ring 0 切换</strong>）；拷贝数从 4 次降为 <strong>3 次（2 次 DMA + 1 次 CPU 拷贝）</strong>；内存常驻副本从 3 份降为 2 份（Page Cache 与 Socket Buffer），DRAM 总线流量从 <code>384 MiB</code> 降为 <code>64 + 128 + 64 = 256 MiB</code>。</p>
+
+<p><strong>边界与真实工程陷阱</strong>：<code>mmap()</code> 省掉了 1 次 CPU 拷贝，却引入了两项容易被忽略的系统代价与崩溃风险：</p>
+
+<ol>
+<li><strong>缺页中断（Page Fault）与跨核 TLB Shootdown</strong>：<code>mmap()</code> 建立的只是虚拟内存区域（VMA），并未立刻加载页表。首次遍历 64 MiB 文件的 <strong>16,384 个 4 KiB 页</strong>时，会产生大量 Minor/Major Page Fault（每次陷入内核查 Page Cache、回填 PTE）；释放映射调用 <code>munmap()</code> 时，多线程进程还必须向所有运行该进程线程的 CPU 核发送核间中断（IPI）执行 <strong>TLB Shootdown</strong>，在高并发短连接服务下开销可能反超直接 <code>read()</code>。</li>
+<li><strong><code>SIGBUS</code> 文件截断崩溃陷阱</strong>：如果在 <code>mmap()</code> 映射期间另一个进程把底层文件截断（<code>ftruncate</code>），本进程读取已被截断的映射偏移时，内核无法返回常规错误码 <code>-1 / EIO</code>，而是直接投递 <strong><code>SIGBUS</code> 信号</strong>，默认行为是当场杀死整个进程！生产代码若要安全使用 <code>mmap()</code>，必须配合文件锁 / 租约（<code>F_SETLEASE</code>）或注册 <code>SIGBUS</code> 信号处理器（<code>sigsetjmp</code>/<code>siglongjmp</code>），工程复杂度显著上升。</li>
+</ol>
+
+<h2 id="zero-copy初步">4. Zero Copy 初步：sendfile() 消除用户态中转</h2>
+
+<p><strong>问题场景</strong>：如果应用层压根不需要在用户态看到数据指针（连 <code>mmap</code> 虚拟地址都不需要），能否把“读文件 + 发网卡”合为一条单次系统调用，彻底在内核内部完成交接？</p>
+
+<p><strong>真实解法（Linux 2.1 引入的早期 <code>sendfile()</code>）</strong>：Linux 提供了 <code>sendfile()</code> 系统调用（Java NIO 封装为 <code>FileChannel.transferTo()</code>），允许用户态用一条指令通知内核直接把数据从输入文件描述符 <code>in_fd</code> 搬运到输出描述符 <code>out_fd</code>：</p>
+
+<p class="detail-code-label">Java NIO 与 Linux C 接口签名</p>
+<pre class="cpp-highlight"><code class="language-java">// Java NIO: FileChannel.transferTo（Linux 底层映射到 sendfile）
+public abstract long transferTo(long position, long count, WritableByteChannel target)
+    throws IOException;</code></pre>
+
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// Linux: 注意标准头文件为 &lt;sys/sendfile.h&gt;（底层配合 &lt;sys/socket.h&gt; 套接字）</span>
+<span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/sendfile.h&gt;</span></span>
+<span class="function"><span class="type">ssize_t</span> <span class="title">sendfile</span><span class="params">(<span class="type">int</span> out_fd, <span class="type">int</span> in_fd, <span class="type">off_t</span> *offset, <span class="type">size_t</span> count)</span></span>;</code></pre>
+
+<figure class="zc-figure">
+  <div class="zc-figure-row">
+    <img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure3.gif" alt="早期 sendfile 路径上下文切换次数从四次减少到两次的示意图" width="380" height="220" loading="lazy">
+    <img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure4.gif" alt="早期 sendfile 路径的数据拷贝示意图：三次拷贝，包含一次内核 Page Cache 到 Socket Buffer 的 CPU 拷贝" width="380" height="220" loading="lazy">
+  </div>
+  <figcaption>图 3（左）与图 4（右）：早期 <code>sendfile()</code>（无 Scatter-Gather DMA 硬件支持时）将特权级切换压缩为 2 次，拷贝数减为 3 次（仍保留 1 次内核内 CPU 拷贝）。</figcaption>
+</figure>
+
+<p>以 <code>transferTo()</code> / <code>sendfile()</code> 为例，传输流程压缩为两步：</p>
+
+<ol>
+<li>用户态发起 <strong>1 次 <code>sendfile()</code> 系统调用</strong>（Ring 3 → Ring 0，切换 #1）：DMA 引擎先将文件内容从磁盘写入内核 Page Cache；随后内核仍由 CPU 把数据从 Page Cache 拷贝至目标 Socket 关联的内核 Socket Buffer。</li>
+<li>DMA 引擎异步将数据从 Socket Buffer 读入网卡协议引擎，同时 <code>sendfile()</code> 返回用户态（Ring 0 → Ring 3，切换 #2）。</li>
+</ol>
+
+<p><strong>算账对照</strong>：相比传统 <code>read() + write()</code>，系统调用从 2 次减为 <strong>1 次</strong>（在 Linux 上单次 <code>sendfile()</code> 上限为 <code>0x7ffff000</code> ≈ <code>2 GiB - 4 KiB</code>，64 MiB 文件在 Socket 发送窗口充裕时可 1 次调用发完），特权级切换从 4 次腰斩为 <strong>2 次</strong>，数据拷贝从 4 次降为 <strong>3 次（2 次 DMA + 1 次内核内 CPU 拷贝）</strong>，且无 <code>mmap()</code> 的页表维护与 <code>SIGBUS</code> 崩溃风险。但只要内核里还存在那一次 <code>Page Cache → Socket Buffer</code> 的 CPU 拷贝（128 MiB 总线流量），就还没有触及物理下界。</p>
+
+<h2 id="zero-copy最终形态">5. Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</h2>
+
+<p><strong>问题场景</strong>：Page Cache 里的物理页和 Socket Buffer 都在内核态物理内存中，CPU 仅仅为了“把离散的 Page Cache 页拼成连续字节流喂给网卡”，就把 64 MiB 数据从内存读出来再写回内存一次——这笔 128 MiB 的总线流量能否彻底砍掉？</p>
+
+<p><strong>真实解法（Linux 2.4+ Scatter-Gather DMA）</strong>：只要底层网卡硬件支持 <strong>Scatter-Gather（分散/聚集）DMA（内核特性位 <code>NETIF_F_SG</code>）</strong> 及硬件校验和卸载（<code>NETIF_F_HW_CSUM</code> / <code>NETIF_F_IP_CSUM</code>），网卡 DMA 引擎就不再要求发送数据位于一块物理连续的缓冲区，而是能够按一张“内存段描述符列表”从多个分散的物理页直接抓取字节并拼成网络帧。Linux 2.4 及以上内核改造了套接字缓冲区结构 <code>sk_buff</code>（在其尾部的 <code>skb_shared_info::frags[]</code> 数组中保存最多 <code>MAX_SKB_FRAGS</code> 个 <code>(page*, page_offset, size)</code> 描述符，典型为 17 项），用户态 API <strong>完全不变</strong>，内部通路彻底质变：</p>
+
+<figure class="zc-figure">
+  <img src="https://s3.us.cloud-object-storage.appdomain.cloud/developer/default/articles/j-zerocopy/images/figure5.gif" alt="Linux 2.4+ Scatter-Gather DMA 下的 sendfile 零拷贝路径：仅磁盘到 Page Cache 与 Page Cache 到网卡两次 DMA 拷贝，Socket Buffer 仅存描述符" width="380" height="220" loading="lazy">
+  <figcaption>图 5：启用 Scatter-Gather DMA 后的 <code>sendfile()</code> 最终形态。内核不再拷贝载荷字节到 Socket Buffer，而是仅向 <code>sk_buff</code> 追加指向 Page Cache 的 <code>(addr, len)</code> 描述符，由网卡 DMA 直接从 Page Cache 聚集抓取。</figcaption>
+</figure>
+
+<ol>
+<li><code>transferTo()</code> / <code>sendfile()</code> 触发 <strong>1 次系统调用</strong>（Ring 3 → Ring 0），NVMe DMA 引擎将 64 MiB 文件读入内核 Page Cache（DMA 拷贝 #1，<code>64 MiB</code> DRAM 写）。</li>
+<li><strong>零字节 CPU 拷贝</strong>：内核只增加对应 Page Cache <code>struct page</code> 的引用计数，把极轻量的 <code>(page_addr, offset, length)</code> 片段描述符追加进 Socket Buffer 的 <code>skb_shared_info::frags[]</code>（元数据不足数百字节）。</li>
+<li>NIC 的 Scatter-Gather DMA 引擎按描述符列表，直接从 Page Cache 物理页聚集读取 64 MiB 数据送入网卡发送队列（DMA 拷贝 #2，<code>64 MiB</code> DRAM 读），<code>sendfile()</code> 返回用户态（Ring 0 → Ring 3）。</li>
+</ol>
+
+<div class="detail-callout">
+<p style="margin:0;"><strong>64 MiB 最终形态账单（抵达物理下界）</strong>：全链路压缩为 <strong>1 次系统调用</strong>（非阻塞 Socket 按发送窗口分次续传时仍远少于 <code>read+write</code>）、<strong>2 次特权级切换</strong>、<strong>0 次 CPU 载荷拷贝</strong>、<strong>2 次 DMA 拷贝</strong>；内存常驻副本降为 <strong>1 份</strong>（仅 Page Cache），DRAM 总线流量降为 <code>64 + 64 = 128 MiB</code>（与物理下界完全重合）。</p>
+</div>
+
+<p><strong>不可忽略的三条硬边界</strong>：</p>
+<ul>
+<li><strong>不可修改载荷与 TLS 加密失效</strong>：因为用户态全程拿不到数据字节，只要业务需要在发包前做内容改写、压缩或<strong>传统用户态 TLS 加密</strong>（如普通 OpenSSL <code>SSL_write</code>），数据就必须重新拷回用户态，<code>sendfile()</code> 失效。现代 Linux 通过 <strong>kTLS（Kernel TLS，<code>setsockopt(fd, SOL_TCP, TCP_ULP, "tls", ...)</code>）</strong> 把对称加密下沉至内核或网卡硬件卸载，使加密连接也能继续复用 <code>sendfile()</code> 零拷贝。</li>
+<li><strong>并发写覆盖（Torn Read）风险</strong>：<code>sendfile()</code> 返回时，数据可能仍停留在 TCP 发送队列等待网卡异步 DMA 读取或重传。如果此时其他进程/线程原地修改同一文件页，Page Cache 内容被覆盖，网卡发出的就是新旧混杂的脏数据。因此 Kafka Segment、对象存储分片与静态 Web 资源都依赖<strong>不可变（immutable）或仅追加（append-only）</strong>语义来兜底正确性。</li>
+<li><strong>描述符类型限制</strong>：早期内核要求 <code>out_fd</code> 必须是 Socket（Linux 2.6.33 起放宽到普通文件），且 <code>in_fd</code> 必须支持类 <code>mmap</code> 的 Page Cache 访问——<strong><code>in_fd</code> 不能是 Socket 或 Pipe</strong>。因此“网卡收包直接零拷贝落盘”（Socket → File）无法靠 <code>sendfile()</code> 完成。</li>
+</ul>
+
+<h2 id="splice-and-pipe">6. 路径四：splice() 管道零拷贝 —— 打破 fd 类型限制</h2>
+
+<p><strong>问题场景</strong>：反向代理转发（Socket → Socket）、数据接收落盘（Socket → File）或本地文件对拷（File → File）无法满足 <code>sendfile()</code> 对输入描述符的限制，难道只能退回 <code>read() + write()</code> 吗？</p>
+
+<p><strong>真实解法（Linux 2.6.17 <code>splice()</code> + 内核 Pipe Ring Buffer）</strong>：Linux 引入了 <code>splice()</code>，核心思想是把一个内核 <strong>匿名管道（<code>pipe</code>，内部为 <code>struct pipe_inode_info</code> 维护的环形缓冲区，默认 16 个 <code>pipe_buffer</code> 槽位 × 4 KiB = 64 KiB，可通过 <code>fcntl(fd, F_SETPIPE_SZ, ...)</code> 调大至数 MiB）</strong> 当作<strong>页引用指针队列</strong>，在任意两个文件描述符之间接力传递 <code>struct page*</code>，只要两端至少一端是管道即可：</p>
+
+<p class="detail-code-label">splice() 任意 fd 到 fd 零拷贝接力示意（Linux C）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="meta">#<span class="keyword">define</span> _GNU_SOURCE</span>
+<span class="meta">#<span class="keyword">include</span> <span class="string">&lt;fcntl.h&gt;</span></span>
+
+<span class="type">int</span> pipefd[<span class="number">2</span>];
+<span class="built_in">pipe</span>(pipefd);
+<span class="comment">// 可选：将内核 pipe 环缓冲扩容至 1 MiB，摊薄 64 MiB 传输的系统调用轮数</span>
+<span class="built_in">fcntl</span>(pipefd[<span class="number">1</span>], F_SETPIPE_SZ, <span class="number">1024</span> * <span class="number">1024</span>);
+
+<span class="keyword">while</span> (remaining &gt; <span class="number">0</span>) {
+  <span class="comment">// 1) 将 in_fd（文件或 Socket）的内核页引用挂载进 pipe 写端（0 次 CPU 载荷拷贝）</span>
+  <span class="type">ssize_t</span> n = <span class="built_in">splice</span>(in_fd, <span class="literal">nullptr</span>, pipefd[<span class="number">1</span>], <span class="literal">nullptr</span>,
+                     remaining, SPLICE_F_MOVE | SPLICE_F_MORE);
+  <span class="keyword">if</span> (n &lt;= <span class="number">0</span>) <span class="keyword">break</span>;
+  <span class="comment">// 2) 将 pipe 读端的页引用转移给 out_fd（Socket 或文件，0 次 CPU 载荷拷贝）</span>
+  <span class="built_in">splice</span>(pipefd[<span class="number">0</span>], <span class="literal">nullptr</span>, out_fd, <span class="literal">nullptr</span>,
+         n, SPLICE_F_MOVE | SPLICE_F_MORE);
+  remaining -= n;
+}</code></pre>
+
+<p><strong>算账对照</strong>：每轮传输需要 <strong>2 次系统调用</strong>（<code>in → pipe</code> 与 <code>pipe → out</code>）和 <strong>4 次特权级切换</strong>，但全程通过增加/移交内核 <code>pipe_buffer</code> 中的 <code>struct page</code> 引用计数完成，<strong>0 次 CPU 载荷拷贝</strong>、<strong>2 次 DMA 拷贝</strong>（对于磁盘 ↔ 网卡路径，DRAM 流量同样锁死在 <code>128 MiB</code> 物理下界）。搭配 <code>tee()</code>（在两个管道间复制页引用而不消费数据，实现零拷贝一写多播）和 <code>vmsplice()</code>（把用户态对齐内存页映射到管道），内核补齐了通用 fd-to-fd 零拷贝拼图。</p>
+
+<h2 id="comparison-and-boundaries">7. 全景算账对照与真实工程边界</h2>
+
+<p>把全部五种传输路径放回 <strong>64 MiB 静态文件 / Kafka Segment（16,384 页）</strong> 同一把标尺下横向算清总账：</p>
+
+<div class="tbl-wrap"><table>
+<thead>
+<tr>
+<th>传输路径</th>
+<th>单轮系统调用 / 切换</th>
+<th>CPU 载荷拷贝</th>
+<th>DMA 拷贝</th>
+<th>64 MiB DRAM 总线流量（R+W）</th>
+<th>内存常驻副本数</th>
+<th>核心限制与典型边界陷阱</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>传统 <code>read() + write()</code></td>
+<td>2 次 / 4 次（64 KiB 缓冲需 2,048 调用）</td>
+<td><strong>2 次</strong>（128 MiB 载荷搬运）</td>
+<td>2 次</td>
+<td><strong>384 MiB</strong>（3× 物理下界）</td>
+<td>3 份（PageCache / User / Socket）</td>
+<td>高 CPU 占用、洗刷 L1–L3 缓存；唯一优势是用户态可任意改写/加密载荷</td>
+</tr>
+<tr>
+<td><code>mmap() + write()</code></td>
+<td>2 次 / 4 次</td>
+<td><strong>1 次</strong>（PageCache → Socket）</td>
+<td>2 次</td>
+<td><strong>256 MiB</strong>（2× 物理下界）</td>
+<td>2 份（PageCache / Socket）</td>
+<td>16,384 次缺页开销、多线程 <code>munmap</code> 跨核 TLB Shootdown、文件截断触发 <code>SIGBUS</code> 进程崩溃</td>
+</tr>
+<tr>
+<td><code>sendfile()</code>（无 SG-DMA，Linux 2.1）</td>
+<td><strong>1 次 / 2 次</strong></td>
+<td><strong>1 次</strong>（内核内拷贝）</td>
+<td>2 次</td>
+<td><strong>256 MiB</strong>（2× 物理下界）</td>
+<td>2 份（PageCache / Socket）</td>
+<td>无用户态修改能力；受制于早期网卡不支持分散聚集 DMA</td>
+</tr>
+<tr>
+<td><code>sendfile()</code> + SG-DMA（Linux 2.4+）</td>
+<td><strong>1 次 / 2 次</strong></td>
+<td><strong>0 次</strong></td>
+<td>2 次</td>
+<td><strong>128 MiB</strong>（抵达物理下界）</td>
+<td><strong>1 份</strong>（仅 PageCache）</td>
+<td>需网卡 <code>NETIF_F_SG</code> + 校验和卸载；用户态不可改载荷（TLS 需 <code>kTLS</code>）；<code>in_fd</code> 不能是 Socket；并发原地写导致脏读</td>
+</tr>
+<tr>
+<td><code>splice()</code> + Pipe（Linux 2.6.17+）</td>
+<td>2 次 / 4 次（受 pipe 容积切分）</td>
+<td><strong>0 次</strong></td>
+<td>2 次</td>
+<td><strong>128 MiB</strong>（抵达物理下界）</td>
+<td><strong>1 份</strong>（共享 <code>struct page</code>）</td>
+<td>两端至少一端为 pipe；调用次数多于 <code>sendfile()</code>，但解锁 Socket→File、Socket→Socket 与 File→File 零拷贝</td>
+</tr>
+</tbody>
+</table></div>
+
+<h3 id="engineering-boundaries">7.1 生产系统的真实选型：Page Cache 零拷贝 vs O_DIRECT vs 现代延伸</h3>
+
+<ul>
+<li><strong>Kafka 与 Netty <code>FileRegion</code> 为什么死守 <code>sendfile()</code>？</strong>Kafka Broker 的消息段（Log Segment）是严格 <strong>append-only 且不可变</strong>的文件，生产端写入后热数据自然留在 Linux Page Cache，多个消费者组拉取时调用 Java <code>FileChannel.transferTo()</code>（Netty 中封装为 <code>DefaultFileRegion</code>），直接命中 Page Cache + Scatter-Gather DMA，连第一段 NVMe DMA 都省掉（仅剩 1 次 NIC DMA 读，0 磁盘 I/O、0 CPU 拷贝），单节点即可打满 10/25/100 Gbps 网卡带宽。</li>
+<li><strong>为什么数据库引擎（PostgreSQL / InnoDB / RocksDB / Velox）反而常选 <code>O_DIRECT</code> 绕过 Page Cache？</strong><code>sendfile()</code> 依赖 Page Cache 复用；但关系型数据库和分布式分析引擎需要自己精细管理 Buffer Pool 淘汰策略（如 LRU-K、写前日志刷盘顺序），且读取列存数据后必须在用户态执行解压、反序列化与谓词过滤。此时走默认 Buffered I/O 会导致 Page Cache 与自建 Buffer Pool <strong>双缓存（Double Buffering）</strong>并多付一次 <code>Page Cache → User Buffer</code> CPU 拷贝；改用 <strong><code>O_DIRECT</code></strong> 后，NVMe DMA 控制器直接把对齐块读入用户态 Buffer Pool，绕开 Page Cache，以“用户态零内核中转”的另一种形态达成 0 CPU 拷贝。</li>
+<li><strong>超越文件传输的现代零拷贝演进</strong>：当数据并非来自磁盘文件，而是应用程序在用户态动态拼装的 RPC / 序列化缓冲时，<code>sendfile()</code> 无能为力。现代 Linux 内核为此补齐了两条通路：其一是 <strong><code>send(..., MSG_ZEROCOPY)</code></strong>（Linux 4.14+），通过固定（pin）用户态页并由网卡直接 DMA 发送，发送完成后经错误队列 <code>SO_EE_ORIGIN_ZEROCOPY</code> 异步通知用户态安全回收缓冲（仅在单次载荷 ≥ 10 KiB 时能覆盖页固定与完成通知的固定开销）；其二是 <strong><code>io_uring</code>（<code>IORING_OP_READ_FIXED</code> / <code>IORING_OP_SEND_ZC</code>）</strong>，通过用户态与内核共享的 Submission / Completion 环形队列，把 <code>read/write/send</code> 的特权级切换本身进一步批量摊销到接近零。</li>
+</ul>
+
+<h2 id="references">8. References</h2>
+
+<ul>
+<li><a target="_blank" rel="noopener" href="https://developer.ibm.com/articles/j-zerocopy/">IBM Developer: Efficient data transfer through zero copy</a></li>
+<li><a target="_blank" rel="noopener" href="https://man7.org/linux/man-pages/man2/sendfile.2.html">Linux man-pages: <code>sendfile(2)</code></a>、<a target="_blank" rel="noopener" href="https://man7.org/linux/man-pages/man2/splice.2.html"><code>splice(2)</code></a>、<a target="_blank" rel="noopener" href="https://man7.org/linux/man-pages/man2/mmap.2.html"><code>mmap(2)</code></a></li>
+<li><a target="_blank" rel="noopener" href="https://www.kernel.org/doc/html/latest/networking/msg_zerocopy.html">Linux Kernel Documentation: <code>MSG_ZEROCOPY</code></a> &amp; <a target="_blank" rel="noopener" href="https://www.kernel.org/doc/html/latest/networking/tls.html">Kernel TLS (kTLS)</a></li>
+</ul>
+
+</div>
 
   </div>
 </article>
@@ -370,7 +506,7 @@ Socket.send(socket, buf, len);
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">[Back-To-Basic] - Zero Copy</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E4%BC%A0%E8%BE%93-%E5%B8%B8%E8%A7%84%E5%81%9A%E6%B3%95"><span class="toc-number">1.1.</span> <span class="toc-text">数据传输-常规做法</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E5%88%9D%E6%AD%A5"><span class="toc-number">1.2.</span> <span class="toc-text">Zero Copy初步</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E6%9C%80%E7%BB%88%E5%BD%A2%E6%80%81"><span class="toc-number">1.3.</span> <span class="toc-text">Zero Copy最终形态</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">1.4.</span> <span class="toc-text">References</span></a></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#running-example"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏顶端：64 MiB 文件传输的物理主轴与追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E4%BC%A0%E8%BE%93-%E5%B8%B8%E8%A7%84%E5%81%9A%E6%B3%95"><span class="toc-number">2.</span> <span class="toc-text">2. 数据传输-常规做法：read() + write() 的四次拷贝账单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#mmap-and-write"><span class="toc-number">3.</span> <span class="toc-text">3. 路径二：mmap() + write() 与缺页 &#x2F; SIGBUS 陷阱</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E5%88%9D%E6%AD%A5"><span class="toc-number">4.</span> <span class="toc-text">4. Zero Copy 初步：sendfile() 消除用户态中转</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#zero-copy%E6%9C%80%E7%BB%88%E5%BD%A2%E6%80%81"><span class="toc-number">5.</span> <span class="toc-text">5. Zero Copy 最终形态：Scatter-Gather DMA 消除全部 CPU 拷贝</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#splice-and-pipe"><span class="toc-number">6.</span> <span class="toc-text">6. 路径四：splice() 管道零拷贝 —— 打破 fd 类型限制</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#comparison-and-boundaries"><span class="toc-number">7.</span> <span class="toc-text">7. 全景算账对照与真实工程边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#engineering-boundaries"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 生产系统的真实选型：Page Cache 零拷贝 vs O_DIRECT vs 现代延伸</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">8.</span> <span class="toc-text">8. References</span></a></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">
@@ -409,7 +545,7 @@ Socket.send(socket, buf, len);
     Copyright &copy;
     
     
-    2017-2026
+    2017-2027
     duanmeng
   </div>
   <div class="footer-right">

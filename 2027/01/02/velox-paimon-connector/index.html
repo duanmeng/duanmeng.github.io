@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang=en>
+<head>
+    <!-- so meta -->
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="HandheldFriendly" content="True">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+    <meta name="description" content="body:has(.paimon-article) #header-post #toc .toc-level-2::before, body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; } .paimon-article { font-size: 16px; line-height: 1.9; ov">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描">
+<meta property="og:url" content="https://duanmeng.github.io/2027/01/02/velox-paimon-connector/index.html">
+<meta property="og:site_name" content="Macduan Notes">
+<meta property="og:description" content="body:has(.paimon-article) #header-post #toc .toc-level-2::before, body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; } .paimon-article { font-size: 16px; line-height: 1.9; ov">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/five-layer-reader-stack.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/reader-base-triangle-and-skipping.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/handle-and-split-architecture.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/three-stage-filter-pipeline.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/velox-paimon-connector/split-reader-composition-and-mor.svg">
+<meta property="article:published_time" content="2027-01-02T06:00:00.000Z">
+<meta property="article:modified_time" content="2027-01-02T06:35:32.854Z">
+<meta property="article:author" content="duanmeng">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="Nimble">
+<meta property="article:tag" content="Velox">
+<meta property="article:tag" content="DataSource">
+<meta property="article:tag" content="Paimon">
+<meta property="article:tag" content="Parquet">
+<meta property="article:tag" content="Lakehouse">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://duanmeng.github.io/images/velox-paimon-connector/five-layer-reader-stack.svg">
+    
+    
+      
+        
+          <link rel="shortcut icon" href="/images/favicon.ico">
+        
+      
+      
+        
+          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+        
+      
+      
+        
+          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+        
+      
+    
+    <!-- title -->
+    <title>Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描</title>
+    <!-- styles -->
+    
+<link rel="stylesheet" href="/css/style.css">
+
+    <!-- persian styles -->
+    
+    <!-- rss -->
+    
+    
+	<!-- mathjax -->
+	
+<meta name="generator" content="Hexo 6.3.0"></head>
+
+<body class="max-width mx-auto px3 ltr theme-whiteboard">
+    
+      <div id="header-post">
+  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
+  <span id="menu">
+    
+    <span id="actions">
+      <ul>
+        
+        
+        <li><a class="icon" aria-label="Next post" href="/2026/12/28/nimble-encoding-index/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
+        
+        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
+        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
+      </ul>
+      <span id="i-prev" class="info" style="display:none;">Previous post</span>
+      <span id="i-next" class="info" style="display:none;">Next post</span>
+      <span id="i-top" class="info" style="display:none;">Back to top</span>
+      <span id="i-share" class="info" style="display:none;">Share post</span>
+    </span>
+    <br/>
+    <div id="share" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&text=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&is_video=false&description=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&body=Check out this article: https://duanmeng.github.io/2027/01/02/velox-paimon-connector/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&name=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&description=&lt;style&gt;
+body:has(.paimon-article) #header-post #toc .toc-level-2::before,
+body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; }
+.paimon-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
+.paimon-article h2 { margin-top: 2.75rem; scroll-margin-top: 84px; }
+.paimon-article h3 { margin-top: 1.9rem; scroll-margin-top: 84px; }
+.paimon-article h4 { margin-top: 1.4rem; scroll-margin-top: 84px; }
+.paimon-article p { margin: 1rem 0; }
+.paimon-article ul, .paimon-article ol { margin: .8rem 0 1.1rem; padding-left: 1.45rem; }
+.paimon-article li { margin: .32rem 0; }
+.paimon-article :not(pre) &gt; code { white-space: normal; overflow-wrap: anywhere; }
+.paimon-article .pm-toc { margin: 1.6rem 0 2.1rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.paimon-article .pm-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
+.paimon-article .pm-toc ol { margin: 0; padding-left: 1.1rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
+.paimon-article .pm-toc li { break-inside: avoid; list-style: none; margin: .26rem 0; }
+.paimon-article .pm-note { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-note p { margin: .35rem 0; }
+.paimon-article .pm-warn { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #fbf4ef; border-left: 3px solid #c2410c; color: #4a3b32; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-warn p { margin: .35rem 0; }
+.paimon-article .pm-example { margin: 1.3rem 0 1.65rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-example p { margin: .35rem 0; }
+.paimon-article .doc-table { position: relative; max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+article.post .paimon-article .doc-table &gt; table { display: table; border-collapse: collapse; width: 100%; max-width: none; min-width: 780px; font-size: 14px; line-height: 1.75; }
+.paimon-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
+.paimon-article th, .paimon-article td { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; min-width: 100px; }
+.paimon-article .blog-diagram { margin: 1.9rem 0; }
+.paimon-article .blog-diagram-scroll { position: relative; overflow-x: auto; max-width: 100%; background: #fff; }
+.paimon-article .blog-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; margin: 0; }
+.paimon-article .blog-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
+.paimon-article figcaption { font-size: 13px; color: #657386; margin-top: .65rem; line-height: 1.72; }
+.paimon-article .code-label { color: #6b665e; font-size: .84rem; font-weight: 600; margin: 1.25rem 0 .38rem; }
+.paimon-article pre { max-width: 100%; overflow-x: auto; font-size: 13.8px; line-height: 1.72; }
+.paimon-article pre code { font-family: &#34;JetBrains Mono&#34;, &#34;DejaVu Sans Mono&#34;, SFMono-Regular, Consolas, Menlo, monospace; white-space: pre; word-break: normal; overflow-wrap: normal; }
+@media (max-width: 720px) {
+  .paimon-article { font-size: 15px; }
+  .paimon-article .pm-toc ol { columns: 1; }
+  article.post .paimon-article .doc-table &gt; table { font-size: 13px; }
+}
+@media print {
+  .paimon-article .blog-diagram img,
+  article.post .paimon-article .doc-table &gt; table { min-width: 0; }
+}
+&lt;/style&gt;
+
+&lt;div class=&#34;post-body paimon-article&#34;&gt;
+
+&lt;p&gt;Apache Paimon 原生连接器（&lt;code&gt;velox/connectors/paimon&lt;/code&gt;）位于 Velox 通用文件扫描底座（&lt;code&gt;velox/connectors/common&lt;/code&gt;）与多格式列存解码层（&lt;code&gt;velox/dwio&lt;/code&gt;）之间，负责将 Paimon 的 &lt;strong&gt;&lt;code&gt;Partition -&amp;gt; Bucket -&amp;gt; LSM-Tree&lt;/code&gt; 多文件可变表语义&lt;/strong&gt;接入 Velox 向量化扫描管线。它需要正面化解一对尖锐的系统级矛盾：物理存储侧，单个 Paimon 分桶（Bucket）往往跨越多个 LSM 层级文件，同时混杂跨文件同主键覆写、行内逻辑撤回（&lt;code&gt;-D&lt;/code&gt; / &lt;code&gt;-U&lt;/code&gt;）、旁路 &lt;code&gt;.index&lt;/code&gt; 位置删除向量（Deletion Vector）、单分片内多格式混排（Parquet / Nimble / ORC）以及历史多版本 Schema 演化；执行引擎侧，Velox 扫描热路径又要求尽可能在单文件内部完成 Footer 整文件跳过、RowGroup / Stripe / Chunk 物理跳块、分区列 &lt;strong&gt;0 字节磁盘 I/O&lt;/strong&gt; 的 &lt;code&gt;ConstantVector&lt;/code&gt; 注入，以及非过滤宽列仅对最终幸存行按需点读的 &lt;code&gt;LazyVector&lt;/code&gt; 延迟物化。&lt;/p&gt;
+
+&lt;p&gt;如果直接在连接器层把一个 Bucket 的所有文件全部全列读入内存、合并后再做过滤投影，列存选择性解码与延迟物化的物理带宽收益会荡然无存；反过来，如果不区分表类型粗暴地把非主键过滤条件下推到单文件内部，主键表新层级中的更新或删除行一旦被提前滤除，老层级里的过期记录就会“僵尸复活”，直接破坏查询正确性。因此，Velox Paimon Connector 的&lt;strong&gt;唯一架构主轴&lt;/strong&gt;非常清晰：&lt;strong&gt;在严格守住 LSM 跨文件合并语义与 Schema 演化正确性边界的前提下，通过零耦合的分层契约与组合式 &lt;code&gt;SplitReader&lt;/code&gt;，把每一个可直读或已完成键归并的物理文件重新压回单文件选择性解码与延迟物化快路径&lt;/strong&gt;。&lt;/p&gt;
+
+&lt;div class=&#34;pm-note&#34;&gt;
+&lt;p&gt;&lt;strong&gt;源码基准、演进脉络与系列导航&lt;/strong&gt;：本文类层次、结构体成员与源码链接均核对自 Velox &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;（涵盖 &lt;code&gt;#19652&lt;/code&gt; 多文件读取原型、&lt;code&gt;#19694&lt;/code&gt; &lt;code&gt;FileScanState&lt;/code&gt; 抽离、&lt;code&gt;#19729&lt;/code&gt; 原生 &lt;code&gt;PaimonTableHandle&lt;/code&gt;、&lt;code&gt;#19802&lt;/code&gt; &lt;code&gt;FileTableHandle&lt;/code&gt; 公共契约下沉、&lt;code&gt;#19978/#20046/#20112&lt;/code&gt; 通用扫描底座独立于 Hive，以及最新合入的 &lt;code&gt;#21456&lt;/code&gt; Field ID 绑定、&lt;code&gt;#21465&lt;/code&gt; 嵌套缺列 &lt;code&gt;ROW&lt;/code&gt; 置空、&lt;code&gt;#21472/#21526&lt;/code&gt; 历史 Schema 列类型转换与 &lt;code&gt;#21530/#21531&lt;/code&gt; &lt;code&gt;audit_log&lt;/code&gt; 系统列读取），并同步涵盖紧随其后的 &lt;code&gt;connector::SplitReader&lt;/code&gt; 零状态接口抽离与扁平组合重构（&lt;code&gt;7a02a8ddee9d&lt;/code&gt;）。为便于读者对照演进前后的真实工程动机，文中在涉及多文件桥接与 &lt;code&gt;SplitReader&lt;/code&gt; 层次处均完整保留了继承期与组合期的对比剖析。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;关联阅读&lt;/strong&gt;：通用多 Connector 扫描主干见 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;《Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描》&lt;/a&gt;；Parquet 页级选择性解码见 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;《Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度》&lt;/a&gt;；Nimble 容器布局与五层索引体系见 &lt;a href=&#34;/2026/09/19/nimble-design/&#34;&gt;《Nimble 设计解读》&lt;/a&gt; 与 &lt;a href=&#34;/2026/12/28/nimble-encoding-index/&#34;&gt;《Nimble 内核深潜》&lt;/a&gt;。&lt;/p&gt;
+&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&t=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+    <div id="toc">
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#ch1-five-readers"><span class="toc-number">1.</span> <span class="toc-text">1. 全局执行链路与最易混淆的“五层 Reader”彻底辨析</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-1-ownership-chain"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 从 TableScanNode 到磁盘字节的完整对象持有链</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-2-five-readers"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 五层 Reader 深度辨析与“先验 Footer、后建游标”两阶段协议</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-3-reader-base-triangle"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 同名防混淆：FileSplitReader::baseReader_ 与 DWIO 内部 readerBase_ 的三角共享机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-4-autonomous-block-skipping"><span class="toc-number">1.4.</span> <span class="toc-text">1.4 文件内物理跳块（RowGroup &#x2F; Stripe &#x2F; ClusterIndex &#x2F; Chunk）：100% 自治于 baseRowReader_</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.4.1.</span> <span class="toc-text">（1）Parquet 代表实现（ParquetRowReader）：构造期一次性 RowGroup 裁剪与 Thrift 内存即时归还</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.4.2.</span> <span class="toc-text">（2）Nimble 代表实现（SelectiveNimbleRowReader）：跨构造期、切 Stripe 期与动态过滤期的三级跳块</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch2-e2e-walkthroughs"><span class="toc-number">2.</span> <span class="toc-text">2. 两条端到端（E2E）SQL 读取全链路代码级推演</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-1-e2e-append-only"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 推演一：多文件异构格式 + Deletion Vector 的 Append-Only 表扫描</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-2-e2e-mor"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 推演二：多文件 Primary-Key 表 Merge-on-Read（防“僵尸行复活”）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch3-table-handle"><span class="toc-number">3.</span> <span class="toc-text">3. 为什么要抽象 FileTableHandle 与 PaimonTableHandle？</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-1-cardinality-gap"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 第一层：1 vs 10,000+ 的基数鸿沟——为什么不能把表元数据塞进 Split？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-2-file-table-handle"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 第二层：为什么要在基类抽离通用的 connector::FileTableHandle？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-3-why-not-inherit-hive"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 第三层：为什么 PaimonTableHandle 绝对不能继承 HiveTableHandle？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-4-covariance-and-serde"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 第四层：#19802 实体基类下沉中的两个 C++ 硬核技巧</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch4-column-handle"><span class="toc-number">4.</span> <span class="toc-text">4. FileColumnHandle 与 PaimonColumnHandle 的五项运行时职责</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-1-alias-and-field-id"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 职责一：解耦“算子输出别名”与“表物理列名 + 永久 Field ID”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-2-six-way-routing"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 职责二：按 ColumnType 执行 6 路物理取值分流（分区列 0 字节磁盘读）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-3-filter-only-columns"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 职责三：为“仅过滤不输出（Filter-Only）”列补齐元数据闭环</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-4-subfields-vs-extractions"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 职责四：驱动复杂类型（ROW &#x2F; MAP &#x2F; ARRAY）的保型裁剪与变型抽取</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-5-post-processor"><span class="toc-number">4.5.</span> <span class="toc-text">4.5 职责五：挂载扫描后原地向量转换钩子 postProcessor_</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch5-split-and-dv"><span class="toc-number">5.</span> <span class="toc-text">5. PaimonConnectorSplit 多文件防线、Deletion Vector 与 Schema 演化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-1-why-not-file-split"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 为什么 PaimonConnectorSplit 拒绝继承单文件 FileConnectorSplit？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-2-three-safety-lines"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 多文件生命周期的“三道安全防线”（含单文件引子桥接到直持演进）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-3-deletion-vector"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 外挂 PaimonDeletionFile 二进制帧结构与零展开跳行机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-4-schema-evolution"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 逐文件 Schema Evolution、嵌套缺列置空与读后类型转换闭环</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch6-filters-and-evaluator"><span class="toc-number">6.</span> <span class="toc-text">6. ExpressionEvaluator 四点驱动与三级物理过滤流水线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-1-expression-evaluator"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 core::ExpressionEvaluator 的解耦动机、生成坐标与 4 个精确调用点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-2-three-filter-gates"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 subfieldFilters、remainingFilter 与 DynamicFilter 的三级关卡协同账本</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch7-split-reader-mor"><span class="toc-number">7.</span> <span class="toc-text">7. SplitReader 扁平组合演进与三路读取 &#x2F; MOR 败者树全景</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-1-inheritance-to-composition"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 架构演进深潜：为什么从“三层单文件继承”走向“零状态接口 + 扁平组合”？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-2-layer-by-layer-members"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 各层真实 C++ 状态成员与核心算法全拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.1.</span> <span class="toc-text">（1）零状态协议 connector::SplitReader 与通用单文件底座 connector::FileSplitReader</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.2.</span> <span class="toc-text">（2）Paimon 单物理文件叶子层 PaimonFileReader final</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.3.</span> <span class="toc-text">（3）路径 A —— 串行多文件直读引擎 PaimonSplitReader final</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.4.</span> <span class="toc-text">（4）MOR 公共多路有序流底座：PaimonMergeLayout、PaimonMergeStream 与内联比较加速</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.5.</span> <span class="toc-text">（5）路径 B —— 二阶段位图 MOR 引擎 PaimonMergeSplitReader final（deduplicate &#x2F; first-row）</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.6.</span> <span class="toc-text">（6）路径 C —— 流式列合成 MOR 引擎 PaimonFieldMergeSplitReader final（partial-update &#x2F; aggregation）</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-3-design-tradeoffs-summary"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 核心设计不变量与工程取舍总表</span></a></li></ol></li></ol>
+    </div>
+  </span>
+</div>
+
+      
+        <nav class="post-side-nav" aria-label="Site navigation">
+  <ul>
+    
+      <li><a href="/">Home</a></li>
+    
+      <li><a href="/categories/technology">Technology</a></li>
+    
+      <li><a href="/categories/life">Life</a></li>
+    
+      <li><a href="/archives/">Archives</a></li>
+    
+      <li><a href="/tags/">Tags</a></li>
+    
+      <li><a href="/about">About</a></li>
+    
+  </ul>
+</nav>
+
+      
+    
+    <div class="content index py4">
+        
+          <header class="post-site-header">
+  <a class="site-name" href="/">Macduan Notes</a>
+  <nav aria-label="Menu">
+    <ul>
+      
+        <li><a href="/">Home</a></li>
+      
+        <li><a href="/categories/technology">Technology</a></li>
+      
+        <li><a href="/categories/life">Life</a></li>
+      
+        <li><a href="/archives/">Archives</a></li>
+      
+        <li><a href="/tags/">Tags</a></li>
+      
+        <li><a href="/about">About</a></li>
+      
+    </ul>
+  </nav>
+</header>
+
+        
+        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  <header>
+    
+    <h1 class="posttitle" itemprop="name headline">
+        Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描
+    </h1>
+
+
+
+    <div class="meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      
+    <div class="postdate">
+      
+        <time datetime="2027-01-02T06:00:00.000Z" itemprop="datePublished">2027-01-02</time>
+        
+      
+    </div>
+
+
+      
+    <div class="article-category">
+        <i class="fas fa-archive"></i>
+        <a class="category-link" href="/categories/technology/">technology</a>
+    </div>
+
+
+      
+    <div class="article-tag">
+        <i class="fas fa-tag"></i>
+        <a class="tag-link-link" href="/tags/C/" rel="tag">C++</a>, <a class="tag-link-link" href="/tags/DataSource/" rel="tag">DataSource</a>, <a class="tag-link-link" href="/tags/Lakehouse/" rel="tag">Lakehouse</a>, <a class="tag-link-link" href="/tags/Nimble/" rel="tag">Nimble</a>, <a class="tag-link-link" href="/tags/Paimon/" rel="tag">Paimon</a>, <a class="tag-link-link" href="/tags/Parquet/" rel="tag">Parquet</a>, <a class="tag-link-link" href="/tags/Velox/" rel="tag">Velox</a>
+    </div>
+
+
+    </div>
+  </header>
+  
+
+  <div class="content" itemprop="articleBody">
+    
+<style>
+body:has(.paimon-article) #header-post #toc .toc-level-2::before,
+body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; }
+.paimon-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
+.paimon-article h2 { margin-top: 2.75rem; scroll-margin-top: 84px; }
+.paimon-article h3 { margin-top: 1.9rem; scroll-margin-top: 84px; }
+.paimon-article h4 { margin-top: 1.4rem; scroll-margin-top: 84px; }
+.paimon-article p { margin: 1rem 0; }
+.paimon-article ul, .paimon-article ol { margin: .8rem 0 1.1rem; padding-left: 1.45rem; }
+.paimon-article li { margin: .32rem 0; }
+.paimon-article :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+.paimon-article .pm-toc { margin: 1.6rem 0 2.1rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.paimon-article .pm-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
+.paimon-article .pm-toc ol { margin: 0; padding-left: 1.1rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
+.paimon-article .pm-toc li { break-inside: avoid; list-style: none; margin: .26rem 0; }
+.paimon-article .pm-note { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-note p { margin: .35rem 0; }
+.paimon-article .pm-warn { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #fbf4ef; border-left: 3px solid #c2410c; color: #4a3b32; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-warn p { margin: .35rem 0; }
+.paimon-article .pm-example { margin: 1.3rem 0 1.65rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-example p { margin: .35rem 0; }
+.paimon-article .doc-table { position: relative; max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+article.post .paimon-article .doc-table > table { display: table; border-collapse: collapse; width: 100%; max-width: none; min-width: 780px; font-size: 14px; line-height: 1.75; }
+.paimon-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
+.paimon-article th, .paimon-article td { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; min-width: 100px; }
+.paimon-article .blog-diagram { margin: 1.9rem 0; }
+.paimon-article .blog-diagram-scroll { position: relative; overflow-x: auto; max-width: 100%; background: #fff; }
+.paimon-article .blog-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; margin: 0; }
+.paimon-article .blog-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
+.paimon-article figcaption { font-size: 13px; color: #657386; margin-top: .65rem; line-height: 1.72; }
+.paimon-article .code-label { color: #6b665e; font-size: .84rem; font-weight: 600; margin: 1.25rem 0 .38rem; }
+.paimon-article pre { max-width: 100%; overflow-x: auto; font-size: 13.8px; line-height: 1.72; }
+.paimon-article pre code { font-family: "JetBrains Mono", "DejaVu Sans Mono", SFMono-Regular, Consolas, Menlo, monospace; white-space: pre; word-break: normal; overflow-wrap: normal; }
+@media (max-width: 720px) {
+  .paimon-article { font-size: 15px; }
+  .paimon-article .pm-toc ol { columns: 1; }
+  article.post .paimon-article .doc-table > table { font-size: 13px; }
+}
+@media print {
+  .paimon-article .blog-diagram img,
+  article.post .paimon-article .doc-table > table { min-width: 0; }
+}
+</style>
+
+<div class="post-body paimon-article">
+
+<p>Apache Paimon 原生连接器（<code>velox/connectors/paimon</code>）位于 Velox 通用文件扫描底座（<code>velox/connectors/common</code>）与多格式列存解码层（<code>velox/dwio</code>）之间，负责将 Paimon 的 <strong><code>Partition -&gt; Bucket -&gt; LSM-Tree</code> 多文件可变表语义</strong>接入 Velox 向量化扫描管线。它需要正面化解一对尖锐的系统级矛盾：物理存储侧，单个 Paimon 分桶（Bucket）往往跨越多个 LSM 层级文件，同时混杂跨文件同主键覆写、行内逻辑撤回（<code>-D</code> / <code>-U</code>）、旁路 <code>.index</code> 位置删除向量（Deletion Vector）、单分片内多格式混排（Parquet / Nimble / ORC）以及历史多版本 Schema 演化；执行引擎侧，Velox 扫描热路径又要求尽可能在单文件内部完成 Footer 整文件跳过、RowGroup / Stripe / Chunk 物理跳块、分区列 <strong>0 字节磁盘 I/O</strong> 的 <code>ConstantVector</code> 注入，以及非过滤宽列仅对最终幸存行按需点读的 <code>LazyVector</code> 延迟物化。</p>
+
+<p>如果直接在连接器层把一个 Bucket 的所有文件全部全列读入内存、合并后再做过滤投影，列存选择性解码与延迟物化的物理带宽收益会荡然无存；反过来，如果不区分表类型粗暴地把非主键过滤条件下推到单文件内部，主键表新层级中的更新或删除行一旦被提前滤除，老层级里的过期记录就会“僵尸复活”，直接破坏查询正确性。因此，Velox Paimon Connector 的<strong>唯一架构主轴</strong>非常清晰：<strong>在严格守住 LSM 跨文件合并语义与 Schema 演化正确性边界的前提下，通过零耦合的分层契约与组合式 <code>SplitReader</code>，把每一个可直读或已完成键归并的物理文件重新压回单文件选择性解码与延迟物化快路径</strong>。</p>
+
+<div class="pm-note">
+<p><strong>源码基准、演进脉络与系列导航</strong>：本文类层次、结构体成员与源码链接均核对自 Velox <code>origin/main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon"><code>c8cc57ab9602</code></a>（涵盖 <code>#19652</code> 多文件读取原型、<code>#19694</code> <code>FileScanState</code> 抽离、<code>#19729</code> 原生 <code>PaimonTableHandle</code>、<code>#19802</code> <code>FileTableHandle</code> 公共契约下沉、<code>#19978/#20046/#20112</code> 通用扫描底座独立于 Hive，以及最新合入的 <code>#21456</code> Field ID 绑定、<code>#21465</code> 嵌套缺列 <code>ROW</code> 置空、<code>#21472/#21526</code> 历史 Schema 列类型转换与 <code>#21530/#21531</code> <code>audit_log</code> 系统列读取），并同步涵盖紧随其后的 <code>connector::SplitReader</code> 零状态接口抽离与扁平组合重构（<code>7a02a8ddee9d</code>）。为便于读者对照演进前后的真实工程动机，文中在涉及多文件桥接与 <code>SplitReader</code> 层次处均完整保留了继承期与组合期的对比剖析。</p>
+<p><strong>关联阅读</strong>：通用多 Connector 扫描主干见 <a href="/2026/10/21/velox-data-source-main/">《Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描》</a>；Parquet 页级选择性解码见 <a href="/2026/09/26/velox-parquet-selective-reader/">《Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度》</a>；Nimble 容器布局与五层索引体系见 <a href="/2026/09/19/nimble-design/">《Nimble 设计解读》</a> 与 <a href="/2026/12/28/nimble-encoding-index/">《Nimble 内核深潜》</a>。</p>
+</div>
+
+<span id="more"></span>
+
+<nav class="pm-toc" aria-label="文章目录">
+<p>阅读目录</p>
+<ol>
+<li><a href="#ch1-five-readers">1. 全局执行链路与最易混淆的“五层 Reader”彻底辨析</a></li>
+<li><a href="#ch2-e2e-walkthroughs">2. 两条端到端（E2E）SQL 读取全链路代码级推演</a></li>
+<li><a href="#ch3-table-handle">3. 为什么要抽象 FileTableHandle 与 PaimonTableHandle？</a></li>
+<li><a href="#ch4-column-handle">4. FileColumnHandle 与 PaimonColumnHandle 的五项运行时职责</a></li>
+<li><a href="#ch5-split-and-dv">5. PaimonConnectorSplit 多文件防线、Deletion Vector 与 Schema 演化</a></li>
+<li><a href="#ch6-filters-and-evaluator">6. ExpressionEvaluator 四点驱动与三级物理过滤流水线</a></li>
+<li><a href="#ch7-split-reader-mor">7. SplitReader 扁平组合演进与三路读取 / MOR 败者树全景</a></li>
+</ol>
+</nav>
+
+<h2 id="ch1-five-readers">1. 全局执行链路与最易混淆的“五层 Reader”彻底辨析</h2>
+
+<p>初读 Velox 扫描源码时，最容易迷失在一组命名高度近似的对象之间：查询计划层的 <code>TableScanNode</code> 与物理算子层的 <code>TableScan</code> 有何边界？负责读取文件元数据的 <code>ParquetReader</code>（<code>dwio::common::Reader</code>）与真正解码行的 <code>ParquetRowReader</code>（<code>dwio::common::RowReader</code>）、单文件适配层 <code>PaimonFileReader</code>（继承 <code>FileSplitReader</code>）以及多文件逻辑分片层 <code>PaimonSplitReader</code> 究竟是谁持有谁、谁调用谁？先把这张纵切拓扑立住（沙漏上口），整套连接器的模块坐标就一目了然。</p>
+
+<h3 id="sec1-1-ownership-chain">1.1 从 <code>TableScanNode</code> 到磁盘字节的完整对象持有链</h3>
+
+<p>沿着一次分布式或本地查询从静态计划树走向并行工作线程（<code>Driver</code>），对象按生命周期基数严格划分为三层：</p>
+
+<ol>
+<li><strong>查询计划层 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.h#L1067-L1179"><code>core::TableScanNode</code></a>（Plan 级静态不可变，1 份）</strong>：只读的计划树节点，自身并非执行算子，不持有任何内存池、文件句柄或扫描游标。它仅封装 3 个核心成员：算子向外暴露的输出 Schema <code>outputType_</code>、整表扫描契约句柄 <code>tableHandle_</code>（即 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonTableHandle.h#L131-L462"><code>PaimonTableHandle</code></a>），以及算子输出列名到表物理列句柄的映射表 <code>assignments_</code>（<code>outputColName -&gt;</code> <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonColumnHandle.h#L26-L56"><code>PaimonColumnHandle</code></a>）。</li>
+<li><strong>算子调度层 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/TableScan.h#L28-L166"><code>exec::TableScan</code></a>（Per-Driver 线程独占，每个并行度 1 份）</strong>：每个扫描 <code>Driver</code> 各自实例化一个 <code>TableScan</code> 物理算子。当它首次收到由 <code>Task::addSplit</code> 分发下来的 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonConnectorSplit.h#L87-L150"><code>PaimonConnectorSplit</code></a>（或在后台异步预加载线程执行 <code>preload()</code>）时，通过 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Operator.cpp#L75-L111"><code>OperatorCtx::createConnectorQueryCtx()</code></a> 构造携带 <code>SimpleExpressionEvaluator</code> 与分级 <code>MemoryPool</code> 的连接器查询上下文，再调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonConnector.cpp#L47-L63"><code>PaimonConnector::createDataSource()</code></a> 创建该线程独占、跨成百上千个 Split 持续复用的 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonDataSource.h#L27-L46"><code>PaimonDataSource</code></a>。</li>
+<li><strong>连接器扫描编排层 <code>PaimonDataSource</code>（继承通用底座 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.h#L88-L322"><code>connector::FileDataSource</code></a>）</strong>：在构造函数中一次性解析全部列句柄与过滤谓词，编译生成跨 Split 共享的 <code>ScanSpec</code>、<code>MetadataFilter</code> 与向量化残余表达式树 <code>remainingFilterExprSet_</code>；随后每接收一个 <code>PaimonConnectorSplit</code>，在虚工厂 <code>createSplitReader()</code> 中按表类型与归并引擎路由创建单 Split 生命周期的 <strong><code>SplitReader</code></strong>，并在 <code>next()</code> 循环中拉取向量批次、执行残余表达式过滤与输出列字典包装。</li>
+</ol>
+
+<figure class="blog-diagram" id="fig-five-layer-stack">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 1：Velox Paimon 五层扫描对象栈与两阶段文件打开协议">
+    <img src="/images/velox-paimon-connector/five-layer-reader-stack.svg" alt="Velox Paimon 五层扫描对象栈与两阶段文件打开协议：从 TableScanNode、TableScan、PaimonDataSource 到 L5 PaimonSplitReader、L4 PaimonFileReader、L3 baseReader_、L2 baseRowReader_ 与 L1 缓存合并 I/O" loading="lazy">
+  </div>
+  <figcaption>图 1：从静态 <code>TableScanNode</code> 到磁盘字节的全局对象持有链，以及 L5 多文件逻辑分片层、L4 单文件表语义层、L3 DWIO 元数据工厂层、L2 DWIO 行解码游标层与 L1 缓存合并 I/O 层的五层职责边界与两阶段打开协议。</figcaption>
+</figure>
+
+<h3 id="sec1-2-five-readers">1.2 五层 Reader 深度辨析与“先验 Footer、后建游标”两阶段协议</h3>
+
+<p>把图 1 右侧的扫描栈拆开看，所谓“读 Parquet 元数据的 <code>ParquetReader</code>”与连接器里的 <code>PaimonFileReader</code>、<code>PaimonSplitReader</code> 绝不是同层替代品，而是分属 <strong>虚拟存储与缓存层（L1）、DWIO 物理文件格式层（L2–L3）、Connector 表格式适配层（L4–L5）</strong> 的五级正交组件：</p>
+
+<ul>
+<li><strong>L1 虚拟文件系统与缓存合并 I/O 层（<code>velox::ReadFile</code> + <code>FileHandle</code> + <code>BufferedInput</code>）</strong>：只认原始字节区间 <code>[offset, length)</code>，负责相邻列流的区间合并读取（Coalesced Load）以及 AsyncDataCache（RAM）与 SsdCache 透明缓存，完全不知道什么是列、什么是表。</li>
+<li><strong>L3 DWIO 文件元数据与工厂层（<code>dwio::common::Reader</code>，在 <code>FileSplitReader</code> 内名为 <code>baseReader_</code>）</strong>：如 <code>ParquetReader</code>、<code>DwrfReader</code>、<code>SelectiveNimbleReader</code>。<strong>它没有行扫描游标</strong>，职责只有两项：一是仅读文件尾部 Footer，暴露总行数 <code>numberOfRows()</code>、物理 <code>rowType()</code> 与文件级列统计 <code>columnStatistics()</code> 供连接器做整文件级剪枝；二是作为工厂派生出真正扫行的 <code>RowReader</code>。</li>
+<li><strong>L2 DWIO 有状态行解码游标层（<code>dwio::common::RowReader</code>，在 <code>FileSplitReader</code> 内名为 <code>baseRowReader_</code>）</strong>：如 <code>ParquetRowReader</code>、<code>SelectiveNimbleRowReader</code>。持有递归的 <code>SelectiveColumnReader</code> 解码树与当前行号游标，<strong>100% 自治驱动文件内物理跳块（RowGroup / Stripe / Chunk）、<code>Mutation::deletedRows</code> 删除位图屏蔽、压缩流原地过滤与 <code>LazyVector</code> 包装</strong>。</li>
+<li><strong>L4 Connector 单物理文件语义层（<code>PaimonFileReader</code>，继承 <code>connector::FileSplitReader</code>）</strong>：面向<strong>单个 Paimon 物理数据文件</strong>，向底层注入递归 <code>PaimonFieldId</code> 树、关闭列名小写化（保护大写系统列 <code>_SEQUENCE_NUMBER</code> / <code>_VALUE_KIND</code>）、固定无时区 <code>TIMESTAMP</code> 分区解析、把缺全部请求子字段的嵌套 <code>ROW</code> 置为 <code>NullConstant</code>，并通过 <code>PaimonColumnsCaster</code> 完成跨版本历史文件的读后类型转换。</li>
+<li><strong>L5 Connector 多文件逻辑分片编排层（<code>PaimonSplitReader</code> 及两个 MOR 兄弟类，实现 <code>connector::SplitReader</code>）</strong>：面向<strong>整个 Bucket 级 <code>PaimonConnectorSplit</code>（内含 N 个可异构的数据文件 + 旁路 DV）</strong>。直读路径逐个懒创建 <code>PaimonFileReader</code> 串行消费并注入 DV 位图；主键表 MOR 路径经 <code>openPaimonMergeStreams()</code> 并发实例化 N 个 <code>PaimonFileReader</code> 送入败者树 <code>TreeOfLosers&lt;PaimonMergeStream&gt;</code> 完成按键归并。</li>
+</ul>
+
+<p>对照 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.h#L357-L360"><code>FileSplitReader.h</code></a> 与 <code>PaimonFileReader::prepareFile()</code>，每打开一个物理数据文件都严格执行<strong>两阶段短路协议</strong>：</p>
+
+<ol>
+<li><strong>阶段一（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L226-L298"><code>createReader()</code></a> -&gt; <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L422-L434"><code>checkIfSplitIsEmpty()</code></a>）</strong>：构造 <code>baseReader_</code>，此时仅发起尾部几个 KB 的 Footer 读取（<strong>零列数据块 I/O</strong>）。Footer 解析完成后，DWIO 内部立即按 <code>baseReaderOpts_.fieldIds()</code> 执行 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/common/Reader.h#L454-L461"><code>dwio::common::Reader::renameColumnsByFieldId()</code></a>——将文件中匹配 Field ID 的列重命名为当前 Paimon 表列名，同时把历史文件中已删除废弃、不匹配当前表任何 Field ID 的旧列统一改名为 <code>$unmatched_&lt;nodeId&gt;</code>（彻底杜绝“删旧列又建同名新列”时的按名串读！）。随后用分区常量与文件级 <code>ColumnStatistics</code> 测试 <code>ScanSpec</code>；一旦整文件不满足谓词或行数为 0，当场标记 <code>emptySplit_ = true</code> 短路返回，<strong>连 <code>RowReader</code> 与列解码树都不分配</strong>。</li>
+<li><strong>阶段二（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L436-L451"><code>createRowReader()</code></a> -&gt; <code>baseRowReader_-&gt;next()</code>）</strong>：唯有文件在阶段一存活下来，才调用 <code>baseReader_-&gt;createRowReader(baseRowReaderOpts_)</code> 构造 <code>baseRowReader_</code>，实例化各列 <code>SelectiveColumnReader</code> 并进入批次扫描循环。</li>
+</ol>
+
+<div class="doc-table" tabindex="0" role="region" aria-label="五层扫描对象栈核心职责对照表">
+<table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>L1: <code>ReadFile</code> / <code>BufferedInput</code></th>
+<th>L3: <code>dwio::common::Reader</code>（如 <code>ParquetReader</code> / <code>SelectiveNimbleReader</code>）</th>
+<th>L2: <code>dwio::common::RowReader</code>（如 <code>ParquetRowReader</code> / <code>SelectiveNimbleRowReader</code>）</th>
+<th>L4: <code>PaimonFileReader</code>（继承 <code>FileSplitReader</code>）</th>
+<th>L5: <code>PaimonSplitReader</code>（及 MOR 兄弟类）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>源码目录</strong></td>
+<td><code>velox/common/file</code> &amp; <code>dwio/common</code></td>
+<td><code>velox/dwio/parquet</code>（或 <code>dwrf</code> / <code>nimble</code>）</td>
+<td><code>velox/dwio/parquet</code>（或 <code>dwrf</code> / <code>nimble</code>）</td>
+<td><code>velox/connectors/paimon</code>（基类在 <code>connectors/common</code>）</td>
+<td><code>velox/connectors/paimon</code></td>
+</tr>
+<tr>
+<td><strong>抽象粒度</strong></td>
+<td>原始字节区间 <code>[offset, len)</code> 与相邻流合并预取</td>
+<td><strong>单个列存文件的 Footer 元数据与工厂</strong>（无行游标）</td>
+<td><strong>单个列存文件的行游标、文件内跳块与列解码树</strong></td>
+<td><strong>单个 Paimon 物理数据文件</strong>的表语义与类型演化适配</td>
+<td><strong>一个 Paimon 多文件逻辑 Split</strong>（N 个文件 + DV + LSM MOR）</td>
+</tr>
+<tr>
+<td><strong>是否感知 Paimon 语义</strong></td>
+<td>完全不感知</td>
+<td>不感知（仅识别通用 <code>ReaderOptions::fieldIds</code>）</td>
+<td>不感知（仅识别通用 <code>ScanSpec</code>、<code>MetadataFilter</code> 与 <code>Mutation::deletedRows</code>）</td>
+<td><strong>感知单文件级语义</strong>（注入 <code>PaimonFieldId</code> 树、禁小写化、无时区 Timestamp 分区、缺列嵌套 <code>ROW</code> 置空、<code>PaimonColumnsCaster</code>）</td>
+<td><strong>感知完整 Bucket 分片语义</strong>（跨文件异构格式无缝切换、Deletion Vector 加载、二阶段位图 MOR 与列聚合 MOR）</td>
+</tr>
+<tr>
+<td><strong>核心产出物</strong></td>
+<td>内存 <code>Buffer</code> / <code>SeekableInputStream</code></td>
+<td><code>numberOfRows()</code>、<code>rowType()</code>、<code>columnStatistics()</code> 及 <code>RowReader</code> 实例</td>
+<td>掩码删除行并完成单列过滤后的 <code>VectorPtr</code>（含 <code>LazyVector</code>）</td>
+<td>平级持有 <code>baseReader_</code> + <code>baseRowReader_</code>，向上暴露统一单文件读接口</td>
+<td>向 <code>FileDataSource::next()</code> 持续吐出整个逻辑 Bucket Split 的批次向量</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="sec1-3-reader-base-triangle">1.3 同名防混淆：<code>FileSplitReader::baseReader_</code> 与 DWIO 内部 <code>readerBase_</code> 的三角共享机制</h3>
+
+<p>深入阅读 <code>FileSplitReader</code> 与 Parquet / Nimble 源码时，几乎所有读者都会撞上一个因<strong>变量名镜像反转</strong>引发的陷阱：</p>
+
+<div class="pm-warn">
+<p><strong>切勿混淆 Connector 层的 <code>baseReader_</code> 与 DWIO 格式层内部的 <code>readerBase_</code>！</strong></p>
+<p>1. 在 Connector 单文件基类 <code>connector::FileSplitReader</code> 中，<code>baseReader_</code>（<code>std::unique_ptr&lt;dwio::common::Reader&gt;</code>）与 <code>baseRowReader_</code>（<code>std::unique_ptr&lt;dwio::common::RowReader&gt;</code>）是<strong>两个平级对等、互不嵌套包含的独占指针成员（Peer Pointers）</strong>。</p>
+<p>2. 而在 DWIO 各具体格式实现内部（如 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L273-L431"><code>parquet::ReaderBase</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/ReaderBase.h#L39-L179"><code>nimble::ReaderBase</code></a>），各自存在一个真正驻留已解析 Footer 元数据的格式私有底座类 <strong><code>ReaderBase</code></strong>；<code>baseReader_</code> 与 <code>baseRowReader_</code> 在格式层内部各自持有一份 <strong><code>std::shared_ptr&lt;ReaderBase&gt; readerBase_</code></strong>，共同指向内存中同一个实例！</p>
+</div>
+
+<p class="code-label">代码锚点 1.1 · Connector 平级双指针与 DWIO 内部共享 <code>ReaderBase</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.h#L357-L358">FileSplitReader.h</a> · <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1960-L2092">ParquetReader.cpp</a> · <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L270-L969">SelectiveNimbleReader.cpp</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 1. Connector 单文件基类 (velox/connectors/common/FileSplitReader.h) —— 两个互不包含的平级 unique_ptr:</span>
+std::unique_ptr&lt;dwio::common::Reader&gt; baseReader_;       <span class="comment">// 如 ParquetReader / SelectiveNimbleReader</span>
+std::unique_ptr&lt;dwio::common::RowReader&gt; baseRowReader_; <span class="comment">// 如 ParquetRowReader / SelectiveNimbleRowReader</span>
+
+<span class="comment">// 2. DWIO 格式层 (以 ParquetReader 为例，SelectiveNimbleReader 同构):</span>
+<span class="keyword">class</span> <span class="title class_">ParquetReader</span> : <span class="keyword">public</span> dwio::common::Reader {
+  std::shared_ptr&lt;ReaderBase&gt; readerBase_; <span class="comment">// 构造期唯一次读取并反序列化尾部 Footer</span>
+  <span class="function">std::unique_ptr&lt;dwio::common::RowReader&gt; <span class="title">createRowReader</span><span class="params">(
+      <span class="type">const</span> dwio::common::RowReaderOptions&amp; options)</span> <span class="type">const</span> <span class="keyword">override</span> </span>{
+    <span class="keyword">return</span> std::<span class="built_in">make_unique</span>&lt;ParquetRowReader&gt;(readerBase_, options); <span class="comment">// 共享移交同一个 shared_ptr!</span>
+  }
+};</code></pre>
+
+<p>对照图 2 左侧的三角所有权结构，可以算清这套设计如何同时达成<strong>“整文件淘汰零解码器开销”</strong>与<strong>“存活文件零重复 Footer I/O”</strong>两项硬指标：</p>
+
+<ol>
+<li><strong>单次解析 Footer 落入 <code>std::shared_ptr&lt;ReaderBase&gt;</code></strong>：<code>FileSplitReader::createReader()</code> 构造 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L2031-L2034"><code>ParquetReader</code></a> 或 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L906-L915"><code>SelectiveNimbleReader</code></a> 时，内部调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L433-L459"><code>parquet::ReaderBase::ReaderBase()</code></a> 或 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/ReaderBase.cpp#L330-L361"><code>nimble::ReaderBase::create()</code></a>，发起<strong>唯一一次</strong>文件尾部读取与反序列化，将 Thrift <code>FileMetaData</code>（含全部 RowGroups 目录）或 Nimble <code>TabletReader</code>（含 Stripes 目录与 <code>ClusterIndex</code>）、Field ID 对齐后的 <code>TypeWithId</code> 物理 Schema、文件级统计、<code>BufferedInput</code> 以及共享 <code>ScanSpec</code> 统一封装进 <code>readerBase_</code>。</li>
+<li><strong>基于 <code>readerBase_</code> 零解码器分配的整文件剪枝</strong>：<code>baseReader_</code> 直接从 <code>readerBase_</code> 透出 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L2036-L2082"><code>numberOfRows()</code> / <code>rowType()</code> / <code>columnStatistics()</code></a>，供 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L403-L434"><code>checkIfSplitIsEmpty() -&gt; filterOnStats()</code></a> 在未创建任何 <code>RowReader</code> 的前提下完成整文件跳过。</li>
+<li><strong><code>std::shared_ptr&lt;ReaderBase&gt;</code> 零拷贝共享注入 <code>baseRowReader_</code></strong>：文件存活后，<code>baseReader_-&gt;createRowReader(baseRowReaderOpts_)</code> 构造出 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1989-L1993"><code>ParquetRowReader</code></a> 或 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L137-L163"><code>SelectiveNimbleRowReader</code></a> 赋给 <code>baseRowReader_</code>，直接复制<strong>同一个 <code>std::shared_ptr&lt;ReaderBase&gt;</code></strong>（仅一次原子引用计数加一），全程零二次 Footer I/O、零重复 Thrift / FlatBuffers 解析。</li>
+</ol>
+
+<figure class="blog-diagram" id="fig-reader-base-triangle">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 2：ReaderBase 三角零拷贝共享与文件内物理跳块自治机制">
+    <img src="/images/velox-paimon-connector/reader-base-triangle-and-skipping.svg" alt="ReaderBase 三角零拷贝共享与 ParquetRowReader vs SelectiveNimbleRowReader 文件内物理跳块自治对比" loading="lazy">
+  </div>
+  <figcaption>图 2：左半部展示 <code>FileSplitReader</code> 对等双指针（<code>baseReader_</code> / <code>baseRowReader_</code>）如何通过格式内部的 <code>shared_ptr&lt;ReaderBase&gt;</code> 零拷贝共享 Footer 元数据；右半部对比 <code>ParquetRowReader</code> 构造期 RowGroup 裁剪（附带非 0 号块 Thrift 元数据即时释放）与 <code>SelectiveNimbleRowReader</code> 跨越构造期、切 Stripe 期与动态过滤期的三级细粒度跳块。</figcaption>
+</figure>
+
+<h3 id="sec1-4-autonomous-block-skipping">1.4 文件内物理跳块（RowGroup / Stripe / ClusterIndex / Chunk）：100% 自治于 <code>baseRowReader_</code></h3>
+
+<p>看清了 <code>ReaderBase</code> 的共享纽带，<strong>“整文件级跳过”与“文件内子块跳过”的模块分工边界</strong>也就随之落定：</p>
+
+<ul>
+<li><strong>Connector 层（<code>FileDataSource</code> / <code>FileSplitReader</code> / <code>PaimonSplitReader</code>）只负责整文件级跳过</strong>。一旦阶段二构造出 <code>baseRowReader_</code>，上层在扫描热循环中<strong>仅仅调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L155-L162"><code>baseRowReader_-&gt;next(...)</code></a> 拉取批次，以及在下游动态过滤到达时调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L164-L168"><code>baseRowReader_-&gt;resetFilterCaches()</code></a></strong>，完全不触碰任何 RowGroup、Stripe、ClusterIndex 或 Chunk 概念。</li>
+<li><strong>100% 的文件内物理块跳过全部在 <code>baseRowReader_</code> 及其内部的 <code>SelectiveColumnReader</code> 树中自治完成</strong>。它之所以具备完全自治权，正是因为它同时握齐了四项输入：共享的 <code>readerBase_</code>（携带完整子块目录与索引）、共享的 <code>ScanSpec</code> 指针、跨列布尔统计树 <code>MetadataFilter</code>，以及当前分片的扫描窗口 <code>[offset, limit)</code> / <code>splitRowRange</code>。</li>
+</ul>
+
+<p>对比 Velox DWIO 中最具代表性的两套列存实现（图 2 右侧），可以直观看到不同物理索引结构下的自治跳块深度：</p>
+
+<h4>（1）Parquet 代表实现（<code>ParquetRowReader</code>）：构造期一次性 RowGroup 裁剪与 Thrift 内存即时归还</h4>
+
+<p><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1656-L1718"><code>ParquetRowReader::Impl</code></a> 在构造函数建好 <code>columnReader_</code> 解码树后，立即调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1720-L1808"><code>filterRowGroups()</code></a> 一次性完成全文件 RowGroup 裁剪与内存瘦身：</p>
+
+<ol>
+<li><strong>分片偏移/行区间与空块预排除</strong>：遍历 <code>readerBase_-&gt;thriftFileMetaData().row_groups()</code>，筛出起始文件偏移落在 <code>[options_.offset(), options_.limit())</code> 内且 <code>num_rows &gt; 0</code> 的候选块（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1734-L1760">ParquetReader.cpp:1734-1760</a>），随后调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1814-L1855"><code>applySplitRowRange()</code></a> 剔除 <code>splitRowRange</code> 之外的 RowGroup，避免为无关块白建列统计对象。</li>
+<li><strong>单列 <code>ScanSpec</code> 统计与编码裁剪</strong>：调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1763"><code>columnReader_-&gt;filterRowGroups(0, parquetStatsContext_, res)</code></a>（沿 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/StructColumnReader.cpp#L397-L404"><code>StructColumnReader</code></a> 递归下探至叶子 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetData.cpp#L35-L107"><code>ParquetData::filterRowGroups() -&gt; rowGroupMatches()</code></a>），用各 RowGroup <code>ColumnChunk</code> 的 Min / Max / NullCount 统计测试单列过滤器（该虚接口同时是挂载 Dictionary Page 字典页与 Parquet BloomFilter 块级裁剪的标准扩展点；进入数据页读取后，字典编码页还会通过 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/PageReader.cpp#L1316-L1327"><code>PageReader::dictionaryValues()</code></a> 配合 <code>scanState_.filterCache</code> 对字典项做一次求值、整页复用）。</li>
+<li><strong>跨列复杂表达式 <code>MetadataFilter</code> 二次淘汰</strong>：调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1764-L1766"><code>options_.metadataFilter()-&gt;eval(...)</code></a>，对无法拆入单列 <code>SubfieldFilters</code> 的跨列 <code>OR</code> 等复合布尔树执行二次 RowGroup 剪枝。</li>
+<li><strong>Thrift 元数据即时回收与定向预取</strong>：百列宽表大文件的 Parquet Footer 反序列化后，<code>std::vector&lt;thrift::ColumnChunk&gt;</code> 往往占据数 MB 至数十 MB 堆内存。对于所有被淘汰的 RowGroup（<strong>唯独保留第 <code>0</code> 号 RowGroup</strong> 供 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1899-L1910"><code>estimatedRowSize()</code></a> 估算单行未压缩宽度），代码当场执行 <code>std::vector&lt;thrift::ColumnChunk&gt;().swap(*rowGroups_[i].columns())</code> 释放底层堆数组，并调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L467-L471"><code>readerBase_-&gt;releaseThriftBytes(freedThriftSize)</code></a> 向 <code>MemoryPool</code> 即时归还内存配额、累加 <code>skippedStrides_</code>；最后在构造末尾经 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1927-L1957"><code>advanceToNextRowGroup()</code></a> 调用 <code>readerBase_-&gt;scheduleRowGroups()</code>，<strong>仅对幸存的 <code>rowGroupIds_</code> 发起异步列流 I/O 预取</strong>。</li>
+</ol>
+
+<h4>（2）Nimble 代表实现（<code>SelectiveNimbleRowReader</code>）：跨构造期、切 Stripe 期与动态过滤期的三级跳块</h4>
+
+<p>相比 Parquet 的构造期单次 RowGroup 裁剪，Nimble 在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L135-L902"><code>SelectiveNimbleRowReader</code></a> 中构建了贯穿扫描全生命周期的<strong>三级细粒度跳块体系</strong>（索引底层编码细节参见 <a href="/2026/12/28/nimble-encoding-index/#five-layer-index">《Nimble 内核深潜》第 5 节</a>）：</p>
+
+<ol>
+<li><strong>第一级（构造期 Split 范围框定 + <code>ClusterIndex</code> 聚簇前缀键折半收窄）</strong>：构造函数依次执行 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L607-L626"><code>initReadRange()</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L696-L715"><code>initSplitRowRange()</code></a> 框定 <code>[startStripe_, endStripe_)</code>，紧接着在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L727-L793"><code>initIndexBounds()</code></a> 中把 <code>ScanSpec</code> 上命中聚簇排序键前缀的 Filter 编码为 <code>IndexBounds</code>，调用 <code>clusterIndex_-&gt;lookup(...)</code> 单次折半定位出精确的文件级行区间并交给 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L795-L834"><code>narrowToRows()</code></a>——不仅整批砍掉首尾不命中的 Stripes，更将首尾边界 Stripe 内的扫描窗口精确收窄至 <code>[startRow, endRow)</code>（切入 Stripe 时由 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L867-L902"><code>setStripeRowRange()</code></a> 执行 <code>columnReader_-&gt;seekTo(rowInCurrentStripe_)</code>，读毕或析构时经 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L845-L860"><code>restoreFilters()</code></a> 无损还原共享 <code>ScanSpec</code>）。</li>
+<li><strong>第二级（切 Stripe 期 <code>ChunkPruner</code> 统计跳块：免 <code>loadCurrentStripe</code> 整块跳过 + Stripe 内 <code>seekTo</code> 跳 Chunk）</strong>：在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L326-L367"><code>nextRowNumber()</code></a> 准备进入新 Stripe（<code>rowInCurrentStripe_ == 0</code>）时，先调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L570-L583"><code>skipStripeByChunkStats()</code></a> -&gt; <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L438-L498"><code>computeSkipRowRanges()</code></a>，对各带 Filter 的标量列流索引运行 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/ChunkPruner.h#L40-L45"><code>ChunkPruner::addPrunedRanges()</code></a> 归并出有序不重叠的跳过区间表 <code>skipRanges_</code>。若 <code>skipRanges_</code> 覆盖了整个 Stripe（<code>coversAllRows</code>），<strong>直接 <code>++skippedStripes_</code> 跨过该 Stripe，连 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L661-L690"><code>loadCurrentStripe()</code></a>（构建列解码器与挂载流 I/O）都不触发</strong>；若局部 Chunks 被淘汰，则由 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L526-L536"><code>readableRowsBeforeNextSkipRange()</code></a> 截断单步读取行数，并在触达跳过边界时经 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L500-L524"><code>advancePastSkipRanges()</code></a> 调用 <code>columnReader_-&gt;seekTo(effectiveSkipEnd, false)</code> 直接跳过被裁掉的 Chunks（计入 <code>chunkSkippedRows_</code>）。</li>
+<li><strong>第三级（运行期 Dynamic Filter 飞行中即时重算 <code>skipRanges_</code>）</strong>：当下游 <code>HashJoin</code> 构建完 Hash 表并经 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.cpp#L563-L572"><code>FileDataSource::addDynamicFilter()</code></a> 原地收紧共享 <code>ScanSpec</code> 时，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L429-L436"><code>SelectiveNimbleRowReader::resetFilterCaches()</code></a> 不仅清空列解码器的字典过滤缓存（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/common/SelectiveColumnReader.cpp#L518-L533"><code>SelectiveColumnReader::resetFilterCaches()</code></a>），还会<strong>当场调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L538-L552"><code>recomputeSkipRowRanges()</code></a></strong>，用收紧后的新 <code>ScanSpec</code> 重新计算并保留当前游标 <code>currentRow</code> 之后的未来跳过区间，对<strong>当前正在扫描的 Stripe 内尚未读取的剩余 Chunks</strong> 实现飞行中即时跳块。</li>
+</ol>
+
+<div class="doc-table" tabindex="0" role="region" aria-label="ParquetRowReader 与 SelectiveNimbleRowReader 文件内物理跳块对比表">
+<table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/parquet/reader/ParquetReader.cpp#L1654-L1987"><code>ParquetRowReader</code></a></th>
+<th><a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/nimble/selective/SelectiveNimbleReader.cpp#L135-L902"><code>SelectiveNimbleRowReader</code></a></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>物理跳过粒度</strong></td>
+<td><strong>RowGroup 级</strong>（辅以 <code>splitRowRange</code> 首尾行区间截断）</td>
+<td><strong><code>ClusterIndex</code> 精确行区间 + Stripe 级 + Stripe 内 Chunk 级</strong></td>
+</tr>
+<tr>
+<td><strong>裁剪触发时机</strong></td>
+<td><strong>构造期一次性裁剪</strong>（<code>filterRowGroups()</code>）</td>
+<td><strong>三阶段持续裁剪</strong>（构造期 <code>initIndexBounds</code> + 切 Stripe 期 <code>skipStripeByChunkStats</code> + 动态过滤期 <code>recomputeSkipRowRanges</code>）</td>
+</tr>
+<tr>
+<td><strong>元数据与 I/O 节约</strong></td>
+<td>淘汰的非 <code>0</code> 号 RowGroup 当场 <code>swap</code> 释放 Thrift <code>ColumnChunk</code> 并调 <code>releaseThriftBytes()</code>；仅对存活 <code>rowGroupIds_</code> 发起 <code>scheduleRowGroups()</code></td>
+<td>Chunk 统计全淘汰的 Stripe 免调 <code>loadCurrentStripe()</code>（零解码器与流分配）；局部淘汰 Chunk 经 <code>advancePastSkipRanges()</code> <code>seekTo</code> 免解码跨过</td>
+</tr>
+<tr>
+<td><strong>Dynamic Filter 响应</strong></td>
+<td>清空 <code>SelectiveColumnReader</code> 字典过滤缓存（<code>ParquetReader.cpp:1918-1920</code>）</td>
+<td>清空字典过滤缓存 <strong>+ 立即调用 <code>recomputeSkipRowRanges()</code> 重裁剪当前 Stripe 内剩余未读 Chunks</strong></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="ch2-e2e-walkthroughs">2. 两条端到端（E2E）SQL 读取全链路代码级推演</h2>
+
+<p>立住五层扫描栈后，我们在进入各模块局部源码前，先选定两条覆盖 Paimon 核心特性的具体 SQL 与代表性物理文件集作为<strong>贯穿全文的追踪样例（Running Examples）</strong>，从计划节点入口一直走到最终 <code>RowVector</code> 输出，把所有参与者在运行期的接力关系一次串通。</p>
+
+<h3 id="sec2-1-e2e-append-only">2.1 推演一：多文件异构格式 + Deletion Vector 的 Append-Only 表扫描</h3>
+
+<div class="pm-example">
+<p><strong>表定义</strong>：Append-Only 表 <code>events</code>（当前 <code>schemaId = 2</code>，分区列 <code>dt</code>），包含 5 列：<code>id BIGINT (fid=0)</code>、<code>payload ROW(tag VARCHAR [fid=4], raw_blob VARBINARY [fid=5]) (fid=1)</code>、<code>amount BIGINT (fid=2)</code>、<code>note VARCHAR (fid=3)</code>、<code>dt VARCHAR (fid=6)</code>。</p>
+<p><strong>下发分片</strong>：<code>PaimonConnectorSplit</code>（<code>tableType = kAppendOnly</code>, <code>rawConvertible = true</code>, <code>partitionKeys = {"dt", "2026-12-25"}</code>），内含同一分桶下 <strong>2 个异构格式文件</strong>：① <code>data-f1.parquet</code>（<code>PARQUET</code>，1,000 行，挂载旁路 <code>PaimonDeletionFile</code> 标记物理第 <code>#3</code> 行已删除）；② <code>data-f2.nimble</code>（<code>NIMBLE</code>，500 行，无删除文件）。</p>
+</div>
+
+<pre><code class="language-sql">SELECT id, payload.tag
+FROM events
+WHERE dt = '2026-12-25' AND amount &gt; 10 + 90 AND length(note) &gt; 5;</code></pre>
+
+<p>这条查询在单个扫描 Driver 内的完整六步执行轨迹如下：</p>
+
+<ol>
+<li><strong><code>TableScanNode</code> 静态契约封装</strong>：算子输出类型 <code>outputType_</code> 仅含 <code>(id, payload)</code> 2 列；<code>assignments_</code> 仅包含 <code>"id"</code> 与 <code>"payload"</code>（携带子字段裁剪路径 <code>requiredSubfields = {"payload.tag"}</code>）两个 <code>PaimonColumnHandle</code>；<code>PaimonTableHandle</code> 则持有完整 5 列 <code>rowType_</code>、5 棵递归 <code>PaimonFieldId</code> 树、已下推单列过滤 <code>subfieldFilters = {dt = '2026-12-25'}</code>、复合残余谓词 <code>remainingFilter = (amount &gt; 10 + 90 AND length(note) &gt; 5)</code>，以及专门为非输出过滤列补齐元数据的 <code>filterColumnHandles = {dt (kPartitionKey), amount (kRegular), note (kRegular)}</code>。</li>
+<li><strong><code>exec::TableScan</code> 懒初始化会话</strong>：收到首个 <code>PaimonConnectorSplit</code> 时，<code>OperatorCtx::createConnectorQueryCtx()</code> 实例化 <code>SimpleExpressionEvaluator</code>，随后构造该 Driver 独占的 <code>PaimonDataSource</code>。</li>
+<li><strong><code>FileDataSource</code> 构造期提纯与预编译</strong>：
+  <ul>
+    <li>遍历 <code>assignments_</code> 与 <code>filterColumnHandles()</code>，识别出 <code>dt</code> 为 <code>kPartitionKey</code> 登记入 <code>partitionKeys_</code>（同时 <code>PaimonDataSource</code> 校验是否存在非法系统列引用）；</li>
+    <li>调用 <code>ExprToSubfieldFilterParser::extractFilters(remainingFilter, expressionEvaluator_, ...)</code>：借助 <code>expressionEvaluator_</code> 当场把常量子表达式 <code>10 + 90</code> 折叠求值为 <code>100</code>，将 <code>amount &gt; 100</code> 提纯为底层 <code>BigintRange(101, MAX)</code> 并入 <code>fileScanState_-&gt;filters</code>，仅留无法拆成单列范围的 <code>length(note) &gt; 5</code> 作为残余表达式；</li>
+    <li>调用 <code>expressionEvaluator_-&gt;compile()</code> 将 <code>length(note) &gt; 5</code> 编译为 <code>remainingFilterExprSet_</code>，把非输出过滤列 <code>note</code> 追加到内部读取 Schema 末尾形成 <code>readerOutputType_ = (id, payload, note)</code>，并将 <code>"note"</code> 记入积极加载集合 <code>remainingFilterColumns_</code>；</li>
+    <li>生成跨文件复用的 <code>ScanSpec</code>（其中未请求的嵌套大字段 <code>payload.raw_blob</code> 被直接挂载为 <code>NullConstant</code>，<code>amount</code> 与 <code>dt</code> 成为不占输出通道的纯过滤节点）以及布尔统计树 <code>MetadataFilter</code>。</li>
+  </ul>
+</li>
+<li><strong><code>PaimonDataSource::addSplit()</code> 零 I/O 就绪</strong>：校验分片 <code>tableType</code> 与 <code>kData</code> 文件类型后，直接将 <code>PaimonConnectorSplit</code> 存入泛化后的 <code>FileDataSource::split_</code>（消除了早期版本取首文件伪造占位 <code>FileConnectorSplit</code> 的双层桥接），<code>createSplitReader()</code> 判定 <code>needsMerge() == false</code>，实例化 <code>PaimonSplitReader</code>；<code>prepareSplit()</code> 仅暂存 <code>metadataFilter_</code> 与 <code>runtimeStats_</code> 指针，<strong>此时不打开任何物理文件</strong>。</li>
+<li><strong>消费首文件 <code>data-f1.parquet</code> 与旁路 DV 跳行</strong>：
+  <ul>
+    <li>首次进入 <code>next()</code> 时，<code>PaimonSplitReader::ensureFileSplitReader()</code> 为第 <code>0</code> 号文件构造单文件切片（<code>kParquetFieldId</code> 模式）与全新的 <code>PaimonFileReader</code>：<code>createReader()</code> 打开 <code>ParquetReader</code>（<code>baseReader_</code>）读 Footer 并按 Parquet <code>field_id</code> 对齐表列名 -&gt; <code>checkIfSplitIsEmpty()</code> 校验分区常量 <code>dt = '2026-12-25'</code> 与文件级统计 <code>amount.max &gt; 100</code> 均通过 -&gt; <code>createRowReader()</code> 派生 <code>ParquetRowReader</code>（<code>baseRowReader_</code>）裁剪不命中的 RowGroups -&gt; <code>maybeCreateDeletionVectorReader()</code> 挂载指向 <code>.index</code> 文件偏移的 <code>PaimonDeletionVectorReader</code>；</li>
+    <li><code>deletedRows(rowsToRead)</code> 单次读取 <code>.index</code> 帧构造零展开的 <code>RoaringBitmapView</code>，把局部第 <code>#3</code> 位设为 <code>1</code> 写入复用缓冲 <code>deleteBitmap_</code>，填入 <code>Mutation::deletedRows</code> 传给 <code>ParquetRowReader::next()</code>：底层在解码前直接跳过第 <code>#3</code> 行 -&gt; 解码 <code>amount</code> 原地滤除 <code>&lt;= 100</code> 的行 -&gt; 对存活行积极解码 <code>note</code> 列 -&gt; 将 <code>id</code> 与 <code>payload.tag</code> 包装为尚未触发物理读的 <strong><code>LazyVector</code></strong> 返回给 <code>FileDataSource::next()</code>；</li>
+    <li><code>FileDataSource::next()</code> 调用 <code>expressionEvaluator_-&gt;evaluate()</code> 对 <code>note</code> 求值 <code>length(note) &gt; 5</code> 算出 <code>remainingIndices</code>，裁掉尾部临时列 <code>note</code>，通过 <code>exec::wrapChild()</code> 将字典索引零拷贝套在 <code>id</code> 和 <code>payload</code> 上吐给下游算子；直到下游真正读取 <code>id</code> 和 <code>payload.tag</code> 时，<code>LazyVector</code> 才仅对最终闯过全部三道关卡的幸存行发起列块读取。</li>
+  </ul>
+</li>
+<li><strong>跨文件异构无缝切换至 <code>data-f2.nimble</code></strong>：<code>data-f1.parquet</code> 读尽返回 <code>0</code>（或 <code>kAtEnd</code>）时，<code>finishFileSplitReader()</code> 先执行 <code>fileReader_-&gt;updateRuntimeStats(*runtimeStats_)</code> 将前一个文件的底层指标归档至 <code>DataSource</code>，随后通过 RAII 销毁该 <code>PaimonFileReader</code> 与 <code>deletionVectorReader_</code>（析构函数自动清理该文件在共享 <code>ScanSpec</code> 上的临时状态）并递增 <code>++currentFileIndex_</code>；同一轮 <code>while (ensureFileSplitReader())</code> 循环紧接着为 <code>data-f2.nimble</code> 新建切入 <code>kFieldId</code> 模式（读取 <code>"paimon.id"</code> 属性）的第二个 <code>PaimonFileReader</code>，驱动 <code>SelectiveNimbleReader</code> / <code>SelectiveNimbleRowReader</code> 继续无缝吐出批次。</li>
+</ol>
+
+<h3 id="sec2-2-e2e-mor">2.2 推演二：多文件 Primary-Key 表 Merge-on-Read（防“僵尸行复活”）</h3>
+
+<div class="pm-example">
+<p><strong>表定义</strong>：主键表 <code>accounts</code>（<code>kPrimaryKey</code>, <code>primaryKeys = {"pk"}</code>, <code>merge-engine = deduplicate</code>），表列为 <code>(pk BIGINT, user_name VARCHAR, balance BIGINT, status VARCHAR)</code>。</p>
+<p><strong>下发分片</strong>：<code>PaimonConnectorSplit</code>（<code>rawConvertible = false</code>），包含同一 Bucket 跨 LSM 层的 <strong>2 个按键有序文件</strong>：<br>
+- L1 老文件 <code>data-l1.parquet</code>：<code>Row 0: (pk=1, 'Alice', 100, 'ACTIVE', seq=10, +I)</code>、<code>Row 1: (pk=2, 'Bob', 200, 'ACTIVE', seq=11, +I)</code>、<code>Row 2: (pk=3, 'Carol', 300, 'PENDING', seq=12, +I)</code>；<br>
+- L0 新文件 <code>data-l0.parquet</code>：<code>Row 0: (pk=1, 'Alice', 150, 'FROZEN', seq=21, +U)</code>、<code>Row 1: (pk=2, 'Bob', 200, 'ACTIVE', seq=22, -D)</code>、<code>Row 2: (pk=3, 'Carol', 350, 'ACTIVE', seq=23, +U)</code>。</p>
+</div>
+
+<pre><code class="language-sql">SELECT pk, user_name, balance
+FROM accounts
+WHERE status = 'ACTIVE';</code></pre>
+
+<p><strong>反例推导：为什么绝不能在归并前向单文件下推非主键谓词 <code>status = 'ACTIVE'</code>？</strong> 假设我们在打开单文件时就把 <code>status = 'ACTIVE'</code> 塞进两个文件的 <code>ScanSpec</code>：L0 新文件里的 <code>Row 0 (pk=1, 'FROZEN', seq=21, +U)</code> 会在单文件扫描阶段被当作不满足条件直接丢弃；随后进入跨文件按键归并时，L1 老文件里的旧版本 <code>Row 0 (pk=1, 'Alice', 100, 'ACTIVE', seq=10, +I)</code> 失去了高序列号覆盖者，就会错误胜出输出！明明账户 <code>pk=1</code> 已经被冻结、账户 <code>pk=2</code> 已经被删除，全表唯一合法结果只能是 <code>(pk=3, 'Carol', 350)</code>，前置下推却导致已失效的历史旧值<strong>“僵尸复活”</strong>。</p>
+
+<p>但如果不下推 <code>status = 'ACTIVE'</code>，难道要把 L1 和 L0 的全部宽列 <code>user_name</code>、<code>balance</code>、<code>status</code> 全量读进内存拼成大表后再过滤吗？看 <code>PaimonMergeSplitReader</code> 如何用<strong>“二阶段窄键归并位图 + 原位 <code>~rowSelection</code> 回灌”</strong>在保证 100% 语义正确的前提下夺回全部单文件下推与 <code>LazyVector</code> 性能：</p>
+
+<ol>
+<li><strong>分派路由</strong>：<code>PaimonDataSource::createSplitReader()</code> 判定 <code>needsMerge(*paimonSplit) == true</code> 且归并引擎为 <code>kDeduplicate</code>（<code>kFirstRow</code> 同理），创建 <code>PaimonMergeSplitReader</code>（内部组合持有一个负责第二阶段顺序扫描的 <code>std::unique_ptr&lt;PaimonSplitReader&gt; rawReader_</code>）。</li>
+<li><strong>阶段一（首次 <code>next()</code> 触发一次窄列键归并 <code>mergeKeys()</code>）</strong>：调用 <code>openPaimonMergeStreams()</code> 为 L1 和 L0 <strong>并发创建 2 个独立的 <code>PaimonFileReader</code></strong>，使用不带任何业务过滤器的 <code>MergeTableHandle</code> <strong>仅投影读取 <code>(pk, _SEQUENCE_NUMBER, _VALUE_KIND)</code> 3 个窄列</strong>（业务宽列 <code>user_name</code>、<code>balance</code>、<code>status</code> 在阶段一<strong>0 字节读取</strong>；若文件挂有 DV，也在 <code>PaimonMergeStream</code> 内前置剔除被 DV 删除的物理行）。两路流送入败者树 <code>TreeOfLosers&lt;PaimonMergeStream&gt;</code> 按主键升序归并：
+  <ul>
+    <li><code>pk = 1</code>：合并 <code>(L1 Row 0, seq=10, +I)</code> 与 <code>(L0 Row 0, seq=21, +U)</code>，最新行 L0 Row 0 胜出；</li>
+    <li><code>pk = 2</code>：合并 <code>(L1 Row 1, seq=11, +I)</code> 与 <code>(L0 Row 1, seq=22, -D)</code>，最新行为撤回态 <code>-D</code>，整键静默消除（除非扫描 <code>audit_log</code> 系统表开启了 <code>keepDeletes</code>）；</li>
+    <li><code>pk = 3</code>：合并 <code>(L1 Row 2, seq=12, +I)</code> 与 <code>(L0 Row 2, seq=23, +U)</code>，最新行 L0 Row 2 胜出。</li>
+  </ul>
+  阶段一结束立即关闭归并流，仅留下极紧凑的每文件胜出行位图：<code>rowSelections_[0] = 0b000</code>（L1 全军覆没，0 行胜出），<code>rowSelections_[1] = 0b101</code>（L0 仅第 0、2 行胜出），并通过 <code>rawReader_-&gt;setRowSelections(...)</code> 注入组合持有的 <code>PaimonSplitReader</code>。
+</li>
+<li><strong>阶段二（委托 <code>rawReader_-&gt;next()</code> 顺序扫描，满血恢复 <code>ScanSpec</code> 下推与 <code>LazyVector</code>）</strong>：<code>PaimonSplitReader::deletedRows()</code> 将当前文件的胜出位图切片并<strong>按位取反（<code>bits::negate</code>，即 <code>~rowSelection</code>）</strong>作为 <code>Mutation::deletedRows</code> 传给底层携带完整 <code>ScanSpec</code> 的 <code>ParquetRowReader</code>：
+  <ul>
+    <li>扫描 L1 文件时，<code>deletedRows = 0b111</code> 屏蔽全部行，瞬间跨过；</li>
+    <li>扫描 L0 文件时，<code>deletedRows = 0b010</code> 先在解码前屏蔽已被 <code>-D</code> 淘汰的 Row 1，随后 <code>ParquetRowReader</code> <strong>仅在真正代表主键最新状态的胜出行 Row 0 (<code>pk=1</code>) 与 Row 2 (<code>pk=3</code>) 上</strong>解码 <code>status</code> 测试 <code>status = 'ACTIVE'</code>——此时安全滤除状态已变为 <code>'FROZEN'</code> 的 <code>pk=1</code>，最后通过 <code>LazyVector</code> 仅对唯一幸存的 L0 Row 2 按需点读解码 <code>user_name = 'Carol'</code> 与 <code>balance = 350</code>！</li>
+  </ul>
+</li>
+</ol>
+
+<p><em>补充对照</em>：当主键表配置为跨行合成列值的 <code>partial-update</code> 或 <code>aggregation</code> 引擎时，无法单靠挑选某一行物理行号代表整键结果，<code>createSplitReader()</code> 会路由至第三路 <code>PaimonFieldMergeSplitReader</code>：由 <code>openPaimonMergeStreams()</code> 一次性无过滤读取键列、查询所需业务列及 <code>sequence-group</code> 依赖的额外列（<code>extraColumns</code>），经 <code>PaimonMergeFunction</code> 在内存中逐列合成最新 <code>RowVector</code> 后，统一调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/common/Reader.cpp"><code>dwio::common::RowReader::projectColumns(merged_, *scanSpec_, &amp;mutation)</code></a> 执行过滤与列裁剪，同样严守<strong>“先按键归并、后业务过滤”</strong>的一致性铁律。</p>
+
+<h2 id="ch3-table-handle">3. 为什么要抽象 <code>FileTableHandle</code> 与 <code>PaimonTableHandle</code>？</h2>
+
+<p>在 Paimon Connector 的演进史上，表句柄（<code>TableHandle</code>）的设计曾是最关键的架构分水岭。早期原型曾直接借用 <code>HiveTableHandle</code> 充当 Paimon 表句柄，甚至设想过让 <code>PaimonTableHandle</code> 继承 <code>HiveTableHandle</code>。在 <code>#19729</code> 与 <code>#19802</code> 中，这一强耦合方案被彻底推翻，重构为 <code>ConnectorTableHandle -&gt; FileTableHandle -&gt; PaimonTableHandle</code> 的独立两级体系。背后的工程推导共有四层。</p>
+
+<h3 id="sec3-1-cardinality-gap">3.1 第一层：<code>1 vs 10,000+</code> 的基数鸿沟——为什么不能把表元数据塞进 <code>Split</code>？</h3>
+
+<p>在分布式查询或大规模批处理任务中，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/PlanNode.h#L1069-L1077"><code>core::TableScanNode</code></a> 持有的 <code>tableHandle_</code> 与运行时动态分发的 <code>Split</code> 存在四个数量级的基数差距：</p>
+
+<ul>
+<li><strong>避免数万倍 RPC 序列化膨胀</strong>：一次扫描任务全局只有 <strong>1 个</strong> <code>PaimonTableHandle</code>（随 <code>PlanFragment</code> 序列化下发一次），却有按 <code>Partition x Bucket</code> 切分出的 <strong>数千乃至数万个</strong> <code>PaimonConnectorSplit</code>。一张工业级百列宽表往往带有多层嵌套 <code>ROW / MAP / ARRAY</code> 的 <code>rowType_</code>、递归 <code>PaimonFieldId</code> 森林、十几个历史演进版本的 <code>schemas_</code> 字典、数十项 <code>CoreOptions</code> 字符串以及复杂下推谓词 AST（轻松超过 20–50 KB）。若将这些表级不变元数据塞入 <code>10,000</code> 个 Split，单次查询仅调度控制面就会凭空放大出 <strong>200–500 MB</strong> 的重复 JSON 序列化流量与反序列化 CPU 开销。</li>
+<li><strong>构造期一次性预编译与跨 Split 自适应记忆</strong>：<code>PaimonTableHandle</code> 在构造时一次性把字符串 <code>options_</code> 解析并强校验为结构化的 <code>MergeOptions</code>；<code>FileDataSource</code> 在构造时基于 <code>TableHandle</code> <strong>仅编译一次</strong> <code>ScanSpec</code>、<code>MetadataFilter</code> 与 <code>remainingFilterExprSet_</code>。随后该 Driver 连续消费上千个 Split 的全过程中不仅零重编译复用，还能在同一个 <code>ScanSpec</code> 节点上跨 Split 持续累积各列过滤器的真实选择率（<code>selectivity_</code>），驱动多列过滤顺序自适应重排。</li>
+</ul>
+
+<h3 id="sec3-2-file-table-handle">3.2 第二层：为什么要在基类抽离通用的 <code>connector::FileTableHandle</code>？</h3>
+
+<p>审视通用扫描主干 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.cpp#L87-L253"><code>FileDataSource</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L226-L466"><code>FileSplitReader</code></a>，它们为了编排任意列存文件扫描，需要向表句柄询问且仅需询问 <strong>8 项通用文件表契约</strong>：表名 <code>name()</code>、库名 <code>dbName()</code>、单列下推过滤器 <code>subfieldFilters()</code>、残余表达式 <code>remainingFilter()</code>、非输出过滤列句柄 <code>filterColumnHandles()</code>、数据文件物理列 <code>dataColumns()</code>、格式层透传参数 <code>tableParameters()</code> 以及采样率 <code>sampleRate()</code>（外加子字段完备标记 <code>requiredSubfieldsComplete()</code>）。</p>
+
+<p>如果没有 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileTableHandle.h#L29-L134"><code>connector::FileTableHandle</code></a> 这层独立于任何具体表格式的公共基类，<code>FileDataSource</code> 就只能被迫向下强转 <code>checkedPointerCast&lt;HiveTableHandle&gt;</code>，导致所有接入 Velox 列存底座的现代湖仓连接器（Paimon、Iceberg 等）在编译链接与运行时上永远无法斩断对 <code>velox/connectors/hive</code> 的反向依赖。</p>
+
+<h3 id="sec3-3-why-not-inherit-hive">3.3 第三层：为什么 <code>PaimonTableHandle</code> 绝对不能继承 <code>HiveTableHandle</code>？</h3>
+
+<p>正面对比 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/hive/TableHandle.h#L103-L215"><code>HiveTableHandle</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonTableHandle.h#L131-L462"><code>PaimonTableHandle</code></a> 的源码实现，两者之间存在 <strong>4 处不可调和的底层模型冲突</strong>：</p>
+
+<ol>
+<li><strong>物理文件列定义 <code>dataColumns()</code> 的根本冲突（分区列是否写入数据文件）</strong>：
+  <ul>
+    <li>Hive 数据文件内部<strong>不存储分区列</strong>（分区键值仅编码在目录路径 <code>dt=2026-12-25/</code> 中），因此 <code>HiveTableHandle::dataColumns_</code> 存放的是<strong>剔除分区列之后的非分区列子集</strong>。</li>
+    <li><strong>Paimon 数据文件内部完整写入了包括分区列在内的全部表列！</strong>早期初版曾尝试沿袭 Hive 惯例从 <code>rowType_</code> 中剔除分区列生成 <code>dataColumns_</code>，结果在 <code>#20363</code>（<code>00da2759c</code>）暴露出致命错位隐患：当分区列不是表的末尾列（例如表定义为 <code>(dt VARCHAR, id BIGINT, amount DOUBLE)</code>，以首列 <code>dt</code> 分区）时，剔除 <code>dt</code> 会令 <code>dataColumns</code> 退化为 <code>(id, amount)</code>；一旦底层执行列位置对齐或索引查找，所有后续列全部向前错位！因此，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonTableHandle.cpp#L32-L51"><code>PaimonTableHandle</code></a> 将<strong>完整的 <code>rowType_</code> 原封不动传给基类 <code>dataColumns_</code></strong>，从根源上消灭了人为裁剪造成的列序错位（读取时分区列仍由 <code>FileDataSource</code> 按 <code>kPartitionKey</code> 注入 0 字节 I/O 的 <code>ConstantVector</code>，两全其美）。</li>
+  </ul>
+</li>
+<li><strong>Hive 专属历史包袱与强类型成员污染</strong>：<code>HiveTableHandle</code> 捆绑了 <code>HiveBucketProperty</code>（Hive 哈希分桶算法，与 Paimon 基于 <code>BinaryRow</code> Murmur3 的 LSM 分桶完全不同）、<code>indexColumns_</code>（耦合了 <code>IndexLookupJoin</code>），以及透传给 TextFile / RCFile SerDe 的分隔符属性 <code>tableParameters_</code>（而 Paimon 的 <code>options_</code> 是决定 <code>merge-engine</code>、<code>sequence.field</code>、<code>ignore-delete</code> 的表引擎核心语义配置，因此 <code>PaimonTableHandle</code> 向基类固定传空 <code>tableParameters = {}</code>，自己独立持有 <code>options_</code>）。更直接的阻碍是，<code>HiveTableHandle</code> 将过滤列写死为 <code>std::vector&lt;HiveColumnHandlePtr&gt; filterColumnHandles_</code>，一旦继承它，Paimon 过滤列就无法存入携带稳定 <code>fieldId_</code> 的 <code>PaimonColumnHandle</code>。</li>
+<li><strong>Paimon 独有的多版本 <code>schemaId_</code>、递归 <code>PaimonFieldId</code> 森林与 <code>auditLog_</code> 语义</strong>：<code>HiveTableHandle</code> 仅有一个扁平一维的 <code>std::vector&lt;int32_t&gt; dataColumnFieldIds_</code>，无法表达嵌套 <code>ROW(a INT, b ROW(x INT, y VARCHAR))</code> 内部每个子节点的独立 Field ID；<code>PaimonTableHandle</code> 原生持有当前扫描锁定的 <code>int64_t schemaId_</code>、与 <code>rowType_</code> 同构的递归树 <code>std::vector&lt;PaimonFieldId&gt; fieldIds_</code>、跨版本数据文件演化所需的历史字典 <code>std::unordered_map&lt;int64_t, Schema&gt; schemas_</code>，以及控制是否保留 <code>-D / -U</code> 撤回行并暴露 <code>rowkind</code> 列的系统表开关 <code>bool auditLog_</code>。</li>
+<li><strong>JSON 序列化协议（Wire Format）干净演进</strong>：摆脱 Presto/Hive 历史无版本号的序列化字段包袱，<code>PaimonTableHandle</code> 自第一版即内建显式 <code>kSerdeVersion = 1</code>。</li>
+</ol>
+
+<h3 id="sec3-4-covariance-and-serde">3.4 第四层：<code>#19802</code> 实体基类下沉中的两个 C++ 硬核技巧</h3>
+
+<p>当 <code>#19802</code>（<code>c9c8919a7</code>）把 <code>tableName_</code>、<code>dbName_</code>、<code>subfieldFilters_</code>、<code>remainingFilter_</code>、<code>dataColumns_</code>、<code>sampleRate_</code> 等公共状态从纯虚接口下沉为 <code>FileTableHandle</code> 的实体成员时，巧妙化解了两项 C++ 语言与线上兼容性约束：</p>
+
+<ul>
+<li><strong>用“按值返回纯虚视图”破解容器不可协变约束</strong>：存量 <code>HiveDataSource</code> 热路径需要零拷贝读取 <code>const std::vector&lt;HiveColumnHandlePtr&gt;&amp; hiveFilterColumnHandles()</code>，而通用 <code>FileDataSource</code> 需要遍历基类指针 <code>FileColumnHandlePtr</code>。由于 C++ 虚函数不支持 <code>std::vector&lt;std::shared_ptr&lt;Derived&gt;&gt;</code> 返回类型协变（Covariance），<code>FileTableHandle</code> 下沉了其余全部成员，唯独将 <code>virtual std::vector&lt;FileColumnHandlePtr&gt; filterColumnHandles() const = 0;</code> 保留为<strong>构造期仅调一次的按值返回纯虚视图</strong>——让 <code>HiveTableHandle</code> 继续存强类型 <code>vector&lt;HiveColumnHandlePtr&gt;</code>，<code>PaimonTableHandle</code> 直接存 <code>vector&lt;FileColumnHandlePtr&gt;</code>，双端零妥协。</li>
+<li><strong>受保护片段级 SerDe（<code>serializeFileFields</code> / <code>deserializeFileFields</code>）</strong>：基类不接管顶层 <code>serialize()</code>，而是提供受保护辅助函数将公共字段写入 <code>folly::dynamic</code> 字典，子类在此字典上追加自有字段——既彻底消除了重复序列化样板代码，又保证线上存量 Hive / Iceberg 执行计划 JSON <strong>一字节不改</strong>。</li>
+</ul>
+
+<p class="code-label">代码锚点 3.1 · <code>PaimonTableHandle</code> 完整状态契约（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonTableHandle.h#L131-L462">PaimonTableHandle.h:131-462</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="keyword">class</span> <span class="title class_">PaimonTableHandle</span> <span class="keyword">final</span> : <span class="keyword">public</span> connector::FileTableHandle {
+  <span class="comment">// 基类 FileTableHandle 持有公共扫描契约:</span>
+  <span class="comment">// connectorId_, tableName_, dbName_, subfieldFilters_, remainingFilter_,</span>
+  <span class="comment">// dataColumns_ (= 完整 rowType_), tableParameters_ (= {}), sampleRate_, requiredSubfieldsComplete_</span>
+ <span class="keyword">private</span>:
+  <span class="type">const</span> <span class="type">int64_t</span> schemaId_;                                      <span class="comment">// 当前扫描锁定的表 Schema 版本 ID</span>
+  <span class="type">const</span> RowTypePtr rowType_;                                    <span class="comment">// 含分区列在内的完整表逻辑 Schema</span>
+  <span class="type">const</span> std::vector&lt;PaimonFieldId&gt; fieldIds_;                   <span class="comment">// 与 rowType_ 严格同构的递归嵌套 Field ID 森林</span>
+  <span class="type">const</span> PaimonTableType tableType_;                             <span class="comment">// kAppendOnly 或 kPrimaryKey</span>
+  <span class="type">const</span> std::vector&lt;std::string&gt; partitionKeys_;                <span class="comment">// 表级有序分区列名声明（注：非分区键值！）</span>
+  <span class="type">const</span> std::unordered_map&lt;std::string, std::string&gt; options_;  <span class="comment">// Paimon CoreOptions 表属性字典</span>
+  <span class="type">const</span> std::vector&lt;connector::FileColumnHandlePtr&gt; filterColumnHandles_; <span class="comment">// 非输出过滤列句柄</span>
+  <span class="type">const</span> std::vector&lt;std::string&gt; primaryKeys_;                  <span class="comment">// 完整主键列名</span>
+  <span class="type">const</span> std::vector&lt;std::string&gt; nonPartitionPrimaryKeys_;      <span class="comment">// 构造期派生：剔除分区列后的 MOR 比较键</span>
+  <span class="type">const</span> MergeOptions mergeOptions_;                             <span class="comment">// 构造期预解析校验的 MOR 引擎与列聚合配置</span>
+  <span class="type">const</span> std::unordered_map&lt;<span class="type">int64_t</span>, Schema&gt; schemas_;           <span class="comment">// 跨版本历史数据文件引用的 Schema 字典</span>
+  <span class="type">const</span> <span class="type">bool</span> auditLog_;                                         <span class="comment">// 是否读取 audit_log 系统表（保留撤回行与 rowkind）</span>
+};</code></pre>
+
+<h2 id="ch4-column-handle">4. <code>FileColumnHandle</code> 与 <code>PaimonColumnHandle</code> 的五项运行时职责</h2>
+
+<p>如果说 <code>PaimonTableHandle</code> 回答了“扫哪张表、带什么表级谓词与归并规则”，那么每个 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonColumnHandle.h#L26-L56"><code>PaimonColumnHandle</code></a>（直接继承自 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileColumnHandle.h#L179-L304"><code>connector::FileColumnHandle</code></a>）就是扫描管线处理<strong>具体每一列</strong>时的“物理身份与裁剪说明书”。追踪 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.cpp#L65-L162"><code>FileDataSource.cpp:65-162</code></a> 与 <code>PaimonDataSource</code> 构造函数，它在运行时承担着 <strong>5 项不可替代的职责</strong>。</p>
+
+<h3 id="sec4-1-alias-and-field-id">4.1 职责一：解耦“算子输出别名”与“表物理列名 + 永久 Field ID”</h3>
+
+<p>在优化器生成的复杂计划树（如自连接或子查询展开）中，上游算子消费的列名常被重命名编号（例如 <code>SELECT user_id AS uid_0 FROM t</code>），导致 <code>TableScanNode::outputType_</code> 里的列名是 <code>"uid_0"</code> 而非表中的真实列名。<code>TableScanNode::assignments_</code> 通过 <code>{"uid_0" -&gt; PaimonColumnHandle(name="user_id", fieldId=3, ...)}</code> 架起桥梁：</p>
+
+<ul>
+<li><code>FileDataSource</code> 读取 <code>handle-&gt;name()</code> 拿到表 Schema 内的真实列名 <code>"user_id"</code> 构建 <code>ScanSpec</code>，待批次读出并完成残余过滤后，再按 <code>outputType_</code> 的名字 <code>"uid_0"</code> 封装输出 <code>RowVector</code>；</li>
+<li><code>PaimonColumnHandle</code> 额外锁定非负整数 <code>fieldId_</code>（<code>&gt;= 0</code>），锚定该列跨越 <code>ALTER TABLE RENAME COLUMN</code> 的永久物理身份；同时 <code>PaimonDataSource</code> 在构造入口通过 <code>checkSystemColumn()</code> 对照 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonSpecialFields.h#L72-L124"><code>PaimonSpecialFields</code></a> 强校验系统列（<code>rowkind</code> 固定 <code>INT32_MAX - 4</code> 且仅允许在 <code>auditLog() == true</code> 时读取；主键表 <code>_SEQUENCE_NUMBER</code> 固定 <code>INT32_MAX - 1</code> 且需开启 <code>table-read.sequence-number.enabled</code>），在扫描任何 Split 之前提前拦截错误列句柄。</li>
+</ul>
+
+<h3 id="sec4-2-six-way-routing">4.2 职责二：按 <code>ColumnType</code> 执行 6 路物理取值分流（分区列 0 字节磁盘读）</h3>
+
+<p>同一条 <code>SELECT dt, id, "$path"</code> 查询中，不同列的字节来源截然不同。<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.cpp#L65-L85"><code>FileDataSource::processColumnHandle()</code></a> 依据 <code>handle-&gt;columnType()</code> 将列精确路由至不同状态容器：</p>
+
+<p class="code-label">代码锚点 4.1 · <code>processColumnHandle()</code> 六路列角色分流（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.cpp#L65-L85">FileDataSource.cpp:65-85</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">void</span> <span class="title">FileDataSource::processColumnHandle</span><span class="params">(<span class="type">const</span> FileColumnHandlePtr&amp; handle)</span> </span>{
+  <span class="keyword">switch</span> (handle-&gt;<span class="built_in">columnType</span>()) {
+    <span class="keyword">case</span> FileColumnHandle::ColumnType::kRegular:
+      <span class="keyword">break</span>; <span class="comment">// 普通数据列：交由底层 Parquet / Nimble / ORC RowReader 解码文件列流</span>
+    <span class="keyword">case</span> FileColumnHandle::ColumnType::kPartitionKey:
+      partitionKeys_.<span class="built_in">emplace</span>(handle-&gt;<span class="built_in">name</span>(), handle); <span class="comment">// 分区列：0B 磁盘列流读！由 Split 分区键值串转 ConstantVector</span>
+      <span class="keyword">break</span>;
+    <span class="keyword">case</span> FileColumnHandle::ColumnType::kSynthesized:
+      infoColumns_.<span class="built_in">emplace</span>(handle-&gt;<span class="built_in">name</span>(), handle);   <span class="comment">// 合成文件信息列（如 $path, $file_size, $bucket）</span>
+      <span class="keyword">break</span>;
+    <span class="keyword">case</span> FileColumnHandle::ColumnType::kRowIndex:
+      specialColumns_.rowIndex = handle-&gt;<span class="built_in">name</span>();      <span class="comment">// 单文件内 0-based 物理行号 (BIGINT)</span>
+      <span class="keyword">break</span>;
+    <span class="keyword">case</span> FileColumnHandle::ColumnType::kRowId:
+      specialColumns_.rowId = handle-&gt;<span class="built_in">name</span>();         <span class="comment">// 行跟踪复合行标识</span>
+      <span class="keyword">break</span>;
+    <span class="keyword">case</span> FileColumnHandle::ColumnType::kReadRange:
+      specialColumns_.readRange = handle-&gt;<span class="built_in">name</span>();     <span class="comment">// 当前批次对应的原始文件行区间 [offset, length)</span>
+      <span class="keyword">break</span>;
+  }
+}</code></pre>
+
+<p>尤其对于 <code>kPartitionKey</code>，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L453-L466"><code>FileSplitReader::setPartitionValue()</code></a> 依赖 <code>handle-&gt;dataType()</code> 与 <code>handle-&gt;isPartitionDateValueDaysSinceEpoch()</code> 将 Split 携带的分区字符串（如 <code>"2026-12-25"</code>）调用 <code>newConstantFromString()</code> 转为仅占常数内存的 <code>ConstantVector</code>；并且 <code>PaimonFileReader</code> 显式覆写 <code>readTimestampPartitionValueAsLocalTime()</code> 返回 <code>false</code>，确保 Paimon 无时区 <code>TIMESTAMP</code> 分区值绝不随客户端会话时区发生偏移。</p>
+
+<h3 id="sec4-3-filter-only-columns">4.3 职责三：为“仅过滤不输出（Filter-Only）”列补齐元数据闭环</h3>
+
+<p>当 SQL 为 <code>SELECT id FROM events WHERE dt = '2026-12-25'</code> 时，分区列 <code>dt</code> 不在 <code>SELECT</code> 投影列表中，因此 <strong><code>TableScanNode::assignments_</code> 中根本不存在 <code>dt</code> 的 <code>ColumnHandle</code></strong>！此时全靠 <code>tableHandle_-&gt;filterColumnHandles()</code> 补齐 <code>PaimonColumnHandle("dt", fieldId=6, kPartitionKey, VARCHAR())</code>：</p>
+
+<ul>
+<li><code>FileDataSource</code> 构造函数遍历 <code>filterColumnHandles()</code> 调用 <code>processColumnHandle()</code>，才能将 <code>dt</code> 注册进 <code>partitionKeys_</code>；</li>
+<li>倘若缺失该句柄，当 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.cpp#L367-L368"><code>FileSplitReader::testPartitionAndConstantFilters()</code></a> 执行 <code>VELOX_CHECK(partitionKeyHandles.find("dt") != end)</code> 时会当场触发断言崩溃！</li>
+<li>若某列同时出现在 <code>assignments_</code>（输出）与 <code>filterColumnHandles()</code>（过滤）中，构造期还会调用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileColumnHandle.cpp#L459-L474"><code>handle-&gt;checkConsistentWith(*it-&gt;second)</code></a> 强校验两处声明的 <code>ColumnType</code> 与 <code>dataType</code> 严格一致。</li>
+</ul>
+
+<h3 id="sec4-4-subfields-vs-extractions">4.4 职责四：驱动复杂类型（<code>ROW</code> / <code>MAP</code> / <code>ARRAY</code>）的保型裁剪与变型抽取</h3>
+
+<p>面对嵌套复杂大列，<code>FileColumnHandle</code> 提供两套严格互斥（构造函数强校验不可同时非空）的列内下推机制：</p>
+
+<ol>
+<li><strong>保型子字段裁剪 <code>requiredSubfields_</code></strong>（如第 2.1 节的 <code>SELECT payload.tag</code>）：输出列类型 <code>dataType()</code> 仍保持表 Schema 原始的完整 <code>ROW(tag VARCHAR, raw_blob VARBINARY)</code>，但 <code>ScanSpec</code> 会将未请求的兄弟子字段 <code>payload.raw_blob</code> 直接挂载为 <code>NullConstant</code>（或仅过滤保留 <code>MAP</code> 指定 Key、截断 <code>ARRAY</code> 最大下标），在物理层彻底跳过无关子列流 I/O。</li>
+<li><strong>变型结构化抽取链 <code>extractions_</code></strong>（<code>std::vector&lt;NamedExtraction&gt;</code>）：例如直接在 Reader 解码层从巨型 <code>MAP&lt;VARCHAR, ROW(...)&gt;</code> 中仅抽取元素个数 <code>kSize</code> 或键数组 <code>kMapKeys</code>，此时输出 <code>dataType()</code> 已变为 <code>BIGINT</code> 或 <code>ARRAY&lt;VARCHAR&gt;</code> 而非原 <code>MAP</code>！在 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonColumnHandle.cpp#L21-L66"><code>PaimonColumnHandle.cpp:21-66</code></a> 中，构造函数只接收原始 <code>schemaType</code> + <code>extractions</code>，内部自动调用 <code>outputType(schemaType, extractions)</code> 推导 <code>dataType_</code>，从 API 签名上根除了调用方手传错误目标类型的可能。</li>
+</ol>
+
+<h3 id="sec4-5-post-processor">4.5 职责五：挂载扫描后原地向量转换钩子 <code>postProcessor_</code></h3>
+
+<p><code>FileColumnHandle::postProcessor()</code> 支持绑定一个 <code>std::function&lt;void(VectorPtr&amp;)&gt;</code> 回调：它在底层 <code>ScanSpec</code> 过滤与上层 <code>remainingFilter</code> 全部求值完毕、且完成 <code>exec::wrapChild()</code> 字典包装之后（见 <code>FileDataSource.cpp:554-556</code>），对最终交付给上游算子的列向量执行自定义原地转换。</p>
+
+<figure class="blog-diagram" id="fig-handle-and-split">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 3：双句柄契约 (1 vs 10,000+) 与多文件 Split + Deletion Vector 帧布局">
+    <img src="/images/velox-paimon-connector/handle-and-split-architecture.svg" alt="PaimonTableHandle 与 PaimonColumnHandle 单份契约对比 10,000+ PaimonConnectorSplit 多文件封装及旁路 .index Deletion Vector V1/V2 RoaringBitmap 帧布局" loading="lazy">
+  </div>
+  <figcaption>图 3：左侧为 Plan 级单份下发的 <code>PaimonTableHandle</code> 与 <code>PaimonColumnHandle</code> 契约；右侧上半部为按 Bucket 不可拆分封装多格式文件的 <code>PaimonConnectorSplit</code> 及三道安全防线，下半部为旁路 <code>.index</code> 文件内 V1/V2 Deletion Vector 二进制帧格式与零展开 <code>RoaringBitmapView</code> 滑动窗口跳行链路。</figcaption>
+</figure>
+
+<h2 id="ch5-split-and-dv">5. <code>PaimonConnectorSplit</code> 多文件防线、Deletion Vector 与 Schema 演化</h2>
+
+<h3 id="sec5-1-why-not-file-split">5.1 为什么 <code>PaimonConnectorSplit</code> 拒绝继承单文件 <code>FileConnectorSplit</code>？</h3>
+
+<p>在传统 Hive / 单文件 Parquet 扫描中，通用基类 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileConnectorSplit.h#L31-L99"><code>connector::FileConnectorSplit</code></a> 描述的是<strong>单个物理文件内的一段字节切片 <code>[start, start + length)</code></strong>。而 Paimon 的物理存储拓扑是 <code>Partition -&gt; Bucket -&gt; LSM-Tree (Level 0 .. Level N)</code>：同一个 Bucket 下跨多个 LSM 层级的多个数据文件在执行主键归并（Merge-on-Read）时<strong>绝对不允许拆散分发给不同线程各自独立扫描</strong>，否则不同线程看到的只是同一个主键的局部历史版本碎片。</p>
+
+<p>因此，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonConnectorSplit.h#L87-L150"><code>PaimonConnectorSplit</code></a> <strong>刻意不继承 <code>FileConnectorSplit</code></strong>，而是直接继承顶层 <code>connector::ConnectorSplit</code>，在内部用 <code>std::vector&lt;PaimonDataFile&gt;</code> 聚合持有同一 <code>Partition x Bucket</code> 下的全部物理文件及其精细元数据（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonDataFileMeta.h#L40-L167"><code>PaimonDataFileMeta.h</code></a>）：</p>
+
+<p class="code-label">代码锚点 5.1 · <code>PaimonConnectorSplit</code> 与单文件元数据 <code>PaimonDataFile</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonConnectorSplit.h#L87-L150">PaimonConnectorSplit.h</a> · <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonDataFileMeta.h#L40-L167">PaimonDataFileMeta.h</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="keyword">class</span> <span class="title class_">PaimonConnectorSplit</span> : <span class="keyword">public</span> connector::ConnectorSplit {
+ <span class="keyword">private</span>:
+  <span class="type">const</span> <span class="type">int64_t</span> snapshotId_;                          <span class="comment">// 规划该文件集所属的 Paimon Snapshot ID</span>
+  <span class="type">const</span> PaimonTableType tableType_;                   <span class="comment">// kAppendOnly 或 kPrimaryKey</span>
+  <span class="type">const</span> std::vector&lt;PaimonDataFile&gt; dataFiles_;       <span class="comment">// 同一 Partition x Bucket 下的非空物理文件序列</span>
+  <span class="type">const</span> std::unordered_map&lt;std::string, std::optional&lt;std::string&gt;&gt;
+      partitionKeys_;                                 <span class="comment">// 该分片的实际分区键值（NULL 分区存 std::nullopt）</span>
+  <span class="type">const</span> std::optional&lt;<span class="type">int32_t</span>&gt; tableBucketNumber_;    <span class="comment">// 分桶编号</span>
+  <span class="type">const</span> <span class="type">bool</span> rawConvertible_;                         <span class="comment">// Planner 标记该文件组是否无需按键归并即可直读</span>
+};
+
+<span class="keyword">struct</span> <span class="title class_">PaimonDataFile</span> {
+  std::string path;                                   <span class="comment">// 物理数据文件路径</span>
+  dwio::common::FileFormat fileFormat;                <span class="comment">// 该文件自身的物理格式（同一 Split 内可异构混排！）</span>
+  std::optional&lt;<span class="type">int64_t</span>&gt; schemaId;                    <span class="comment">// 写入该文件时的历史表 Schema ID（逐文件演化依据）</span>
+  <span class="type">uint64_t</span> size{<span class="number">0</span>};                                   <span class="comment">// 文件字节大小</span>
+  <span class="type">uint64_t</span> rowCount{<span class="number">0</span>};                               <span class="comment">// 文件总行数</span>
+  <span class="type">int32_t</span> level{<span class="number">0</span>};                                   <span class="comment">// LSM 层级（L0 文件间键可重叠；L1+ 同层键不重叠）</span>
+  <span class="type">int64_t</span> minSequenceNumber{<span class="number">0</span>};                       <span class="comment">// 最小序列号</span>
+  <span class="type">int64_t</span> maxSequenceNumber{<span class="number">0</span>};                       <span class="comment">// 最大序列号</span>
+  std::optional&lt;<span class="type">int64_t</span>&gt; deleteRowCount{<span class="number">0</span>};           <span class="comment">// 文件内 _VALUE_KIND 为 -D / -U 的逻辑撤回行数</span>
+  Type type{Type::kData};                             <span class="comment">// kData（批数据文件）或 kChangelog（流式变更文件）</span>
+  Source source{Source::kAppend};                     <span class="comment">// kAppend 或 kCompact</span>
+  std::optional&lt;PaimonDeletionFile&gt; deletionFile;     <span class="comment">// 外挂旁路的位置删除向量引用（.index 切片）</span>
+};</code></pre>
+
+<h3 id="sec5-2-three-safety-lines">5.2 多文件生命周期的“三道安全防线”（含单文件引子桥接到直持演进）</h3>
+
+<p>围绕 <code>PaimonConnectorSplit</code> 从构造、跨层传递、后台异步预加载（Preload Takeover）到读取路由，代码筑起了三道防线：</p>
+
+<ol>
+<li><strong>防线一：全 <code>const</code> 不可变封装 + 逐文件格式与入口强校验</strong>：<code>PaimonConnectorSplit</code> 所有成员均为 <code>const</code> 只读，构造期（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonConnectorSplit.cpp#L60-L70">PaimonConnectorSplit.cpp:60-70</a>）强校验 <code>!dataFiles_.empty()</code> 且<strong>每个文件必须显式携带 <code>fileFormat != UNKNOWN</code></strong>——因为在开启 <code>file.format.per.level</code>（例如 L0 用 Nimble 追求快写、高阶层 Compaction 为 Parquet）或执行 <code>ALTER TABLE</code> 修改存储格式后，同一 Split 内部天然会出现 <code>Parquet + Nimble + ORC</code> 混排，绝不能拿单一表级格式覆盖单文件格式。进入 <code>PaimonDataSource::addSplit()</code> 时，进一步强校验 <code>split-&gt;tableType() == tableHandle-&gt;tableType()</code>、拦截批扫描不支持的 <code>kChangelog</code> 文件及尚未实现的 Append-Only Data Evolution 非直读分片，并对 MOR 分片校验 <code>!nonPartitionPrimaryKeys().empty()</code>。</li>
+<li><strong>防线二：跨层所有权保持与 Preload <code>setFromDataSource()</code> 零悬空接管（架构演进对照）</strong>：
+  <ul>
+    <li><em>早期双层引用桥接（<code>c8cc57ab9602</code>）</em>：在 <code>FileDataSource::split_</code> 仍写死为单文件 <code>shared_ptr&lt;FileConnectorSplit&gt;</code> 的阶段，若直接把首文件转成 <code>FileConnectorSplit</code> 交给基类，第 <code>2..N</code> 个文件就会丢失。当时 <code>PaimonDataSource</code> 被迫额外维护一份私有成员 <code>paimonSplit_</code> 驻留完整多文件分片、用首文件造一个占位“引子”激活父类管线，并专门重写 <code>setFromDataSource()</code> 同步转移 <code>paimonSplit_</code>。但这种伪装存在两处隐患：一是 <code>FileDataSource::fireScanBatchCallback()</code> 只能看到首文件占位符，导致第 <code>2..N</code> 个文件上报错误的扫描文件路径与格式；二是后台 Preload 线程在 <code>prepareSplit()</code> 阶段并不立刻打开懒加载文件，一旦主线程通过 <code>setFromDataSource()</code> 接管 <code>SplitReader</code> 并销毁后台临时供体 <code>DataSource</code>，借用自供体的 <code>&amp;partitionKeys_</code> 裸指针与 <code>runtimeStats_</code> 就会悬空！</li>
+    <li><em>泛化直持与值拷贝隔离（<code>7a02a8ddee9d</code>）</em>：将 <code>FileDataSource::split_</code> 泛化为顶层 <code>shared_ptr&lt;ConnectorSplit&gt;</code>、<code>splitReader_</code> 泛化为 <code>unique_ptr&lt;SplitReader&gt;</code> 后，<code>PaimonDataSource</code> 彻底删掉了 <code>paimonSplit_</code>、首文件占位引子与 <code>setFromDataSource()</code> 重写！同时，<code>SplitReader</code> 新增虚方法 <code>currentFileSplit()</code> 与 <code>setRuntimeStats()</code>，让 <code>fireScanBatchCallback()</code> 实时查询当前正在读取的真实子文件切片；而 <code>PaimonSplitReader</code> / <code>PaimonMergeSplitReader</code> / <code>PaimonFieldMergeSplitReader</code> 内部全部<strong>按值拷贝持有一份独立的 <code>partitionKeys_</code> 哈希表</strong>，并在接管时重绑 <code>setConnectorQueryCtx()</code> 与 <code>setRuntimeStats()</code>，彻底根除了后台预加载供体销毁后的悬空指针隐患。</li>
+  </ul>
+</li>
+<li><strong>防线三：旧版 Paimon 缺失 <code>deleteRowCount</code> 时的防漏删强制降级（<code>needsMerge()</code>）</strong>：在新版 Paimon 中，唯有分片内所有文件 <code>deleteRowCount == 0</code> 且主键无跨文件重叠时，Planner 才会标记 <code>rawConvertible = true</code>（若 <code>rawConvertible == true</code> 却出现 <code>*file.deleteRowCount != 0</code>，<code>needsMerge()</code> 直接抛错拦截）。然而历史旧版 Paimon 写出的数据文件元数据未统计 <code>deleteRowCount</code>（反序列化为 <code>std::nullopt</code>），Planner 会误将其视作 <code>0</code> 放行 <code>rawConvertible = true</code>。<code>needsMerge()</code> 一旦探测到任一文件 <code>!file.deleteRowCount.has_value()</code>，<strong>强制返回 <code>true</code> 降级走 MOR 归并</strong>，确保旧文件内潜伏的 <code>-D</code> / <code>-U</code> 撤回记录在归并期被干净滤除，绝不作为有效行泄露给用户。</li>
+</ol>
+
+<h3 id="sec5-3-deletion-vector">5.3 外挂 <code>PaimonDeletionFile</code> 二进制帧结构与零展开跳行机制</h3>
+
+<p>理解 Paimon 删除路径的关键，是分清两套<strong>完全正交</strong>的删除机制：</p>
+
+<ul>
+<li><strong>文件内逻辑撤回行（<code>_VALUE_KIND = -D / -U</code>，计入 <code>deleteRowCount</code>）</strong>：在较新的 LSM 层级文件里写入一条携带主键值与撤回标记的完整数据行，读取时<strong>必须经 MOR 跨文件按键比对</strong>才能抵消低层级文件里的同键旧行。</li>
+<li><strong>外挂旁路位置删除向量（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonDeletionFile.h#L102-L131"><code>PaimonDeletionFile</code></a>，用于开启 <code>deletion-vectors.enabled = true</code> 的主键表与 Append-Only 表）</strong>：<strong>既不改写原列存文件，也不要求读取时走 MOR！</strong>写入或 Compaction 节点在点查定位出旧行所在文件与行号后，直接在旁路 <code>.index</code> 索引文件末尾追加一段紧凑的 RoaringBitmap，精确标记“某数据文件内哪些 <code>0</code>-based 物理行号已失效”。因此，挂载了 <code>deletionFile</code> 的分片照样保持 <code>rawConvertible = true</code> 走高速单遍直读。</li>
+</ul>
+
+<p>同一个 <code>.index</code> 文件内会连续拼接多个不同数据文件的 Deletion Vector 帧，Manifest 为每个数据文件记录四元组 <code>(path, offset, length, cardinality)</code>。如前文图 3 右下角所示，在字节偏移 <code>offset</code> 处，物理帧遵循 <strong><code>[frameLength (4B 大端)][magic (4B)][RoaringBitmap 字节流][CRC32 (4B)]</code></strong> 布局，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonDeletionVectorReader.cpp#L84-L170"><code>PaimonDeletionVectorReader::readBitmap()</code></a> 同时兼容 Paimon Java 历史上的两种帧格式并执行严格的边界与基数校验：</p>
+
+<ul>
+<li><strong>V1 帧（32 位 Portable RoaringBitmap）</strong>：大端 <code>magic == 1581511376</code>（<code>kBitmap32Magic</code>），紧随标准 32-bit RoaringBitmap；Manifest 记录的 <code>deletionFile.length == frameLength</code>（仅计入 <code>4B magic + bitmap</code> 字节数，不含开头的 4B <code>frameLength</code> 与末尾 4B <code>CRC</code>）。</li>
+<li><strong>V2 帧（64 位 Roaring64，与 Iceberg V3 Puffin Deletion Vector 同构）</strong>：小端 <code>magic == 1681511377</code>（<code>kBitmap64Magic</code>），紧随 64-bit Roaring64 字节流；Manifest 记录的 <code>deletionFile.length == frameLength + 8</code>（将开头的 4B <code>frameLength</code> 与末尾 4B <code>CRC</code> 一并计入长度）。</li>
+</ul>
+
+<p class="code-label">代码锚点 5.2 · 单次 I/O 双版本帧解析与零展开 <code>RoaringBitmapView</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonDeletionVectorReader.cpp#L103-L169">PaimonDeletionVectorReader.cpp:103-169</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="type">const</span> <span class="keyword">auto</span> numFrameBytes = std::<span class="built_in">min</span>(
+    std::<span class="built_in">max</span>(deletionFile_.length, kMagicBytes) + kFrameLengthBytes,
+    fileSize - offset);
+<span class="keyword">auto</span> frameBytes = <span class="built_in">readBytes</span>(file, offset, numFrameBytes, ioContext); <span class="comment">// 单次 I/O 覆盖 V1/V2 完整帧</span>
+<span class="type">const</span> <span class="keyword">auto</span>* frame = frameBytes-&gt;<span class="built_in">as</span>&lt;<span class="type">char</span>&gt;();
+
+<span class="type">uint32_t</span> frameLength = folly::Endian::<span class="built_in">big</span>(*<span class="built_in">reinterpret_cast</span>&lt;<span class="type">const</span> <span class="type">uint32_t</span>*&gt;(frame));
+<span class="type">uint32_t</span> magic;
+std::<span class="built_in">memcpy</span>(&amp;magic, frame + kFrameLengthBytes, <span class="built_in">sizeof</span>(<span class="type">uint32_t</span>));
+
+<span class="type">bool</span> roaring64{<span class="literal">false</span>};
+<span class="keyword">if</span> (folly::Endian::<span class="built_in">big</span>(magic) == kBitmap32Magic) {
+  <span class="built_in">VELOX_CHECK_EQ</span>(frameLength, deletionFile_.length);
+} <span class="keyword">else</span> <span class="keyword">if</span> (folly::Endian::<span class="built_in">little</span>(magic) == kBitmap64Magic) {
+  <span class="built_in">VELOX_CHECK_EQ</span>(frameLength + kFrameLengthBytes + kCrcBytes, deletionFile_.length);
+  roaring64 = <span class="literal">true</span>;
+} <span class="keyword">else</span> {
+  <span class="built_in">VELOX_FAIL</span>(<span class="string">"Paimon deletion vector has an unknown magic number"</span>);
+}
+
+<span class="type">const</span> <span class="type">uint64_t</span> bitmapLength = frameLength - kMagicBytes;
+dwio::<span class="function">common::RoaringBitmapView <span class="title">bitmap</span><span class="params">(
+    std::string_view(frame + kHeaderBytes, bitmapLength),
+    roaring64 ? dwio::common::RoaringBitmapView::Format::k64Bit
+              : dwio::common::RoaringBitmapView::Format::k32Bit)</span></span>;
+<span class="keyword">if</span> (deletionFile_.cardinality.<span class="built_in">has_value</span>()) {
+  <span class="built_in">VELOX_CHECK_EQ</span>(bitmap.<span class="built_in">cardinality</span>(), *deletionFile_.cardinality);
+}</code></pre>
+
+<p>从 <code>.index</code> 磁盘字节到 <code>RowReader</code> 跳过被删行，全程只需四步零拷贝接力：</p>
+<ol>
+<li><strong>按需惰性挂载</strong>：<code>ensureFileSplitReader()</code> 打开带 <code>deletionFile</code> 的数据文件时仅构造 <code>PaimonDeletionVectorReader</code> 对象（继承自通用 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/DeletionVectorReader.h#L48-L125"><code>connector::DeletionVectorReader</code></a>），若该文件已被阶段一 Footer 统计整文件跳过，则<strong>连 <code>.index</code> 文件句柄都不会打开</strong>；</li>
+<li><strong>首 Batch 单次读取与零展开视图</strong>：首次调用 <code>readDeletePositions(rowNumber, numRows, deleteBitmap_)</code> 时触发 <code>readBitmap()</code>，一次 <code>readBytes()</code> 读入完整帧并直接在原始 <code>Buffer</code> 上原位构造 <code>RoaringBitmapView</code>——无需将数百万个被删行号解码展开为庞大的 <code>std::vector&lt;int64_t&gt;</code>；</li>
+<li><strong>滑动窗口局部置位</strong>：<code>RoaringBitmapView</code> 仅检索落在当前读取窗口 <code>[rowNumber, rowNumber + numRows)</code> 内的被删行号，减去基准 <code>rowNumber</code> 后将跨 Batch / 跨文件复用的 <code>deleteBitmap_</code> 对应局部 bit 置 <code>1</code>（若当前文件后续已无任何删除行，<code>noMoreData()</code> 直接短路返回 <code>nullptr</code>，连位图清零都省掉）；</li>
+<li><strong>解码前掩码跳过</strong>：将 <code>deleteBitmap_</code> 填入 <code>dwio::common::Mutation::deletedRows</code> 传给 <code>baseRowReader_-&gt;next()</code>，在列解压与谓词求值之前直接屏蔽被删行（在 MOR 路径下，<code>PaimonMergeStream</code> 同样内嵌了这套 <code>PaimonDeletionVectorReader</code>，保证被 DV 删除的物理行在进入败者树比较前就已被彻底剔除）。</li>
+</ol>
+
+<h3 id="sec5-4-schema-evolution">5.4 逐文件 Schema Evolution、嵌套缺列置空与读后类型转换闭环</h3>
+
+<p>同一个 Bucket 内的不同文件可能写于数月前不同的表结构版本（<code>PaimonDataFile::schemaId != tableHandle-&gt;schemaId()</code>）。<code>PaimonFileReader</code> 在单文件粒度把四类演化场景全部闭环：</p>
+
+<ul>
+<li><strong>列增删、重排与重命名（跨格式统一 Field ID 绑定）</strong>：<code>PaimonFileReader::makeFileConnectorSplit()</code> 对 Parquet 文件设置 <code>ColumnMappingMode::kParquetFieldId</code>（读取 Parquet Schema 原生 <code>field_id</code>），对 ORC / DWRF / Nimble 文件统一设置 <code>ColumnMappingMode::kFieldId</code> 并由 <code>setFieldIdOptions()</code> 指定属性键 <code>kFieldIdAttribute = "paimon.id"</code> 与递归树 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonSpecialFields.h#L134-L141"><code>PaimonSpecialFields::fieldIdTree()</code></a>，同时强制 <code>setFileColumnNamesReadAsLowerCase(false)</code>（防止 Parquet Reader 把按 Field ID 映射回来的大写列名如 <code>_SEQUENCE_NUMBER</code> 转成小写导致匹配丢失）。文件缺失的新增顶层列由 <code>FileSplitReader::getAdaptedRowType()</code> 自动填充顶层 <code>NullConstant</code>。</li>
+<li><strong>嵌套 <code>ROW</code> 子字段全缺失时的整行置空与跨文件清理（<code>#21465</code>）</strong>：当查询请求嵌套结构体列（如 <code>SELECT user_profile</code> 或子字段 <code>user_profile.city</code>），而某个旧文件的 <code>user_profile</code> 结构体中恰好缺失本次扫描请求的全部子字段时，Paimon Java 规范要求整个外层 <code>user_profile</code> 结构体读为 <code>NULL</code>（而非所有子字段为 <code>NULL</code> 的非空结构体 <code>ROW(NULL)</code>）。<code>PaimonFileReader::prepareFile()</code> 通过递归函数 <code>setNullRowFields()</code> 检测该条件并将对应嵌套 <code>ScanSpec</code> 节点临时设为 <code>NullConstant</code>，同时把节点指针记入 <code>nullRowFieldSpecs_</code>；<strong>在该文件读完或 <code>~PaimonFileReader()</code> 析构时，必须调用 <code>clearNullRowFields()</code> 清空常量并重置缓存</strong>——因为 <code>ScanSpec</code> 是跨文件、跨 Split 共享的，若不复原，后续包含完整子字段的新文件也会被误读成全 <code>NULL</code>！</li>
+<li><strong>历史列类型变更与 <code>PaimonColumnsCaster</code> 安全过滤（<code>#21472</code> / <code>#21526</code>）</strong>：当文件 <code>schemaId</code> 与当前表不同时，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonSchemaEvolution.h#L42-L120"><code>PaimonSchemaEvolution</code></a> 按 Field ID 比对新旧类型：对于底层 Reader 原生支持的整数拓宽（如 <code>INT -&gt; BIGINT</code>）与 <code>REAL -&gt; DOUBLE</code> 直接交由 DWIO 转换；对于收窄转换、数值与字符串互转、<code>DECIMAL</code> 精度变更、时间戳精度调整（以及主键表 <code>audit_log</code> 将文件内的 <code>TINYINT _VALUE_KIND</code> 转为 <code>VARCHAR rowkind</code>），则构造 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonColumnsCaster.h#L35-L90"><code>PaimonColumnsCaster</code></a>。<strong>这里有一处极关键的正确性细节</strong>：旧物理类型上的统计值与字典序（例如旧文件存为 <code>VARCHAR "9"</code>，新表改为 <code>INTEGER 9</code> 并带过滤条件 <code>col &gt; 10</code>）绝不能直接用新类型的 <code>ScanSpec</code> Filter 测试！因此 <code>PaimonColumnsCaster</code> 在构造时会<strong>临时摘除共享 <code>ScanSpec</code> 上待转换列的 Filter</strong>（既防误跳 RowGroup、又防按旧类型错滤行），令底层 <code>baseRowReader_</code> 先按旧文件物理类型读入 <code>castInput_</code>，再调用 <code>PaimonCast</code> 转换为当前表类型并在新类型结果上补测 Filter；待 <code>~PaimonFileReader()</code> 析构时，严格按<strong>先销毁 <code>baseRowReader_</code>、再销毁 <code>columnsCaster_</code> 复原共享 <code>ScanSpec</code> Filter 与通道号</strong>的顺序无损回滚。</li>
+</ul>
+
+<h2 id="ch6-filters-and-evaluator">6. <code>ExpressionEvaluator</code> 四点驱动与三级物理过滤流水线</h2>
+
+<p>看懂了表、列与多文件分片，接下来的核心性能问题是：<strong>SQL 里的 <code>WHERE</code> 过滤条件究竟如何被拆解为 <code>subfieldFilters</code> 与 <code>remainingFilter</code>，执行引擎的 <code>ExpressionEvaluator</code> 在哪里注入、在哪些时刻介入，最终又如何与 <code>LazyVector</code> 咬合成零冗余解码流水线？</strong></p>
+
+<h3 id="sec6-1-expression-evaluator">6.1 <code>core::ExpressionEvaluator</code> 的解耦动机、生成坐标与 4 个精确调用点</h3>
+
+<p>在 Velox 的软件分层架构中，<code>velox/connectors</code> 位于连接器抽象层，绝不能反向 include 或耦合算子执行引擎层 <code>velox/exec</code> 的内部调度上下文（<code>DriverCtx</code> / <code>OperatorCtx</code>）。为此，基础核心层 <code>velox/core</code> 定义了极简纯虚接口 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/ExpressionEvaluator.h#L36-L63"><code>core::ExpressionEvaluator</code></a>（仅暴露 <code>compile(ITypedExpr) -&gt; unique_ptr&lt;ExprSet&gt;</code> 与 <code>evaluate(ExprSet*, SelectivityVector, RowVector, VectorPtr&amp;)</code> 两项原语）。</p>
+
+<p>它的<strong>唯一实例化坐标</strong>位于 <code>exec::TableScan</code> 首次准备创建 <code>DataSource</code> 时调用的 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Operator.cpp#L75-L111"><code>OperatorCtx::createConnectorQueryCtx()</code></a>：</p>
+
+<p class="code-label">代码锚点 6.1 · <code>SimpleExpressionEvaluator</code> 实例化并注入 <code>ConnectorQueryCtx</code>（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Operator.cpp#L81-L94">Operator.cpp:81-94</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp">std::shared_ptr&lt;connector::ConnectorQueryCtx&gt; connectorQueryCtx =
+    connector::ConnectorQueryCtx::<span class="built_in">Builder</span>()
+        .<span class="built_in">operatorPool</span>(pool_)
+        .<span class="built_in">connectorPool</span>(connectorPool)
+        <span class="comment">// ...</span>
+        .<span class="built_in">expressionEvaluator</span>(
+            std::<span class="built_in">make_unique</span>&lt;SimpleExpressionEvaluator&gt;(
+                <span class="built_in">execCtx</span>()-&gt;<span class="built_in">queryCtx</span>(),
+                <span class="built_in">execCtx</span>()-&gt;<span class="built_in">pool</span>(),
+                <span class="built_in">execCtx</span>()-&gt;<span class="built_in">driverUniqueId</span>())) <span class="comment">// &lt;-- 在此构造 SimpleExpressionEvaluator 实例！</span>
+        .<span class="built_in">build</span>();</code></pre>
+
+<p><code>PaimonDataSource</code> 初始化基类 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.cpp#L87-L103"><code>FileDataSource</code></a> 时将其存入 <code>expressionEvaluator_</code> 成员指针。纵观整个扫描生命周期，<code>expressionEvaluator_</code> 精确且仅在以下 <strong>4 个位置</strong> 被调用（前 3 处在 <code>FileDataSource</code> 构造函数中仅执行一次，第 4 处在每次 <code>next()</code> 批次输出时循环执行）：</p>
+
+<p class="code-label">代码锚点 6.2 · <code>expressionEvaluator_</code> 在 <code>FileDataSource</code> 中的四处调用坐标（<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.cpp#L172-L252">FileDataSource.cpp:172-252</a> · <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileDataSource.cpp#L685-L707">685-707</a>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// [调用点 1 · 构造期] 折叠谓词中的常量子表达式（如 10 + 90 -&gt; 100），二次提纯单列 Filter 并入 filters:</span>
+<span class="keyword">auto</span> remainingFilter = exec::ExprToSubfieldFilterParser::<span class="built_in">extractFilters</span>(
+    tableHandle_-&gt;<span class="built_in">remainingFilter</span>(),
+    expressionEvaluator_,
+    fileScanState_-&gt;filters,
+    sampleRate);
+
+<span class="comment">// [调用点 2 · 构造期] 将剥离后剩余的复杂表达式（如 length(note) &gt; 5）编译为带 CSE 优化的物理 ExprSet:</span>
+<span class="keyword">if</span> (remainingFilter) {
+  remainingFilterExprSet_ = expressionEvaluator_-&gt;<span class="built_in">compile</span>(remainingFilter);
+}
+
+<span class="comment">// [调用点 3 · 构造期] 为含跨列 OR 等无法拆入单列 Filter 的残余表达式构建块级统计裁剪树 MetadataFilter:</span>
+<span class="keyword">if</span> (remainingFilter) {
+  fileScanState_-&gt;metadataFilter = std::<span class="built_in">make_shared</span>&lt;common::MetadataFilter&gt;(
+      *fileScanState_-&gt;scanSpec, *remainingFilter, expressionEvaluator_);
+}
+
+<span class="comment">// [调用点 4 · 运行期 next()] 预加载同时出现在残余表达式与输出列中的 multiReferencedFields_ 后向量化求值:</span>
+<span class="function"><span class="type">vector_size_t</span> <span class="title">FileDataSource::evaluateRemainingFilter</span><span class="params">(RowVectorPtr&amp; rowVector)</span> </span>{
+  <span class="keyword">for</span> (<span class="keyword">auto</span> fieldIndex : multiReferencedFields_) {
+    LazyVector::<span class="built_in">ensureLoadedRows</span>(
+        rowVector-&gt;<span class="built_in">childAt</span>(fieldIndex), filterRows_, filterLazyDecoded_, filterLazyBaseRows_);
+  }
+  <span class="function">CpuWallTimer <span class="title">timer</span><span class="params">(filterTiming)</span></span>;
+  expressionEvaluator_-&gt;<span class="built_in">evaluate</span>(
+      remainingFilterExprSet_.<span class="built_in">get</span>(), filterRows_, *rowVector, filterResult_);
+  <span class="keyword">return</span> exec::<span class="built_in">processFilterResults</span>(filterResult_, filterRows_, filterEvalCtx_, pool_);
+}</code></pre>
+
+<figure class="blog-diagram" id="fig-three-stage-filter">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 4：ExpressionEvaluator 四点驱动与三级物理过滤流水线">
+    <img src="/images/velox-paimon-connector/three-stage-filter-pipeline.svg" alt="ExpressionEvaluator 在构造期的三处编译提纯与运行期三级物理过滤关卡（baseReader_ 整文件跳过、baseRowReader_ 自治跳块与 LazyVector、FileDataSource::next 残余过滤与 wrapChild）及 DynamicFilter 反馈闭环" loading="lazy">
+  </div>
+  <figcaption>图 4：上半部为 <code>FileDataSource</code> 构造期借助 <code>ExpressionEvaluator</code> 完成常量折叠提纯、<code>ScanSpec</code> 构建、<code>MetadataFilter</code> 构造与 <code>ExprSet</code> 编译；下半部为运行期单次扫描依次闯过的三级物理过滤关卡，以及下游 <code>HashJoin</code> 动态过滤回推闭环。</figcaption>
+</figure>
+
+<h3 id="sec6-2-three-filter-gates">6.2 <code>subfieldFilters</code>、<code>remainingFilter</code> 与 <code>DynamicFilter</code> 的三级关卡协同账本</h3>
+
+<p>对照图 4 下半部的三级流水线，把单列谓词、跨列残余表达式与运行期动态过滤放在各自最靠近磁盘的物理位置执行，换来了三重递进的带宽与 CPU 削减：</p>
+
+<ol>
+<li><strong>单列下推谓词（<code>subfieldFilters</code> -&gt; <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/common/ScanSpec.h#L53-L80"><code>ScanSpec</code></a>）实现整文件与块级双层免解码跳过 + 压缩流原地过滤</strong>：在第一关（<code>baseReader_-&gt;filterOnStats()</code>）先用分区常量与文件 Footer 统计直接淘汰整文件；进入第二关（<code>baseRowReader_</code>）后继续自治驱动 Parquet RowGroup 裁剪或 Nimble <code>ClusterIndex</code> + <code>ChunkPruner</code> 跳过；即便落入幸存数据页，也<strong>无需先物化成 Velox <code>FlatVector</code> 再跑表达式解释器</strong>，而是由 <code>SelectiveColumnReader</code> 在扫描 RLE / Dictionary / Bitpacking 压缩流时直接用 SIMD 与位掩码原地滤除不匹配行，并根据运行时真实过滤率动态把高选择性列重排到最前面优先求值。</li>
+<li><strong>跨列复杂残余谓词（<code>remainingFilter</code> -&gt; <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/dwio/common/MetadataFilter.h#L29-L58"><code>MetadataFilter</code></a> + <code>ExprSet</code>）兼顾块级统计剪枝与非过滤宽列延迟物化</strong>：拆不进单列合取项的表达式（如 <code>a &lt; 10 OR b &gt; 100</code> 或 <code>length(note) &gt; 5</code>），一方面经 <code>MetadataFilter</code> 照样参与第二关的块级 Min/Max 淘汰；另一方面只要求 <code>baseRowReader_</code> 积极物化残余表达式引用的少数列（<code>remainingFilterColumns_</code>），其余数十个未参与过滤的业务输出宽列一律以零 I/O 的 <code>LazyVector</code> 句柄透传至第三关。待 <code>evaluateRemainingFilter()</code> 筛出最终幸存行号 <code>remainingIndices</code>、裁掉尾部临时过滤列并通过 <code>exec::wrapChild()</code> 零拷贝套上 <code>DictionaryVector</code> 后（同时调用 <code>child-&gt;disableMemo()</code> 避免跨批次字典缓存重复分配），下游算子才按最终幸存行索引触发 <code>LazyVector</code> 定向点读。</li>
+<li><strong>运行期动态过滤（<code>addDynamicFilter()</code> -&gt; <code>resetFilterCaches()</code>）飞行中即时收紧</strong>：当下游 <code>HashJoin</code> 构建完右侧 Hash 表，将构建侧键域范围或精确集合通过 <code>FileDataSource::addDynamicFilter()</code> 原地合并进共享 <code>ScanSpec</code> 时，不仅后续尚未打开的新文件、新 Split 自动享受更严苛的第一关整文件剪枝，当前活跃 <code>SplitReader</code> 的 <code>resetFilterCaches()</code> 也会立即穿透通知底层 <code>baseRowReader_</code> 清空字典页过滤缓存，并在 Nimble 格式下当场触发 <code>recomputeSkipRowRanges()</code> 跳过当前 Stripe 内剩余未读的无关 Chunks。</li>
+</ol>
+
+<h2 id="ch7-split-reader-mor">7. <code>SplitReader</code> 扁平组合演进与三路读取 / MOR 败者树全景</h2>
+
+<p>来到沙漏下口，我们把前面所有模块收拢到最核心的执行中枢：<strong>为什么要在 <code>FileDataSource</code> 之外单独抽象出 <code>SplitReader</code>？为什么这套抽象又从早期的“三层单文件继承（<code>FileSplitReader -&gt; PaimonFileReader -&gt; PaimonSplitReader -&gt; MOR</code>）”演进为最新的“零状态 <code>connector::SplitReader</code> 接口 + 扁平组合架构（<code>7a02a8ddee9d</code>）”？</strong></p>
+
+<h3 id="sec7-1-inheritance-to-composition">7.1 架构演进深潜：为什么从“三层单文件继承”走向“零状态接口 + 扁平组合”？</h3>
+
+<p>先回答第一层分工：<strong>为什么要把 <code>FileDataSource</code> 与 <code>SplitReader</code> 拆开？</strong>答案在于<strong>Per-Driver 长会话与 Per-Split 多态策略的解耦</strong>。<code>FileDataSource</code> 跨成百上千个 Split 存活，驻留单次编译的 <code>FileScanState</code>、<code>remainingFilterExprSet_</code> 与后置 <code>LazyVector / wrapChild</code> 管线；而每个 Split 究竟是单文件切片、多文件直读分片、二阶段位图 MOR 还是列聚合 MOR，全由虚工厂 <code>createSplitReader()</code> 按 Split 元数据动态决定。正因如此，<code>PaimonDataSource</code> <strong>一行 <code>FileDataSource::next()</code> 代码都无需重写</strong>，仅凭 <code>createSplitReader()</code> 里的三十余行路由分支，就把三种截然不同的 Paimon 分片扫描策略无缝接入了同一套向量化过滤与延迟物化底座。</p>
+
+<p>再看更深一层的演进：在早期版本（<code>c8cc57ab9602</code> 及之前）中，<code>FileDataSource</code> 直接写死持有单文件基类 <code>std::unique_ptr&lt;FileSplitReader&gt; splitReader_</code>，迫使 Paimon 采用了 <code>FileSplitReader -&gt; PaimonFileReader -&gt; PaimonSplitReader -&gt; PaimonMergeSplitReader / PaimonFieldMergeSplitReader</code> 的深层继承链。这套继承链虽然复用了 <code>PaimonFileReader</code> 的单文件打开代码，但在工程实践中逐渐暴露出 <strong>4 个结构性痛点</strong>：</p>
+
+<ol>
+<li><strong>MOR 读取器背负死状态（Dead Single-File State）</strong>：<code>PaimonFieldMergeSplitReader</code> 全程只从 <code>TreeOfLosers&lt;PaimonMergeStream&gt;</code> 读取多路流，根本不使用自己从 <code>FileSplitReader</code> 继承来的单文件 <code>fileSplit_</code>、<code>baseReader_</code>、<code>baseRowReader_</code>、<code>baseReaderOpts_</code> 等十余个成员变量，违背了“不为不使用的状态付费”的系统设计准则。</li>
+<li><strong>异构格式切换时的状态污染风险</strong>：当 <code>PaimonSplitReader</code> 继承自 <code>PaimonFileReader</code> 时，它在同一个对象实例上原地替换 <code>fileSplit_</code> 串行扫完 N 个文件；一旦前一个文件是 Parquet、后一个文件变成 Nimble，就必须小心翼翼地手工重置 <code>baseReaderOpts_</code>、清空上一文件遗留的 <code>columnsCaster_</code> 与 <code>nullRowFieldSpecs_</code>，任何一处漏清都会污染下一个文件。</li>
+<li><strong><code>FileDataSource</code> 单文件假设倒逼“首文件占位引子”</strong>：因为 <code>FileSplitReader</code> 构造函数强依赖一个非空单文件 <code>FileConnectorSplit</code>，<code>PaimonDataSource::addSplit()</code> 被迫拆出第 0 号文件伪造单文件 Split 喂给基类，再额外维护 <code>paimonSplit_</code> 并在回调和 Preload 接管处打补丁。</li>
+<li><strong>二阶段 MOR 与串行直读的耦合</strong>：<code>PaimonMergeSplitReader</code> 继承自 <code>PaimonSplitReader</code> 并通过覆写虚钩子 <code>virtual rowSelection()</code> 注入胜出位图，使得多文件顺序读取器内部不得不混入 MOR 专属生命周期钩子。</li>
+</ol>
+
+<p>在 <code>7a02a8ddee9d</code> 中，这一层次被干净地拍平为图 5 所示的<strong>零状态协议 + 扁平组合模型</strong>：</p>
+
+<ul>
+<li>在 <code>FileSplitReader.h</code> 顶部提炼出<strong>零成员变量的纯虚接口 <code>connector::SplitReader</code></strong>，由 <code>FileSplitReader</code> 实现单文件版本；</li>
+<li>将 <strong><code>PaimonFileReader</code> 封死为 <code>final</code> 单文件叶子读取器</strong>，并在其析构函数 <code>~PaimonFileReader()</code> 中固化确定性清理顺序（先销毁 <code>baseRowReader_</code>，再销毁 <code>columnsCaster_</code> 与 <code>clearNullRowFields()</code> 还原共享 <code>ScanSpec</code>）；</li>
+<li>将多路归并流工厂独立提炼为 <code>PaimonMergeStream.h</code> 中的自由函数 <code>openPaimonMergeStreams()</code>；</li>
+<li><strong><code>PaimonSplitReader</code>、<code>PaimonMergeSplitReader</code>、<code>PaimonFieldMergeSplitReader</code> 三者全部标记为 <code>final</code> 并直接平级实现 <code>connector::SplitReader</code></strong>：<code>PaimonSplitReader</code> 每切一个文件就组合新建一个干净的 <code>std::unique_ptr&lt;PaimonFileReader&gt;</code>（读完即通过 RAII 彻底销毁，天然兼容任意异构格式切换！）；<code>PaimonMergeSplitReader</code> 内部直接组合持有一个 <code>std::unique_ptr&lt;PaimonSplitReader&gt; rawReader_</code>，阶段一算完位图后调 <code>rawReader_-&gt;setRowSelections()</code> 即可无缝委派阶段二扫描。</li>
+</ul>
+
+<figure class="blog-diagram" id="fig-split-reader-mor">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 5：connector::SplitReader 扁平组合架构与三路扫描 / MOR 引擎">
+    <img src="/images/velox-paimon-connector/split-reader-composition-and-mor.svg" alt="零状态 connector::SplitReader 接口与 PaimonFileReader final 叶子节点，通过扁平组合构建路径 A PaimonSplitReader 串行直读、路径 B PaimonMergeSplitReader 二阶段位图 MOR 与路径 C PaimonFieldMergeSplitReader 流式列合成 MOR" loading="lazy">
+  </div>
+  <figcaption>图 5：顶栏展示 <code>PaimonDataSource::createSplitReader()</code> 面向零状态 <code>connector::SplitReader</code> 的三路分派以及单文件叶子组件 <code>PaimonFileReader (final)</code>；下方三栏并列拆解串行多文件直读（路径 A）、<code>deduplicate / first-row</code> 二阶段位图 MOR（路径 B）与 <code>partial-update / aggregation</code> 流式列合成 MOR（路径 C）的内部组合关系与数据流。</figcaption>
+</figure>
+
+<div class="doc-table" tabindex="0" role="region" aria-label="三层单文件继承架构与零状态接口扁平组合架构对比表">
+<table>
+<thead>
+<tr>
+<th>架构维度</th>
+<th>演进前：三层单文件继承（<code>c8cc57ab9602</code>）</th>
+<th>演进后：零状态 <code>SplitReader</code> + 扁平组合（<code>7a02a8ddee9d</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>类继承深度与状态纯洁度</strong></td>
+<td>4 层继承链；<code>PaimonFieldMergeSplitReader</code> 被迫继承整套闲置的单文件 <code>baseReader_ / baseRowReader_</code> 成员</td>
+<td>1 层扁平接口实现；三个多文件/MOR Reader 零闲置单文件状态，内存布局精确对应各自职责</td>
+</tr>
+<tr>
+<td><strong><code>FileDataSource</code> 分片持有与回调</strong></td>
+<td>基类写死 <code>FileConnectorSplit</code>，需首文件占位引子 + <code>PaimonDataSource::paimonSplit_</code> 双层持有；扫描批次回调仅见首文件</td>
+<td>基类直接持有 <code>ConnectorSplit</code> 与 <code>SplitReader</code>；移除全部占位桥接，<code>currentFileSplit()</code> 精确报告当前活跃子文件</td>
+</tr>
+<tr>
+<td><strong>跨异构文件状态隔离</strong></td>
+<td>在同一 <code>PaimonFileReader</code> 基类子对象上反复覆写 <code>fileSplit_</code> 并手工重置 <code>baseReaderOpts_</code></td>
+<td>每个物理文件独占一个全新 <code>unique_ptr&lt;PaimonFileReader&gt;</code>，切文件时 RAII 析构确定性复原共享 <code>ScanSpec</code></td>
+</tr>
+<tr>
+<td><strong>Preload 异步预加载接管安全性</strong></td>
+<td>借用供体 <code>DataSource</code> 的 <code>&amp;partitionKeys_</code> 裸指针，供体销毁后懒打开后续文件存在悬空隐患</td>
+<td>各多文件 Reader 按值持有 <code>partitionKeys_</code> 副本，并通过 <code>setConnectorQueryCtx()</code> + <code>setRuntimeStats()</code> 安全重绑</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="sec7-2-layer-by-layer-members">7.2 各层真实 C++ 状态成员与核心算法全拆解</h3>
+
+<p>沿着组合关系从底层单文件叶子一直到顶层三路分片读取器，各核心类的真实 C++ 成员变量与热路径机制如下：</p>
+
+<h4>（1）零状态协议 <code>connector::SplitReader</code> 与通用单文件底座 <code>connector::FileSplitReader</code></h4>
+
+<p><code>connector::SplitReader</code> 仅定义 <code>initialize()</code>、<code>prepareSplit()</code>、<code>next()</code>、<code>resetFilterCaches()</code>、<code>updateRuntimeStats()</code>、<code>setConnectorQueryCtx()</code>、<code>setRuntimeStats()</code>、<code>currentFileSplit()</code> 等纯契约方法。其单文件标准实现 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/common/FileSplitReader.h#L331-L362"><code>connector::FileSplitReader</code></a> 持有单文件读取上下文与前文第 1.3 节剖析的对等双指针 <code>baseReader_</code> + <code>baseRowReader_</code>。</p>
+
+<h4>（2）Paimon 单物理文件叶子层 <code>PaimonFileReader final</code></h4>
+
+<p class="code-label">代码锚点 7.1 · <code>PaimonFileReader</code> 成员与确定性 RAII 析构（<code>velox/connectors/paimon/PaimonSplitReader.h/.cpp</code>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="keyword">class</span> <span class="title class_">PaimonFileReader</span> <span class="keyword">final</span> : <span class="keyword">public</span> connector::FileSplitReader {
+ <span class="keyword">private</span>:
+  <span class="type">const</span> RowTypePtr fileColumns_;                         <span class="comment">// 目标文件读取列（表列 + 可选 rowkind / _SEQUENCE_NUMBER）</span>
+  <span class="type">const</span> std::vector&lt;PaimonFieldId&gt; fieldIds_;            <span class="comment">// 与 fileColumns_ 一一对应的递归 Field ID 树</span>
+  std::unique_ptr&lt;PaimonColumnsCaster&gt; columnsCaster_;   <span class="comment">// 跨 Schema 类型变更或 _VALUE_KIND-&gt;rowkind 读后转换器</span>
+  VectorPtr castInput_;                                  <span class="comment">// 供 baseRowReader_ 按旧物理类型写入的过渡缓冲</span>
+  std::vector&lt;common::ScanSpec*&gt; nullRowFieldSpecs_;     <span class="comment">// 当前文件因缺全部子字段而临时置空的嵌套 ROW 节点记录</span>
+};
+
+PaimonFileReader::~<span class="built_in">PaimonFileReader</span>() {
+  <span class="comment">// 严格顺序：必须先销毁持有 ScanSpec 引用的 baseRowReader_，再由 columnsCaster_ 与 clearNullRowFields() 还原共享 ScanSpec！</span>
+  baseRowReader_.<span class="built_in">reset</span>();
+  columnsCaster_.<span class="built_in">reset</span>();
+  castInput_.<span class="built_in">reset</span>();
+  <span class="built_in">clearNullRowFields</span>();
+}</code></pre>
+
+<h4>（3）路径 A —— 串行多文件直读引擎 <code>PaimonSplitReader final</code></h4>
+
+<p>服务于所有 Append-Only 表以及 <code>rawConvertible = true</code>（且无缺失 <code>deleteRowCount</code>）的主键表分片。其核心状态机非常紧凑：</p>
+
+<p class="code-label">代码锚点 7.2 · <code>PaimonSplitReader</code> 核心成员与切文件循环（<code>velox/connectors/paimon/PaimonSplitReader.h/.cpp</code>）</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="keyword">class</span> <span class="title class_">PaimonSplitReader</span> <span class="keyword">final</span> : <span class="keyword">public</span> connector::SplitReader {
+ <span class="keyword">private</span>:
+  std::shared_ptr&lt;<span class="type">const</span> PaimonConnectorSplit&gt; paimonSplit_;
+  <span class="type">const</span> std::shared_ptr&lt;<span class="type">const</span> PaimonTableHandle&gt; tableHandle_;
+  <span class="type">const</span> RowTypePtr fileColumns_;
+  <span class="type">const</span> std::vector&lt;PaimonFieldId&gt; fieldIds_;
+  <span class="type">const</span> <span class="type">bool</span> isPrimaryKey_;
+  <span class="comment">// 按值持有副本！防止 FileDataSource::setFromDataSource() 销毁后台 Preload 供体后悬空</span>
+  <span class="type">const</span> std::unordered_map&lt;std::string, connector::FileColumnHandlePtr&gt; partitionKeys_;
+  <span class="type">const</span> std::shared_ptr&lt;common::ScanSpec&gt; scanSpec_;
+
+  std::vector&lt;BufferPtr&gt; rowSelections_;                 <span class="comment">// 可选：由 PaimonMergeSplitReader 阶段一注入的每文件胜出行位图</span>
+  <span class="type">size_t</span> currentFileIndex_{<span class="number">0</span>};                           <span class="comment">// 当前扫描到第几个物理文件 (0 .. dataFiles.size() - 1)</span>
+  std::unique_ptr&lt;PaimonFileReader&gt; fileReader_;         <span class="comment">// 当前活跃单文件叶子读取器（按需新建，读毕销毁）</span>
+  std::unique_ptr&lt;PaimonDeletionVectorReader&gt; deletionVectorReader_; <span class="comment">// 当前文件外挂 DV 读取器</span>
+  BufferPtr deleteBitmap_;                               <span class="comment">// 跨 Batch / 跨文件复用的 Mutation::deletedRows 位图缓冲</span>
+};
+
+<span class="function"><span class="type">uint64_t</span> <span class="title">PaimonSplitReader::next</span><span class="params">(<span class="type">uint64_t</span> size, VectorPtr&amp; output)</span> </span>{
+  <span class="keyword">while</span> (<span class="built_in">ensureFileSplitReader</span>()) {
+    <span class="type">const</span> <span class="keyword">auto</span> rowsToRead = fileReader_-&gt;<span class="built_in">nextReadSize</span>(size);
+    <span class="keyword">if</span> (rowsToRead == dwio::common::RowReader::kAtEnd) {
+      <span class="built_in">finishFileSplitReader</span>(); <span class="comment">// 先调 fileReader_-&gt;updateRuntimeStats(*runtimeStats_) 归档指标，再 reset 并 ++currentFileIndex_</span>
+      <span class="keyword">continue</span>;
+    }
+    <span class="type">const</span> <span class="keyword">auto</span> rowsRead = fileReader_-&gt;<span class="built_in">nextWithDeletedRows</span>(
+        rowsToRead, output, <span class="built_in">deletedRows</span>(rowsToRead));
+    <span class="keyword">if</span> (rowsRead &gt; <span class="number">0</span>) {
+      <span class="keyword">return</span> rowsRead;
+    }
+    <span class="built_in">finishFileSplitReader</span>();
+  }
+  <span class="keyword">return</span> <span class="number">0</span>;
+}</code></pre>
+
+<p>注意 <code>finishFileSplitReader()</code> 中的一处关键工程细节：<code>FileDataSource</code> 只在整个逻辑 Split 彻底结束（<code>rowsScanned == 0</code>）时才调用一次 <code>splitReader_-&gt;updateRuntimeStats(runtimeStats_)</code>；如果不在销毁前 <code>N - 1</code> 个 <code>fileReader_</code> 之前主动把每个文件的跳块数、预取数累加进 <code>*runtimeStats_</code>，前 <code>N - 1</code> 个文件的底层 DWIO 监控指标就会全部丢失。</p>
+
+<h4>（4）MOR 公共多路有序流底座：<code>PaimonMergeLayout</code>、<code>PaimonMergeStream</code> 与内联比较加速</h4>
+
+<p>在进入两条 MOR 路径前，先看 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonMergeStream.h#L37-L205"><code>PaimonMergeStream</code></a> 如何把一个主键数据文件包装成败者树的一路有序输入流：</p>
+
+<ul>
+<li><strong>归并列布局 <code>PaimonMergeLayout</code></strong>：严格按照 <code>[非分区主键列..., sequence.field 自定义序列列..., _SEQUENCE_NUMBER, _VALUE_KIND, valueColumns...]</code> 排布。由于同一 Split 的所有数据文件天然属于同一个分区，<strong>分区主键列在同分片内恒等，无需读入参与每行比较</strong>（直接采用 <code>tableHandle.nonPartitionPrimaryKeys()</code> 减半比较开销）。</li>
+<li><strong>去虚函数内联比较优化（<code>OrderColumn</code>）</strong>：败者树每吐出一行都要触发 <code>O(log2 N)</code> 次跨流比较。若每次比较都走通用的虚函数 <code>BaseVector::compare()</code>，虚表分派与 null 检查会成为 CPU 热点。<code>PaimonMergeStream::loadBatch()</code> 在每次加载新批次时，对所有满足扁平编码（<code>isFlatEncoding()</code>）且非空的排序列直接提取裸内存指针 <code>valuesAsVoid()</code>，对最常见的 <code>BIGINT</code> 主键与 <code>_SEQUENCE_NUMBER</code> 更直接缓存强类型 <code>const int64_t* bigints</code> 指针，在 <code>compare()</code> 热循环中执行零虚函数调用的寄存器级内联整数比较！</li>
+<li><strong>精确对齐 Paimon Java 的浮点与同序决胜规则（Tie-Breaking）</strong>：浮点数比较显式将 <code>-0.0</code> 排在 <code>+0.0</code> 之前（视作两个不同主键值）；当主键、自定义序列列与 <code>_SEQUENCE_NUMBER</code> 全部相同时，先将撤回行（<code>DELETE</code> / <code>UPDATE_BEFORE</code>）排在前面，再按文件在 Split 中的下标 <code>fileIndex_</code> 定序，确保与 Paimon Java 引擎逐行比特一致。</li>
+</ul>
+
+<h4>（5）路径 B —— 二阶段位图 MOR 引擎 <code>PaimonMergeSplitReader final</code>（<code>deduplicate</code> / <code>first-row</code>）</h4>
+
+<p>除第 2.2 节推演的两阶段位图主流程外，<a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonMergeSplitReader.cpp#L42-L180"><code>PaimonMergeSplitReader.cpp</code></a> 中的内部状态机 <code>MergeFunction</code> 还精准实现了三项生产级边界语义：</p>
+
+<ul>
+<li><strong>单行键零合并直通</strong>：当某个主键值在整个 Bucket 的所有文件中仅出现 1 次（<code>numRows_ == 1</code>）时，跳过合并逻辑直接保留该物理行位置（若该唯一行本身是 <code>-D / -U</code>，普通表扫描照常丢弃，<code>audit_log</code> 系统表扫描通过 <code>keepDeletes_ = true</code> 原样保留）。</li>
+<li><strong><code>LookupMergeFunction</code> 高阶层剪枝规则（<code>lookup_ = options.needLookup &amp;&amp; !firstRow_</code>）</strong>：开启 <code>changelog-producer = lookup</code>（或 <code>deletion-vectors</code> 写时查找）的表在 Compaction 保证 <code>Level &gt;= 1</code> 各层之间已完成去重查找时，同一主键若在多个 <code>Level &gt; 0</code> 层级同时存在历史残留，Paimon Java 的 <code>LookupMergeFunction</code> <strong>只取所有 <code>Level == 0</code> 的行以及 <code>Level &gt; 0</code> 中层级号最低（即最新高层）的第一行</strong>参与 <code>deduplicate</code> 序列号决胜。<code>MergeFunction</code> 通过记录 <code>HighLevelRow::position</code>（该高层行在多路归并序中的 1-based 到达次序），确保在配置了业务时间戳 <code>sequence.field = ts</code> 时，依然严格按序列顺序在 L0 行与该唯一候选高层行之间选出真正最大值。</li>
+<li><strong><code>first-row</code> 撤回行安全拦截</strong>：<code>first-row</code> 引擎语义为“只保留首次插入”，除非表属性显式开启 <code>ignore-delete = true</code>，否则一旦在多行归并中遇到 <code>-D / -U</code> 撤回记录立即抛出明确的用户级错误，防止静默吞掉数据异常。</li>
+</ul>
+
+<h4>（6）路径 C —— 流式列合成 MOR 引擎 <code>PaimonFieldMergeSplitReader final</code>（<code>partial-update</code> / <code>aggregation</code>）</h4>
+
+<p>当同一主键的不同列值分散在不同时间写入的多条记录中（如宽表部分列异步补全 <code>partial-update</code>，或指标累加/求极值/HLL/ThetaSketch/RoaringBitmap 预聚合 <code>aggregation</code>）时，必须读取数据列在内存中合成新行。查看 <a target="_blank" rel="noopener" href="https://github.com/velox-foundation/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon/PaimonFieldMergeSplitReader.cpp"><code>PaimonFieldMergeSplitReader.cpp</code></a>，它在流式归并上做了三项关键工程打磨：</p>
+
+<ul>
+<li><strong>自动补齐 <code>sequence-group</code> 隐式依赖列（<code>extraColumns</code>）</strong>：在 <code>partial-update</code> 表中，用户常配置 <code>fields.&lt;seq_col&gt;.sequence-group = col_a, col_b</code>（只有当 <code>seq_col</code> 大于等于旧值时才更新 <code>col_a, col_b</code>）。哪怕 SQL 只写了 <code>SELECT col_a FROM t</code> 而未投影 <code>seq_col</code>，<code>makeValueColumns()</code> 也会调用 <code>PaimonMergeFunction::extraColumns()</code> 自动把控制更新因果序的 <code>seq_col</code> 追加进底层归并读取布局，并在合成完毕后自动裁掉。</li>
+<li><strong>高频单行键的 <code>copyRanges_</code> 区间批拷贝优化（<code>#21391</code>）</strong>：现实负载中大量冷主键在一次扫描窗口内其实只有 1 条物理记录（无需调用逐列状态机 <code>PaimonMergeFunction</code>）。若每遇到一个单行键都调一次单行 <code>BaseVector::copy()</code>，函数调用与类型分派开销极高。<code>copyRow()</code> 会检测连续落入同一个输入 <code>batch</code> 的单行键，将其合并累积进 <code>std::vector&lt;BaseVector::CopyRange&gt; copyRanges_</code>，等到切换输入源批次或当前输出批封尾时，由 <code>flushCopies()</code> 一次性调用向量化批量拷贝 <code>output.copyRanges(copySource_.get(), copyRanges_)</code>。</li>
+<li><strong>合并后统一复用 <code>dwio::common::RowReader::projectColumns()</code> 闭环过滤裁剪</strong>：整批主键合成写入复用的内存缓冲 <code>merged_</code> 后，直接把分区列作为 <code>ConstantVector</code> 绑在共享 <code>ScanSpec</code> 上，调用 DWIO 标准投影过滤入口 <code>RowReader::projectColumns(merged_, *scanSpec_, &amp;mutation)</code> 一步完成合并后单列过滤、采样跳过与输出通道重排，随后交回 <code>FileDataSource::next()</code> 继续执行 <code>remainingFilterExprSet_</code> 求值——三路 <code>SplitReader</code> 在出口处重新严丝合缝地汇合回同一条管道。</li>
+</ul>
+
+<h3 id="sec7-3-design-tradeoffs-summary">7.3 核心设计不变量与工程取舍总表</h3>
+
+<p>回看全文，我们将 Velox Paimon Connector 在性能、解耦与正确性之间做出的核心架构取舍归纳为下表：</p>
+
+<div class="doc-table" tabindex="0" role="region" aria-label="Velox Paimon Connector 核心架构取舍与系统不变量速查表">
+<table>
+<thead>
+<tr>
+<th>设计决策点</th>
+<th>拒绝的朴素方案</th>
+<th>Velox Paimon 真实实现</th>
+<th>换取的核心收益与守住的边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>表句柄层次与 <code>dataColumns</code></strong></td>
+<td>继承 <code>HiveTableHandle</code> 或从 <code>rowType_</code> 剔除分区列</td>
+<td>独立继承 <code>FileTableHandle</code>；<code>dataColumns_</code> 传完整 <code>rowType_</code>；<code>filterColumnHandles()</code> 按值纯虚视图</td>
+<td>彻底斩断对 <code>connectors/hive</code> 依赖；根除首列/中间列分区导致的列索引前移错位；保持存量 Hive/Iceberg JSON 零字节改动</td>
+</tr>
+<tr>
+<td><strong>DWIO 元数据与游标所有权</strong></td>
+<td>在整文件过滤前直接初始化列解码树，或重复读取解析 Footer</td>
+<td><code>FileSplitReader</code> 平级持有 <code>baseReader_</code> + <code>baseRowReader_</code>，内部通过 <code>shared_ptr&lt;ReaderBase&gt;</code> 零拷贝共享单次 Footer</td>
+<td>整文件不命中时零 <code>RowReader</code> 分配秒退；存活文件零二次 Footer I/O；Parquet 淘汰块即时 <code>releaseThriftBytes</code> 归还内存</td>
+</tr>
+<tr>
+<td><strong>多文件分片与 <code>SplitReader</code> 组织</strong></td>
+<td>拆成单文件 Split 并发扫，或用 3 层单文件继承 + 首文件占位引子</td>
+<td><code>PaimonConnectorSplit</code> 锁死同桶多文件；抽离零状态 <code>connector::SplitReader</code>，三路读取器扁平组合 <code>PaimonFileReader (final)</code></td>
+<td>守住同桶 LSM 归并原子性；消除闲置单文件死状态；RAII 析构确定性复原共享 <code>ScanSpec</code>；Preload 接管零悬空引用</td>
+</tr>
+<tr>
+<td><strong>删除机制双轨处理</strong></td>
+<td>遇到删除一律降级全列 MOR，或把百万删除行号展开为整型数组</td>
+<td>行内 <code>-D/-U</code> 走 MOR（缺失 <code>deleteRowCount</code> 强降级）；旁路 <code>.index</code> DV 走单次 I/O 零展开 <code>RoaringBitmapView -&gt; Mutation::deletedRows</code></td>
+<td>开启 DV 的表保持 <code>rawConvertible</code> 高速直读，在列解压前按局部滑动位图跳过失效行</td>
+</tr>
+<tr>
+<td><strong>主键表 <code>deduplicate / first-row</code> MOR</strong></td>
+<td>归并前单文件下推业务谓词（僵尸行 Bug），或全宽列读入内存归并后再过滤</td>
+<td><code>PaimonMergeSplitReader</code> 二阶段：阶段一仅读窄键列产出每文件胜出位图；阶段二取反 <code>~rowSelection</code> 回灌 <code>PaimonSplitReader</code></td>
+<td>100% 杜绝僵尸行复活，同时在阶段二完整夺回业务列的单列 <code>ScanSpec</code> 下推过滤与宽列 <code>LazyVector</code> 按需点读</td>
+</tr>
+<tr>
+<td><strong>跨版本历史文件 Schema 演化</strong></td>
+<td>按列名匹配或直接拿新类型的 Filter 裁剪旧物理类型的 RowGroup</td>
+<td>全格式 Field ID 绑定（<code>field_id</code> / <code>paimon.id</code>）+ <code>$unmatched</code> 隔离废弃列；<code>PaimonColumnsCaster</code> 读期摘除 Filter、Cast 后补测并析构回滚</td>
+<td>跨越重命名、增删列、嵌套缺列 <code>ROW</code> 与非平凡类型变更均与 Paimon Java 逐行对齐，零误跳块与零跨文件状态污染</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+</div>
+
+  </div>
+</article>
+
+        
+          <div id="footer-post-container">
+  <div id="footer-post">
+
+    <div id="nav-footer" style="display: none">
+      <ul>
+         
+          <li><a href="/">Home</a></li>
+         
+          <li><a href="/categories/technology">Technology</a></li>
+         
+          <li><a href="/categories/life">Life</a></li>
+         
+          <li><a href="/archives/">Archives</a></li>
+         
+          <li><a href="/tags/">Tags</a></li>
+         
+          <li><a href="/about">About</a></li>
+        
+      </ul>
+    </div>
+
+    <div id="toc-footer" style="display: none">
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#ch1-five-readers"><span class="toc-number">1.</span> <span class="toc-text">1. 全局执行链路与最易混淆的“五层 Reader”彻底辨析</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-1-ownership-chain"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 从 TableScanNode 到磁盘字节的完整对象持有链</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-2-five-readers"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 五层 Reader 深度辨析与“先验 Footer、后建游标”两阶段协议</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-3-reader-base-triangle"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 同名防混淆：FileSplitReader::baseReader_ 与 DWIO 内部 readerBase_ 的三角共享机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec1-4-autonomous-block-skipping"><span class="toc-number">1.4.</span> <span class="toc-text">1.4 文件内物理跳块（RowGroup &#x2F; Stripe &#x2F; ClusterIndex &#x2F; Chunk）：100% 自治于 baseRowReader_</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.4.1.</span> <span class="toc-text">（1）Parquet 代表实现（ParquetRowReader）：构造期一次性 RowGroup 裁剪与 Thrift 内存即时归还</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.4.2.</span> <span class="toc-text">（2）Nimble 代表实现（SelectiveNimbleRowReader）：跨构造期、切 Stripe 期与动态过滤期的三级跳块</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch2-e2e-walkthroughs"><span class="toc-number">2.</span> <span class="toc-text">2. 两条端到端（E2E）SQL 读取全链路代码级推演</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-1-e2e-append-only"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 推演一：多文件异构格式 + Deletion Vector 的 Append-Only 表扫描</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-2-e2e-mor"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 推演二：多文件 Primary-Key 表 Merge-on-Read（防“僵尸行复活”）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch3-table-handle"><span class="toc-number">3.</span> <span class="toc-text">3. 为什么要抽象 FileTableHandle 与 PaimonTableHandle？</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-1-cardinality-gap"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 第一层：1 vs 10,000+ 的基数鸿沟——为什么不能把表元数据塞进 Split？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-2-file-table-handle"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 第二层：为什么要在基类抽离通用的 connector::FileTableHandle？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-3-why-not-inherit-hive"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 第三层：为什么 PaimonTableHandle 绝对不能继承 HiveTableHandle？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-4-covariance-and-serde"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 第四层：#19802 实体基类下沉中的两个 C++ 硬核技巧</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch4-column-handle"><span class="toc-number">4.</span> <span class="toc-text">4. FileColumnHandle 与 PaimonColumnHandle 的五项运行时职责</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-1-alias-and-field-id"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 职责一：解耦“算子输出别名”与“表物理列名 + 永久 Field ID”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-2-six-way-routing"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 职责二：按 ColumnType 执行 6 路物理取值分流（分区列 0 字节磁盘读）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-3-filter-only-columns"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 职责三：为“仅过滤不输出（Filter-Only）”列补齐元数据闭环</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-4-subfields-vs-extractions"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 职责四：驱动复杂类型（ROW &#x2F; MAP &#x2F; ARRAY）的保型裁剪与变型抽取</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-5-post-processor"><span class="toc-number">4.5.</span> <span class="toc-text">4.5 职责五：挂载扫描后原地向量转换钩子 postProcessor_</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch5-split-and-dv"><span class="toc-number">5.</span> <span class="toc-text">5. PaimonConnectorSplit 多文件防线、Deletion Vector 与 Schema 演化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-1-why-not-file-split"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 为什么 PaimonConnectorSplit 拒绝继承单文件 FileConnectorSplit？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-2-three-safety-lines"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 多文件生命周期的“三道安全防线”（含单文件引子桥接到直持演进）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-3-deletion-vector"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 外挂 PaimonDeletionFile 二进制帧结构与零展开跳行机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-4-schema-evolution"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 逐文件 Schema Evolution、嵌套缺列置空与读后类型转换闭环</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch6-filters-and-evaluator"><span class="toc-number">6.</span> <span class="toc-text">6. ExpressionEvaluator 四点驱动与三级物理过滤流水线</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-1-expression-evaluator"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 core::ExpressionEvaluator 的解耦动机、生成坐标与 4 个精确调用点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-2-three-filter-gates"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 subfieldFilters、remainingFilter 与 DynamicFilter 的三级关卡协同账本</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ch7-split-reader-mor"><span class="toc-number">7.</span> <span class="toc-text">7. SplitReader 扁平组合演进与三路读取 &#x2F; MOR 败者树全景</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-1-inheritance-to-composition"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 架构演进深潜：为什么从“三层单文件继承”走向“零状态接口 + 扁平组合”？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-2-layer-by-layer-members"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 各层真实 C++ 状态成员与核心算法全拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.1.</span> <span class="toc-text">（1）零状态协议 connector::SplitReader 与通用单文件底座 connector::FileSplitReader</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.2.</span> <span class="toc-text">（2）Paimon 单物理文件叶子层 PaimonFileReader final</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.3.</span> <span class="toc-text">（3）路径 A —— 串行多文件直读引擎 PaimonSplitReader final</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.4.</span> <span class="toc-text">（4）MOR 公共多路有序流底座：PaimonMergeLayout、PaimonMergeStream 与内联比较加速</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.5.</span> <span class="toc-text">（5）路径 B —— 二阶段位图 MOR 引擎 PaimonMergeSplitReader final（deduplicate &#x2F; first-row）</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">7.2.6.</span> <span class="toc-text">（6）路径 C —— 流式列合成 MOR 引擎 PaimonFieldMergeSplitReader final（partial-update &#x2F; aggregation）</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec7-3-design-tradeoffs-summary"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 核心设计不变量与工程取舍总表</span></a></li></ol></li></ol>
+    </div>
+
+    <div id="share-footer" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&text=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&is_video=false&description=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&body=Check out this article: https://duanmeng.github.io/2027/01/02/velox-paimon-connector/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&title=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&name=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描&description=&lt;style&gt;
+body:has(.paimon-article) #header-post #toc .toc-level-2::before,
+body:has(.paimon-article) #toc-footer .toc-level-2::before { display: none; }
+.paimon-article { font-size: 16px; line-height: 1.9; overflow-wrap: break-word; }
+.paimon-article h2 { margin-top: 2.75rem; scroll-margin-top: 84px; }
+.paimon-article h3 { margin-top: 1.9rem; scroll-margin-top: 84px; }
+.paimon-article h4 { margin-top: 1.4rem; scroll-margin-top: 84px; }
+.paimon-article p { margin: 1rem 0; }
+.paimon-article ul, .paimon-article ol { margin: .8rem 0 1.1rem; padding-left: 1.45rem; }
+.paimon-article li { margin: .32rem 0; }
+.paimon-article :not(pre) &gt; code { white-space: normal; overflow-wrap: anywhere; }
+.paimon-article .pm-toc { margin: 1.6rem 0 2.1rem; padding: 1rem 1.25rem; background: #faf7f1; border: 1px solid #e6e0d6; border-radius: 6px; }
+.paimon-article .pm-toc p { margin: 0 0 .55rem; font-weight: 600; color: #3a5468; }
+.paimon-article .pm-toc ol { margin: 0; padding-left: 1.1rem; columns: 2; column-gap: 2.2rem; line-height: 1.85; }
+.paimon-article .pm-toc li { break-inside: avoid; list-style: none; margin: .26rem 0; }
+.paimon-article .pm-note { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #f7f3eb; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-note p { margin: .35rem 0; }
+.paimon-article .pm-warn { margin: 1.3rem 0 1.65rem; padding: .95rem 1.2rem; background: #fbf4ef; border-left: 3px solid #c2410c; color: #4a3b32; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-warn p { margin: .35rem 0; }
+.paimon-article .pm-example { margin: 1.3rem 0 1.65rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.82; border-radius: 3px; }
+.paimon-article .pm-example p { margin: .35rem 0; }
+.paimon-article .doc-table { position: relative; max-width: 100%; overflow-x: auto; margin: 1.5rem 0; }
+article.post .paimon-article .doc-table &gt; table { display: table; border-collapse: collapse; width: 100%; max-width: none; min-width: 780px; font-size: 14px; line-height: 1.75; }
+.paimon-article th { background: #f3f7fc; color: #326cae; text-align: left; font-weight: 600; }
+.paimon-article th, .paimon-article td { padding: 10px 12px; border: 1px solid #dce3ea; vertical-align: top; min-width: 100px; }
+.paimon-article .blog-diagram { margin: 1.9rem 0; }
+.paimon-article .blog-diagram-scroll { position: relative; overflow-x: auto; max-width: 100%; background: #fff; }
+.paimon-article .blog-diagram img { display: block; width: 100%; min-width: 960px; max-width: none; height: auto; margin: 0; }
+.paimon-article .blog-diagram-scroll:focus-visible { outline: 1px solid #58758A; outline-offset: 4px; }
+.paimon-article figcaption { font-size: 13px; color: #657386; margin-top: .65rem; line-height: 1.72; }
+.paimon-article .code-label { color: #6b665e; font-size: .84rem; font-weight: 600; margin: 1.25rem 0 .38rem; }
+.paimon-article pre { max-width: 100%; overflow-x: auto; font-size: 13.8px; line-height: 1.72; }
+.paimon-article pre code { font-family: &#34;JetBrains Mono&#34;, &#34;DejaVu Sans Mono&#34;, SFMono-Regular, Consolas, Menlo, monospace; white-space: pre; word-break: normal; overflow-wrap: normal; }
+@media (max-width: 720px) {
+  .paimon-article { font-size: 15px; }
+  .paimon-article .pm-toc ol { columns: 1; }
+  article.post .paimon-article .doc-table &gt; table { font-size: 13px; }
+}
+@media print {
+  .paimon-article .blog-diagram img,
+  article.post .paimon-article .doc-table &gt; table { min-width: 0; }
+}
+&lt;/style&gt;
+
+&lt;div class=&#34;post-body paimon-article&#34;&gt;
+
+&lt;p&gt;Apache Paimon 原生连接器（&lt;code&gt;velox/connectors/paimon&lt;/code&gt;）位于 Velox 通用文件扫描底座（&lt;code&gt;velox/connectors/common&lt;/code&gt;）与多格式列存解码层（&lt;code&gt;velox/dwio&lt;/code&gt;）之间，负责将 Paimon 的 &lt;strong&gt;&lt;code&gt;Partition -&amp;gt; Bucket -&amp;gt; LSM-Tree&lt;/code&gt; 多文件可变表语义&lt;/strong&gt;接入 Velox 向量化扫描管线。它需要正面化解一对尖锐的系统级矛盾：物理存储侧，单个 Paimon 分桶（Bucket）往往跨越多个 LSM 层级文件，同时混杂跨文件同主键覆写、行内逻辑撤回（&lt;code&gt;-D&lt;/code&gt; / &lt;code&gt;-U&lt;/code&gt;）、旁路 &lt;code&gt;.index&lt;/code&gt; 位置删除向量（Deletion Vector）、单分片内多格式混排（Parquet / Nimble / ORC）以及历史多版本 Schema 演化；执行引擎侧，Velox 扫描热路径又要求尽可能在单文件内部完成 Footer 整文件跳过、RowGroup / Stripe / Chunk 物理跳块、分区列 &lt;strong&gt;0 字节磁盘 I/O&lt;/strong&gt; 的 &lt;code&gt;ConstantVector&lt;/code&gt; 注入，以及非过滤宽列仅对最终幸存行按需点读的 &lt;code&gt;LazyVector&lt;/code&gt; 延迟物化。&lt;/p&gt;
+
+&lt;p&gt;如果直接在连接器层把一个 Bucket 的所有文件全部全列读入内存、合并后再做过滤投影，列存选择性解码与延迟物化的物理带宽收益会荡然无存；反过来，如果不区分表类型粗暴地把非主键过滤条件下推到单文件内部，主键表新层级中的更新或删除行一旦被提前滤除，老层级里的过期记录就会“僵尸复活”，直接破坏查询正确性。因此，Velox Paimon Connector 的&lt;strong&gt;唯一架构主轴&lt;/strong&gt;非常清晰：&lt;strong&gt;在严格守住 LSM 跨文件合并语义与 Schema 演化正确性边界的前提下，通过零耦合的分层契约与组合式 &lt;code&gt;SplitReader&lt;/code&gt;，把每一个可直读或已完成键归并的物理文件重新压回单文件选择性解码与延迟物化快路径&lt;/strong&gt;。&lt;/p&gt;
+
+&lt;div class=&#34;pm-note&#34;&gt;
+&lt;p&gt;&lt;strong&gt;源码基准、演进脉络与系列导航&lt;/strong&gt;：本文类层次、结构体成员与源码链接均核对自 Velox &lt;code&gt;origin/main&lt;/code&gt; 提交 &lt;a href=&#34;https://github.com/velox-foundation/velox/tree/c8cc57ab9602f52beba138013713105e274beb70/velox/connectors/paimon&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;（涵盖 &lt;code&gt;#19652&lt;/code&gt; 多文件读取原型、&lt;code&gt;#19694&lt;/code&gt; &lt;code&gt;FileScanState&lt;/code&gt; 抽离、&lt;code&gt;#19729&lt;/code&gt; 原生 &lt;code&gt;PaimonTableHandle&lt;/code&gt;、&lt;code&gt;#19802&lt;/code&gt; &lt;code&gt;FileTableHandle&lt;/code&gt; 公共契约下沉、&lt;code&gt;#19978/#20046/#20112&lt;/code&gt; 通用扫描底座独立于 Hive，以及最新合入的 &lt;code&gt;#21456&lt;/code&gt; Field ID 绑定、&lt;code&gt;#21465&lt;/code&gt; 嵌套缺列 &lt;code&gt;ROW&lt;/code&gt; 置空、&lt;code&gt;#21472/#21526&lt;/code&gt; 历史 Schema 列类型转换与 &lt;code&gt;#21530/#21531&lt;/code&gt; &lt;code&gt;audit_log&lt;/code&gt; 系统列读取），并同步涵盖紧随其后的 &lt;code&gt;connector::SplitReader&lt;/code&gt; 零状态接口抽离与扁平组合重构（&lt;code&gt;7a02a8ddee9d&lt;/code&gt;）。为便于读者对照演进前后的真实工程动机，文中在涉及多文件桥接与 &lt;code&gt;SplitReader&lt;/code&gt; 层次处均完整保留了继承期与组合期的对比剖析。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;关联阅读&lt;/strong&gt;：通用多 Connector 扫描主干见 &lt;a href=&#34;/2026/10/21/velox-data-source-main/&#34;&gt;《Velox DataSource：从 TableScan 到 Hive 与 Iceberg 文件扫描》&lt;/a&gt;；Parquet 页级选择性解码见 &lt;a href=&#34;/2026/09/26/velox-parquet-selective-reader/&#34;&gt;《Velox Parquet SelectiveReader：过滤下推、延迟物化与 I/O 调度》&lt;/a&gt;；Nimble 容器布局与五层索引体系见 &lt;a href=&#34;/2026/09/19/nimble-design/&#34;&gt;《Nimble 设计解读》&lt;/a&gt; 与 &lt;a href=&#34;/2026/12/28/nimble-encoding-index/&#34;&gt;《Nimble 内核深潜》&lt;/a&gt;。&lt;/p&gt;
+&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/velox-paimon-connector/&t=Velox Paimon Connector：五层 Reader 辨析、双句柄契约与 LSM 多文件归并扫描"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+
+    <div id="actions-footer">
+        
+        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+        
+        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
+        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
+        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
+        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
+    </div>
+
+  </div>
+</div>
+
+        
+        <footer id="footer">
+  <div class="footer-left">
+    Copyright &copy;
+    
+    
+    2017-2027
+    duanmeng
+  </div>
+  <div class="footer-right">
+    <nav>
+      <ul>
+        <!--
+       --><li><a href="/">Home</a></li><!--
+     --><!--
+       --><li><a href="/categories/technology">Technology</a></li><!--
+     --><!--
+       --><li><a href="/categories/life">Life</a></li><!--
+     --><!--
+       --><li><a href="/archives/">Archives</a></li><!--
+     --><!--
+       --><li><a href="/tags/">Tags</a></li><!--
+     --><!--
+       --><li><a href="/about">About</a></li><!--
+     -->
+      </ul>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <!-- styles -->
+
+
+ 
+  <link
+    rel="preload"
+    href="/lib/font-awesome/css/all.min.css"
+    as="style"
+    onload="this.onload=null;this.rel='stylesheet'"
+  />
+  <noscript
+    ><link
+      rel="stylesheet"
+      href="/lib/font-awesome/css/all.min.css"
+  /></noscript>
+
+
+
+  
+    <script defer src="/lib/mermaid/mermaid.min.js"></script>
+  
+  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
+  <script defer src="/js/mermaid-init.js"></script>
+
+
+    <!-- jquery -->
+ 
+  
+<script src="/lib/jquery/jquery.min.js"></script>
+
+
+
+
+
+<!-- clipboard -->
+
+   
+    
+<script src="/lib/clipboard/clipboard.min.js"></script>
+
+  
+  <script type="text/javascript">
+  $(function() {
+    // copy-btn HTML
+    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
+    btn += '<i class="far fa-clone"></i>';
+    btn += '</span>'; 
+    // mount it!
+    $(".highlight table").before(btn);
+    var clip = new ClipboardJS('.btn-copy', {
+      text: function(trigger) {
+        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
+      }
+    });
+    clip.on('success', function(e) {
+      e.trigger.setAttribute('aria-label', "Copied!");
+      e.clearSelection();
+    })
+  })
+  </script>
+
+
+<script src="/js/main.js"></script>
+
+<!-- search -->
+
+<!-- Google Analytics -->
+
+<!-- Baidu Analytics -->
+
+<!-- Cloudflare Analytics -->
+
+<!-- Umami Analytics -->
+
+<!-- Disqus Comments -->
+
+<!-- utterances Comments -->
+
+</body>
+</html>

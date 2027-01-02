@@ -19,7 +19,7 @@
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-query/exchange.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/velox-query/detail-original-02.svg">
 <meta property="article:published_time" content="2024-07-30T13:26:47.000Z">
-<meta property="article:modified_time" content="2026-12-11T16:00:00.000Z">
+<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="QueryExecution">
 <meta property="article:tag" content="Velox">
@@ -115,31 +115,41 @@ article.post .velox-review .tbl-wrap &gt; table { display: table; width: 100%; m
 .velox-detailed .tbl-wrap th { min-width: 120px; white-space: normal; word-break: normal; vertical-align: top; }
 .velox-detailed .detail-reading-note { margin: 1.35rem 0; padding: .95rem 1.15rem; background: #f7f2ea; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.8; }
 .velox-detailed .detail-reading-note p { margin: .35rem 0; }
+.velox-detailed .detail-example-box { margin: 1.25rem 0 1.6rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758a; line-height: 1.8; }
+.velox-detailed .detail-example-box p { margin: .35rem 0; }
 .velox-detailed .detail-source-note { color: #55514b; background: #faf7f1; padding: .85rem 1rem; line-height: 1.8; margin: 1.2rem 0; border-left: 2px solid #d6d3cc; }
 .velox-detailed .detail-code-label { color: #777169; font-size: .8rem; margin: 1.25rem 0 .4rem; }
 .velox-detailed pre { max-width: 100%; overflow-x: auto; }
 .velox-detailed code { overflow-wrap: anywhere; }
 .velox-detailed pre code { overflow-wrap: normal; }
 .velox-detailed .detail-trace { font-size: .82rem; line-height: 1.65; }
+.velox-detailed .legacy-anchor { display: block; height: 0; scroll-margin-top: 84px; }
 @media (max-width: 720px) { .velox-review .velox-toc ol { columns: 1; } }
 @media print { .velox-review .diagram-scroll img, article.post .velox-review .tbl-wrap &gt; table { min-width: 0; } }
 &lt;/style&gt;
 
 &lt;div class=&#34;post-body velox-review velox-detailed&#34;&gt;
-&lt;p&gt;在 Presto 原生 Worker（Prestissimo）中，一次分布式查询并不会先进入某个跨节点的「Velox Query 对象」再统一执行。Coordinator 把查询按 shuffle 边界切分成多个 Stage，持续通过 HTTP 向参与计算的 Worker 发送 Task 更新；Worker 侧负责转换 PlanFragment、按 &lt;code&gt;queryId&lt;/code&gt; 复用本地 &lt;code&gt;QueryCtx&lt;/code&gt; 与内存池、创建并启动 Velox &lt;code&gt;Task&lt;/code&gt;，随后增量投递 split；实际行数据则分别沿着 Task 内零拷贝重分区（&lt;code&gt;LocalPartition&lt;/code&gt; / &lt;code&gt;LocalExchange&lt;/code&gt;）与跨 Task 流式 HTTP 交换（&lt;code&gt;PartitionedOutput&lt;/code&gt; ↔ &lt;code&gt;PrestoExchangeSource&lt;/code&gt; ↔ &lt;code&gt;Exchange&lt;/code&gt;）两条数据面路径流动。&lt;/p&gt;
+&lt;p&gt;在分布式分析引擎中，当 Presto 原生 Worker（Prestissimo）把多台机器编织成一张执行图时，系统同时跨越着两套相差一个数量级以上的物理介质：一边是 &lt;strong&gt;Coordinator HTTP 控制面 RTT（0.5–5 ms）与跨节点 &lt;code&gt;SerializedPage&lt;/code&gt; 序列化/反序列化 + TCP 网卡带宽（1–10 GB/s）&lt;/strong&gt;，另一边是&lt;strong&gt;单进程多核之间 &lt;code&gt;RowVectorPtr&lt;/code&gt; 零拷贝指针移交与内存子系统吞吐（数十至上百 GB/s DRAM 带宽）&lt;/strong&gt;。更苛刻的是，这两条数据通道都运行在&lt;strong&gt;严格有界的单机缓冲水位&lt;/strong&gt;之下——本地交换缓冲上限默认 &lt;code&gt;max_local_exchange_buffer_size = 32 MB&lt;/code&gt;，跨节点分区攒批上限 &lt;code&gt;max_page_partitioning_buffer_size = 32 MB&lt;/code&gt;，发送端 &lt;code&gt;OutputBuffer&lt;/code&gt; 上限 &lt;code&gt;32 MB&lt;/code&gt;（带 &lt;code&gt;90% continueSize_ = 28.8 MB&lt;/code&gt; 迟滞恢复水位），接收端 &lt;code&gt;ExchangeQueue&lt;/code&gt; 上限同样锚定在 &lt;code&gt;32 MB&lt;/code&gt;。&lt;/p&gt;
 
-&lt;p&gt;本文聚焦&lt;strong&gt;Presto 原生 Worker 集成 Velox 的控制面与数据面协议&lt;/strong&gt;，讲清楚宿主 Worker 与 Velox 执行库的职责切分、HTTP 请求如何转化为可执行的 &lt;code&gt;Task&lt;/code&gt;、split 增量投递与去重水位如何工作，以及 Task 内外两套数据交换与流控协议如何配合。单机 &lt;code&gt;Task&lt;/code&gt; / &lt;code&gt;Driver&lt;/code&gt; 的调度状态机、跨 pipeline 的 HashJoin 与 spill 协议、内存池与仲裁回收细节分别落在站内专文：&lt;a href=&#34;/2026/03/13/velox-task-driver/&#34;&gt;Velox Task &amp;amp; Driver&lt;/a&gt;、&lt;a href=&#34;/2025/10/23/velox-join/&#34;&gt;Velox HashJoin&lt;/a&gt; 与 &lt;a href=&#34;/2026/03/02/velox-memory-pool-arbitration/&#34;&gt;Velox Memory Pool and Arbitrator&lt;/a&gt;。&lt;/p&gt;
+&lt;p&gt;由此立住 Presto Native Worker 集成 Velox 的&lt;strong&gt;唯一物理主轴&lt;/strong&gt;：&lt;strong&gt;如何把“毫秒级跨网控制与 1–10 GB/s 网络序列化传输”和“微秒级单机几十 GB/s 零拷贝内存交换”严密解耦在清晰边界上，并在 32 MB 级有界内存里维持无死锁、无抖动、可幂等重试的端到端流控&lt;/strong&gt;。整套集成协议并不是零散类的拼接，而是这条物理主轴的三项必然推论：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;控制面增量解耦&lt;/strong&gt;：把静态 &lt;code&gt;PlanFragment&lt;/code&gt; 与动态 &lt;code&gt;Split&lt;/code&gt; 从协议层拆开，按 &lt;code&gt;queryId&lt;/code&gt; 在 Worker 进程内复用本地 &lt;code&gt;QueryCtx&lt;/code&gt; 与根内存池，并用单整数 &lt;code&gt;sequenceId&lt;/code&gt; 水位承载 Coordinator 的 HTTP 增量投递与重传幂等，避免毫秒级控制面更新反过来拖慢微秒级数据面。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;数据面按进程边界双轨分层&lt;/strong&gt;：同 Task 跨 Pipeline 走 &lt;code&gt;LocalPartition&lt;/code&gt; / &lt;code&gt;LocalExchange&lt;/code&gt; 共享内存零拷贝移交（高扇出自动切入 64 KB/分区攒批以防字典钉死整块 base buffer）；跨 Task 无论是否同机都走 &lt;code&gt;PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange&lt;/code&gt; 显式序列化与 HTTP 拉取，杜绝共享指针跨生命周期泄露。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;有界水位的异步反压与状态机闭环&lt;/strong&gt;：所有阻塞点一律释放执行线程、锁外 fulfill &lt;code&gt;ContinuePromise&lt;/code&gt;，并用 &lt;code&gt;90%&lt;/code&gt; 迟滞区、&lt;code&gt;70%–120%&lt;/code&gt; 随机 flush 错峰、自适应唤醒门槛与 &lt;code&gt;GET → acknowledge → DELETE&lt;/code&gt; 协议收束整条跨节点生命周期。&lt;/li&gt;
+&lt;/ul&gt;
+
+&lt;p&gt;本文采用&lt;strong&gt;沙漏结构（Hourglass E2E）&lt;/strong&gt;，聚焦&lt;strong&gt;Presto 原生 Worker 集成 Velox 的控制面与数据面协议&lt;/strong&gt;。单机 &lt;code&gt;Task&lt;/code&gt; / &lt;code&gt;Driver&lt;/code&gt; 的调度状态机、跨 pipeline 的 HashJoin 与 spill 协议、内存池与仲裁回收细节分别落在站内专文：&lt;a href=&#34;/2026/03/13/velox-task-driver/&#34;&gt;Velox Task &amp;amp; Driver&lt;/a&gt;、&lt;a href=&#34;/2025/10/23/velox-join/&#34;&gt;Velox HashJoin&lt;/a&gt; 与 &lt;a href=&#34;/2026/03/02/velox-memory-pool-arbitration/&#34;&gt;Velox Memory Pool and Arbitrator&lt;/a&gt;。&lt;/p&gt;
 
 &lt;div class=&#34;detail-reading-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;双仓源码基线与阅读说明&lt;/strong&gt;：本文涉及两个独立代码仓库，接口归属在正文中明确区分。Velox 侧实现核对于 2026-12-10 的 &lt;code&gt;facebookincubator/velox&lt;/code&gt; &lt;code&gt;main&lt;/code&gt; 分支 commit &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae&#34;&gt;&lt;code&gt;05d349e1e5ed&lt;/code&gt;&lt;/a&gt;；Presto 原生 Worker（Prestissimo）侧宿主集成代码核对于 &lt;code&gt;prestodb/presto&lt;/code&gt; commit &lt;a href=&#34;https://github.com/prestodb/presto/tree/d621a736e77c247a273279f0ec98d05fd2a1f1f5&#34;&gt;&lt;code&gt;d621a736e77c&lt;/code&gt;&lt;/a&gt;。两者是独立源码快照，不宣称它们组成了经过联合构建验证的发行版本。&lt;/p&gt;
-&lt;p&gt;正文重点剖析常规 interactive、流式 HTTP exchange 路径。代码块均标明「验证源码摘录」或「流程示意」；流程示意省略统计、异常包装与非主线分支，不可作为独立程序编译。文中的示例查询与教学输入用于解释控制流与状态变化，未启动 Presto 集群执行或作为性能基准运行。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;双仓源码基线与阅读说明&lt;/strong&gt;：本文涉及两个独立代码仓库，接口归属在正文中明确区分。Velox 侧实现核对于 &lt;code&gt;facebookincubator/velox&lt;/code&gt; &lt;code&gt;origin/main&lt;/code&gt; commit &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;；Presto 原生 Worker（Prestissimo）侧宿主集成代码核对于 &lt;code&gt;prestodb/presto&lt;/code&gt; commit &lt;a href=&#34;https://github.com/prestodb/presto/tree/d621a736e77c247a273279f0ec98d05fd2a1f1f5&#34;&gt;&lt;code&gt;d621a736e77c&lt;/code&gt;&lt;/a&gt;。两者是独立源码快照，不宣称它们组成了经过联合构建验证的发行版本。&lt;/p&gt;
+&lt;p&gt;正文重点剖析常规 interactive、流式 HTTP exchange 路径。每章关键机制均遵循「问题场景 → 朴素解反例 → 字节/水位/RPC 算账 → 真实解法与边界」的因果顺序展开，再附 10–25 行热路径验证源码锚点。流程示意省略统计、异常包装与非主线分支，不可作为独立程序编译；文中追踪样例用于解释状态演进与数量级推算，未作为集群性能基准运行。&lt;/p&gt;
 &lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
   <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2024/07/30/velox-query/&t=Velox Query In the Presto Worker"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
 </ul>
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-overview"><span class="toc-number">1.</span> <span class="toc-text">1. 分布式 Query 与单机 Velox Task 的职责边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#host-vs-velox"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 Presto 宿主与 Velox 执行库的切分</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#hierarchy-and-parallelism"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 六层执行对象与三个并行尺度</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#fragment-vs-split"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 PlanFragment 与 Split 的协议分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#end-to-end-flow"><span class="toc-number">2.</span> <span class="toc-text">2. 一条 Join + Agg 查询跨 3 个 Worker 的端到端流转</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#concrete-query-walkthrough"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 具体查询的跨节点数据流与控制流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lifecycle"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 背压传播、多级完成条件与取消收束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#worker-control-plane"><span class="toc-number">3.</span> <span class="toc-text">3. Worker 控制面：HTTP 请求 → QueryCtx 复用 → Plan 转换 → PrestoTask 启动</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#request"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 HTTP 端点与 Task 更新入口（TaskResource）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#queryctx"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 QueryContextManager 与 Query 级资源共享边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#plan-conversion"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 Plan Fragment 转换（VeloxInteractiveQueryPlanConverter）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#task-manager-start"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 TaskManager 与 PrestoTask 启动</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#split-delivery-protocol"><span class="toc-number">4.</span> <span class="toc-text">4. 输入供给协议：Split 增量投递、批次水位去重与两级结束信号</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#splits"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 宿主接收、合并与协议转换</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#split-watermark"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 批次水位去重：addSplitWithSequence 与 setMaxSplitSequenceId</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#splits-state-and-store"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 SplitsState &#x2F; SplitsStore 两层结构与 ungrouped &#x2F; grouped 统一模型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#get-split-and-no-more"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 Source 领取、两级结束信号与 delayedNoMoreSplitsPlanNodes_</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#local-exchange"><span class="toc-number">5.</span> <span class="toc-text">5. Task 内零拷贝重分区：LocalPartition &#x2F; LocalExchange</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#local"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 定位与整体拓扑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-memory-and-pool"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 共享背压与对象复用：LocalExchangeMemoryManager 与 LocalExchangeVectorPool</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-exchange-queue"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 LocalExchangeQueue 的生命周期与 Barrier Drain</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-partition-strategies"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 LocalPartition 两种分区路径与 LocalExchange 消费</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#remote-exchange"><span class="toc-number">6.</span> <span class="toc-text">6. 跨 Task 网络交换：PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#exchange"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 三段式架构与可插拔传输边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#upstream-output-buffer"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 上游序列化与缓冲：PartitionedOutput 与 OutputBuffer</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#downstream-client-queue"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 下游拉取调度与本地队列：InMemoryExchangeClient、ExchangeQueue 与 PrestoExchangeSource</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#exchange-operator"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 Exchange 算子反序列化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tokens"><span class="toc-number">6.5.</span> <span class="toc-text">6.5 可靠传输与协议辨析：HTTP Token &#x2F; ACK 与 Split Sequence 对照</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 集成边界的设计取舍、排查路线与源码索引</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-summary"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 五项核心设计取舍</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting-path"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 边界导向的故障排查路线</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#reading"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 源码阅读顺序、双仓索引与站内延伸</span></a></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-overview"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：分布式 Query 与单机 Velox Task 边界及追踪样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#host-vs-velox"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 Presto 宿主与 Velox 执行库的切分</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#hierarchy-and-parallelism"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 六层执行对象与三个并行尺度</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#fragment-vs-split"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 PlanFragment 与 Split 的协议分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#end-to-end-flow"><span class="toc-number">2.</span> <span class="toc-text">2. 一条 Join + Agg 查询跨 3 个 Worker 的端到端流转</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#concrete-query-walkthrough"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 具体查询的跨节点数据流与控制流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lifecycle"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 背压传播、多级完成条件与取消收束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#worker-control-plane"><span class="toc-number">3.</span> <span class="toc-text">3. Worker 控制面：HTTP 请求 → QueryCtx 复用 → Plan 转换 → PrestoTask 启动</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#request"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 HTTP 端点与 Task 更新入口（TaskResource）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#queryctx"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 QueryContextManager 与 Query 级资源共享边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#plan-conversion"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 Plan Fragment 转换（VeloxInteractiveQueryPlanConverter）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#task-manager-start"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 TaskManager 与 PrestoTask 启动</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#split-delivery-protocol"><span class="toc-number">4.</span> <span class="toc-text">4. 输入供给协议：Split 增量投递、批次水位去重与两级结束信号</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#splits"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 宿主接收、合并与协议转换</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#split-watermark"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 批次水位去重：addSplitWithSequence 与 setMaxSplitSequenceId</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#splits-state-and-store"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 SplitsState &#x2F; SplitsStore 两层结构与 ungrouped &#x2F; grouped 统一模型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#get-split-and-no-more"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 Source 领取、两级结束信号与 delayedNoMoreSplitsPlanNodes_</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#local-exchange"><span class="toc-number">5.</span> <span class="toc-text">5. Task 内零拷贝重分区：LocalPartition &#x2F; LocalExchange</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#local"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 定位与整体拓扑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-memory-and-pool"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 共享背压与对象复用：LocalExchangeMemoryManager 与 LocalExchangeVectorPool</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-exchange-queue"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 LocalExchangeQueue 的生命周期与 Barrier Drain</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-partition-strategies"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 LocalPartition 两种分区路径与 LocalExchange 消费</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#remote-exchange"><span class="toc-number">6.</span> <span class="toc-text">6. 跨 Task 网络交换：PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#exchange"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 三段式架构与可插拔传输边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#upstream-output-buffer"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 上游序列化与缓冲：PartitionedOutput 与 OutputBuffer</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#downstream-client-queue"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 下游拉取调度与本地队列：InMemoryExchangeClient、ExchangeQueue 与 PrestoExchangeSource</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#exchange-operator"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 Exchange 算子反序列化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tokens"><span class="toc-number">6.5.</span> <span class="toc-text">6.5 可靠传输与协议辨析：HTTP Token &#x2F; ACK 与 Split Sequence 对照</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 沙漏下口：集成边界取舍、排障手册与双仓源码索引</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-summary"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 五项核心设计取舍</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting-path"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 边界导向的线上排障决策表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#reading"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 源码阅读顺序、双仓索引与站内延伸</span></a></li></ol></li></ol>
     </div>
   </span>
 </div>
@@ -252,54 +262,75 @@ article.post .velox-review .tbl-wrap > table { display: table; width: 100%; min-
 .velox-detailed .tbl-wrap th { min-width: 120px; white-space: normal; word-break: normal; vertical-align: top; }
 .velox-detailed .detail-reading-note { margin: 1.35rem 0; padding: .95rem 1.15rem; background: #f7f2ea; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.8; }
 .velox-detailed .detail-reading-note p { margin: .35rem 0; }
+.velox-detailed .detail-example-box { margin: 1.25rem 0 1.6rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758a; line-height: 1.8; }
+.velox-detailed .detail-example-box p { margin: .35rem 0; }
 .velox-detailed .detail-source-note { color: #55514b; background: #faf7f1; padding: .85rem 1rem; line-height: 1.8; margin: 1.2rem 0; border-left: 2px solid #d6d3cc; }
 .velox-detailed .detail-code-label { color: #777169; font-size: .8rem; margin: 1.25rem 0 .4rem; }
 .velox-detailed pre { max-width: 100%; overflow-x: auto; }
 .velox-detailed code { overflow-wrap: anywhere; }
 .velox-detailed pre code { overflow-wrap: normal; }
 .velox-detailed .detail-trace { font-size: .82rem; line-height: 1.65; }
+.velox-detailed .legacy-anchor { display: block; height: 0; scroll-margin-top: 84px; }
 @media (max-width: 720px) { .velox-review .velox-toc ol { columns: 1; } }
 @media print { .velox-review .diagram-scroll img, article.post .velox-review .tbl-wrap > table { min-width: 0; } }
 </style>
 
 <div class="post-body velox-review velox-detailed">
-<p>在 Presto 原生 Worker（Prestissimo）中，一次分布式查询并不会先进入某个跨节点的「Velox Query 对象」再统一执行。Coordinator 把查询按 shuffle 边界切分成多个 Stage，持续通过 HTTP 向参与计算的 Worker 发送 Task 更新；Worker 侧负责转换 PlanFragment、按 <code>queryId</code> 复用本地 <code>QueryCtx</code> 与内存池、创建并启动 Velox <code>Task</code>，随后增量投递 split；实际行数据则分别沿着 Task 内零拷贝重分区（<code>LocalPartition</code> / <code>LocalExchange</code>）与跨 Task 流式 HTTP 交换（<code>PartitionedOutput</code> ↔ <code>PrestoExchangeSource</code> ↔ <code>Exchange</code>）两条数据面路径流动。</p>
+<p>在分布式分析引擎中，当 Presto 原生 Worker（Prestissimo）把多台机器编织成一张执行图时，系统同时跨越着两套相差一个数量级以上的物理介质：一边是 <strong>Coordinator HTTP 控制面 RTT（0.5–5 ms）与跨节点 <code>SerializedPage</code> 序列化/反序列化 + TCP 网卡带宽（1–10 GB/s）</strong>，另一边是<strong>单进程多核之间 <code>RowVectorPtr</code> 零拷贝指针移交与内存子系统吞吐（数十至上百 GB/s DRAM 带宽）</strong>。更苛刻的是，这两条数据通道都运行在<strong>严格有界的单机缓冲水位</strong>之下——本地交换缓冲上限默认 <code>max_local_exchange_buffer_size = 32 MB</code>，跨节点分区攒批上限 <code>max_page_partitioning_buffer_size = 32 MB</code>，发送端 <code>OutputBuffer</code> 上限 <code>32 MB</code>（带 <code>90% continueSize_ = 28.8 MB</code> 迟滞恢复水位），接收端 <code>ExchangeQueue</code> 上限同样锚定在 <code>32 MB</code>。</p>
 
-<p>本文聚焦<strong>Presto 原生 Worker 集成 Velox 的控制面与数据面协议</strong>，讲清楚宿主 Worker 与 Velox 执行库的职责切分、HTTP 请求如何转化为可执行的 <code>Task</code>、split 增量投递与去重水位如何工作，以及 Task 内外两套数据交换与流控协议如何配合。单机 <code>Task</code> / <code>Driver</code> 的调度状态机、跨 pipeline 的 HashJoin 与 spill 协议、内存池与仲裁回收细节分别落在站内专文：<a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>、<a href="/2025/10/23/velox-join/">Velox HashJoin</a> 与 <a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>。</p>
+<p>由此立住 Presto Native Worker 集成 Velox 的<strong>唯一物理主轴</strong>：<strong>如何把“毫秒级跨网控制与 1–10 GB/s 网络序列化传输”和“微秒级单机几十 GB/s 零拷贝内存交换”严密解耦在清晰边界上，并在 32 MB 级有界内存里维持无死锁、无抖动、可幂等重试的端到端流控</strong>。整套集成协议并不是零散类的拼接，而是这条物理主轴的三项必然推论：</p>
+<ul>
+<li><strong>控制面增量解耦</strong>：把静态 <code>PlanFragment</code> 与动态 <code>Split</code> 从协议层拆开，按 <code>queryId</code> 在 Worker 进程内复用本地 <code>QueryCtx</code> 与根内存池，并用单整数 <code>sequenceId</code> 水位承载 Coordinator 的 HTTP 增量投递与重传幂等，避免毫秒级控制面更新反过来拖慢微秒级数据面。</li>
+<li><strong>数据面按进程边界双轨分层</strong>：同 Task 跨 Pipeline 走 <code>LocalPartition</code> / <code>LocalExchange</code> 共享内存零拷贝移交（高扇出自动切入 64 KB/分区攒批以防字典钉死整块 base buffer）；跨 Task 无论是否同机都走 <code>PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange</code> 显式序列化与 HTTP 拉取，杜绝共享指针跨生命周期泄露。</li>
+<li><strong>有界水位的异步反压与状态机闭环</strong>：所有阻塞点一律释放执行线程、锁外 fulfill <code>ContinuePromise</code>，并用 <code>90%</code> 迟滞区、<code>70%–120%</code> 随机 flush 错峰、自适应唤醒门槛与 <code>GET → acknowledge → DELETE</code> 协议收束整条跨节点生命周期。</li>
+</ul>
+
+<p>本文采用<strong>沙漏结构（Hourglass E2E）</strong>，聚焦<strong>Presto 原生 Worker 集成 Velox 的控制面与数据面协议</strong>。单机 <code>Task</code> / <code>Driver</code> 的调度状态机、跨 pipeline 的 HashJoin 与 spill 协议、内存池与仲裁回收细节分别落在站内专文：<a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>、<a href="/2025/10/23/velox-join/">Velox HashJoin</a> 与 <a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>。</p>
 
 <div class="detail-reading-note">
-<p><strong>双仓源码基线与阅读说明</strong>：本文涉及两个独立代码仓库，接口归属在正文中明确区分。Velox 侧实现核对于 2026-12-10 的 <code>facebookincubator/velox</code> <code>main</code> 分支 commit <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae"><code>05d349e1e5ed</code></a>；Presto 原生 Worker（Prestissimo）侧宿主集成代码核对于 <code>prestodb/presto</code> commit <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/tree/d621a736e77c247a273279f0ec98d05fd2a1f1f5"><code>d621a736e77c</code></a>。两者是独立源码快照，不宣称它们组成了经过联合构建验证的发行版本。</p>
-<p>正文重点剖析常规 interactive、流式 HTTP exchange 路径。代码块均标明「验证源码摘录」或「流程示意」；流程示意省略统计、异常包装与非主线分支，不可作为独立程序编译。文中的示例查询与教学输入用于解释控制流与状态变化，未启动 Presto 集群执行或作为性能基准运行。</p>
+<p><strong>双仓源码基线与阅读说明</strong>：本文涉及两个独立代码仓库，接口归属在正文中明确区分。Velox 侧实现核对于 <code>facebookincubator/velox</code> <code>origin/main</code> commit <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70"><code>c8cc57ab9602</code></a>；Presto 原生 Worker（Prestissimo）侧宿主集成代码核对于 <code>prestodb/presto</code> commit <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/tree/d621a736e77c247a273279f0ec98d05fd2a1f1f5"><code>d621a736e77c</code></a>。两者是独立源码快照，不宣称它们组成了经过联合构建验证的发行版本。</p>
+<p>正文重点剖析常规 interactive、流式 HTTP exchange 路径。每章关键机制均遵循「问题场景 → 朴素解反例 → 字节/水位/RPC 算账 → 真实解法与边界」的因果顺序展开，再附 10–25 行热路径验证源码锚点。流程示意省略统计、异常包装与非主线分支，不可作为独立程序编译；文中追踪样例用于解释状态演进与数量级推算，未作为集群性能基准运行。</p>
 </div>
 <span id="more"></span>
 
 <nav class="velox-toc" aria-label="文章目录">
 <p>阅读目录</p>
 <ol>
-<li><a href="#scope-overview">1. 分布式 Query 与单机 Velox Task 的职责边界</a></li>
+<li><a href="#scope-overview">1. 沙漏上口：分布式 Query 与单机 Velox Task 边界及追踪样例</a></li>
 <li><a href="#end-to-end-flow">2. 一条 Join + Agg 查询跨 3 个 Worker 的端到端流转</a></li>
 <li><a href="#worker-control-plane">3. Worker 控制面：HTTP 请求 → QueryCtx 复用 → Plan 转换 → PrestoTask 启动</a></li>
 <li><a href="#split-delivery-protocol">4. 输入供给协议：Split 增量投递、批次水位去重与两级结束信号</a></li>
 <li><a href="#local-exchange">5. Task 内零拷贝重分区：LocalPartition / LocalExchange</a></li>
 <li><a href="#remote-exchange">6. 跨 Task 网络交换：PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange</a></li>
-<li><a href="#design-tradeoffs">7. 集成边界的设计取舍、排查路线与源码索引</a></li>
+<li><a href="#design-tradeoffs">7. 沙漏下口：集成边界取舍、排障手册与双仓源码索引</a></li>
 </ol>
 </nav>
 
-<h2 id="scope-overview">1. 分布式 Query 与单机 Velox Task 的职责边界</h2>
-<p>阅读 Prestissimo 与 Velox 的交互代码时，最容易产生混淆的地方在于同名或近名概念跨越多层：Presto 有 Query、Stage、Task、Split 和 Exchange，Velox 内部也有 <code>QueryCtx</code>、<code>Task</code>、<code>Split</code>、<code>LocalExchange</code> 和 <code>Exchange</code>。只有先把分布式宿主与单机执行库的边界划清，才能准确判断一个配置项、一次阻塞等待或一个结束信号究竟归哪一侧负责。</p>
+<h2 id="scope-overview">1. 沙漏上口：分布式 Query 与单机 Velox Task 边界及追踪样例</h2>
+<p>在钻进 HTTP 回调与缓冲水位之前，先建立整条分布式链路的端到端边界。阅读 Prestissimo 与 Velox 交互代码时，最容易混淆的是同名或近名概念跨越多层：Presto 有 Query、Stage、Task、Split 和 Exchange，Velox 内部也有 <code>QueryCtx</code>、<code>Task</code>、<code>Split</code>、<code>LocalExchange</code> 和 <code>Exchange</code>。划清分布式宿主与单机执行库的职责边界，才能判断一个配置项、一次阻塞等待或一个结束信号究竟归哪一侧负责。</p>
 
 <h3 id="host-vs-velox">1.1 Presto 宿主与 Velox 执行库的切分</h3>
-<p>Velox 是一个单机向量化执行库，它不知道集群里有哪些 Worker，不负责 SQL 解析、成本优化、Stage 切分，也不感知 HTTP 服务器或 Coordinator 重试策略。分布式层的计划切分、任务放置、split 调度以及节点间传输协议，全部由 Presto Coordinator 与 Prestissimo Worker 宿主承担；Velox 仅接收已经转换好的单个 <code>PlanFragment</code>，在单机进程内组织 pipeline、<code>Driver</code>、<code>Operator</code>、本地与远程交换缓冲以及内存记账。</p>
+<p>在 Presto 原生 Worker 中，一次分布式查询并不会先进入某个跨节点的「Velox Query 对象」再统一执行。Velox 是一个单机向量化执行库，它不知道集群里有哪些 Worker，不负责 SQL 解析、成本优化、Stage 切分，也不感知 HTTP 服务器或 Coordinator 重试策略。分布式层的计划切分、任务放置、split 调度以及节点间传输协议，全部由 Presto Coordinator 与 Prestissimo Worker 宿主承担；Velox 仅接收已经转换好的单个 <code>PlanFragment</code>，在单机进程内组织 pipeline、<code>Driver</code>、<code>Operator</code>、本地与远程交换缓冲以及内存记账。</p>
 
 <figure class="review-figure">
 <div aria-label="图 1：Presto Coordinator、Prestissimo Native Worker 与 Velox Task 的三层职责归属与资源边界" class="diagram-scroll" role="region" tabindex="0">
 <img alt="图 1：Presto Coordinator、Prestissimo Native Worker 与 Velox Task 的三层职责归属与资源边界" loading="lazy" src="/images/velox-query/ownership.svg">
 </div>
-<figcaption>图 1：Presto 管理分布式 Query / Stage 调度与 Worker HTTP 协议；Native Worker 按 queryId 缓存本地 QueryCtx 并注入内存根池；Velox Task 在单个 PlanFragment 内管理 Pipeline、Driver、Operator 与子内存池。</figcaption>
+<figcaption>图 1：Presto 管理分布式 Query / Stage 调度与 Worker HTTP 协议；Native Worker 按 queryId 缓存本地 QueryCtx 并注入内存根池；Velox Task 在单个 PlanFragment 内管理 Pipeline、Driver、Operator 与子内存池。<a href="/images/velox-query/ownership.svg">打开原图</a></figcaption>
 </figure>
 
 <p>图 1 中最容易被忽略的一点是 <code>QueryCtx</code> 的作用域：<code>QueryCtx</code> 在<strong>单个 Worker 进程内</strong>按 <code>queryId</code> 共享，同一查询落在该 Worker 上的多个 Stage Task 可以复用同一个 <code>QueryCtx</code> 与 query 级根内存池，但不同 Worker 进程各自拥有独立的 <code>MemoryManager</code> 和 <code>QueryCtx</code>，不存在跨机器共享的 Velox Query 实例。</p>
+
+<div class="detail-example-box">
+<p style="margin-top:0;"><strong>贯穿全文的追踪样例（Running Example）</strong></p>
+<p><code>SELECT f.k, sum(f.v) FROM fact f JOIN dim d ON f.k = d.k GROUP BY f.k;</code></p>
+<p>设本次查询 <code>queryId = 20270102_0001_00001</code>，Coordinator 按远程 Shuffle 边界切分为 <strong>3 个 Stage</strong>，部署在 <strong>3 台 Native Worker（A / B / C）</strong> 上，追踪以下具象标识与定量水位贯穿第 2–7 章：</p>
+<ul style="margin-bottom:0;">
+<li><strong>三段 TaskId 与拓扑</strong>：<code>Worker A</code> 运行 Stage 0 <code>TaskId = 20270102_0001_00001.0.0</code>（简记 <code>A0</code>，扫描 <code>dim</code> 按 <code>k</code> 分区输出）；<code>Worker B</code> 运行 Stage 1 <code>TaskId = 20270102_0001_00001.1.0</code>（简记 <code>B1</code>，build 侧拉取 <code>A0</code> 建表，probe 侧扫 <code>fact</code> 做 <code>HashProbe → PartialAgg</code>）；<code>Worker C</code> 运行 Stage 2 <code>TaskId = 20270102_0001_00001.2.0</code>（简记 <code>C2</code>，拉取 <code>B1</code> 完成 <code>FinalAgg</code>）。</li>
+<li><strong>Split 批次与 <code>sequenceId</code> 水位</strong>：Coordinator 给 <code>A0</code> 的 <code>TableScan(planNodeId="0")</code> 分两批下发分片——首包携带 <code>fragment</code> 与乱序到达的 3 条 split <code>sequenceId = [12, 10, 11]</code>（整批结束后水位推进至 <code>maxSequenceId = 12</code>）；次包因网络超时重传携带 <code>[11, 12, 13]</code> 与 <code>noMoreSplits = true</code>（<code>11, 12</code> 被水位过滤，仅 <code>13</code> 入队）。</li>
+<li><strong>具象行批与字节水位</strong>：<code>A0</code> 扫描出 <code>dim.k = [1, 2]</code>（单批 <code>256 KB</code> <code>RowVector</code>），序列化为约 <code>180 KB</code> 的 <code>PrestoSerializedPage</code> 写入 <code>OutputBuffer[dest=0]</code>（<code>sequence = 0 → 1</code>）；<code>B1</code> 扫入 <code>fact = [(1,4), (1,5), (3,7)]</code>，匹配 <code>k=1</code> 后由 <code>PartialAgg</code> 产出中间状态 <code>(1, 9)</code>；若 <code>B1</code> 内存在本地重分区（对照 8 分区即时 wrap 与 64 分区 64 KB 攒批），则受 <code>32 MB</code> <code>LocalExchangeMemoryManager</code> 约束；跨节点 <code>B1 → C2</code> 链路则在 <code>PartitionedOutput</code>（<code>32 MB</code> 分区攒批上限 / <code>1 MB</code> 单页上限 / <code>70%–120%</code> 错峰）、<code>OutputBuffer</code>（<code>maxSize_ = 32 MB</code> / <code>continueSize_ = 28.8 MB</code> 迟滞恢复）与 <code>C2</code> 的 <code>InMemoryExchangeClient</code>（<code>32 MB</code> 配额 / <code>2 MB</code> 自适应唤醒门槛）之间完成 <code>GET → acknowledge → DELETE</code> 闭环。</li>
+</ul>
+</div>
 
 <h3 id="hierarchy-and-parallelism">1.2 六层执行对象与三个并行尺度</h3>
 <p>一条分布式查询从粗到细跨越六类核心对象，对应的并行度则由 <strong>Stage → Task → Driver</strong> 三个尺度逐级叠加。</p>
@@ -374,7 +405,7 @@ article.post .velox-review .tbl-wrap > table { display: table; width: 100%; min-
 <ul>
 <li><strong>Stage 级并行</strong>：Coordinator 按 shuffle 边界（远程 exchange）将逻辑计划拆成多个 <code>PlanFragment</code>。上下游 Stage 通过上游 sink <code>PartitionedOutput</code> 与下游 source <code>RemoteSource</code> / <code>Exchange</code> 衔接。</li>
 <li><strong>Task 级并行</strong>：Coordinator 把每个 Stage 的 fragment 分发给参与该 Stage 的多个 Worker。常规放置下每个参与的 Worker 为该 Stage 运行一个 Task，因此同一个 Worker 在同一查询中完全可能同时运行多个不同 Stage 的 Task；但 <code>(worker, stage) → 1 task</code> 属于常规放置示例，并非 Velox 接口层的强制约束——重试 attempt、调度策略和容错模式都可能改变映射，排查时必须以实际 <code>taskId</code> 与 attempt 为准。同一 Worker 上属于同一 Query 的多个 Task 拥有各自的 <code>Task</code> 状态与子内存池，同时共享本地 <code>QueryCtx</code>、query 根内存池与 <code>Executor</code>，并不各自独占固定 OS 线程组。</li>
-<li><strong>Driver 级并行</strong>：Task 内部不靠多建 Task 提并行度，而是靠每条 pipeline 实例化多个 <code>Driver</code>。Coordinator 把分配给该 Worker 该 Stage 的全部 splits 增量投递进对应 <code>Task</code> 的 split store，pipeline 内的多个 <code>Driver</code> 从中领取并推进。需要特别注意：<strong>build 侧 pipeline 并不默认只有 1 个 Driver</strong>；每条 pipeline 的 Driver 数量由 <code>LocalPlanner::plan()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPlanner.cpp#L418">LocalPlanner.cpp:418</a>）结合传入的 <code>maxDrivers</code>、<code>DriverFactory</code> 约束与算子能力共同计算，多个 <code>HashBuild</code> Driver 并发建表后再通过 <code>HashJoinBridge</code> 汇合发布（详见 <a href="/2025/10/23/velox-join/">Velox HashJoin</a>）。</li>
+<li><strong>Driver 级并行</strong>：Task 内部不靠多建 Task 提并行度，而是靠每条 pipeline 实例化多个 <code>Driver</code>。Coordinator 把分配给该 Worker 该 Stage 的全部 splits 增量投递进对应 <code>Task</code> 的 split store，pipeline 内的多个 <code>Driver</code> 从中领取并推进。需要特别注意：<strong>build 侧 pipeline 并不默认只有 1 个 Driver</strong>；每条 pipeline 的 Driver 数量由 <code>LocalPlanner::plan()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L418">LocalPlanner.cpp:418</a>）结合传入的 <code>maxDrivers</code>、<code>DriverFactory</code> 约束与算子能力共同计算，多个 <code>HashBuild</code> Driver 并发建表后再通过 <code>HashJoinBridge</code> 汇合发布（详见 <a href="/2025/10/23/velox-join/">Velox HashJoin</a>）。</li>
 </ul>
 
 <div class="tbl-wrap"><table>
@@ -404,7 +435,7 @@ article.post .velox-review .tbl-wrap > table { display: table; width: 100%; min-
 <tr>
 <td>每 Task 的 Pipeline 数</td>
 <td>Velox <code>LocalPlanner</code></td>
-<td>由 <code>mustStartNewPipeline()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPlanner.cpp#L127">LocalPlanner.cpp:127</a>）切分；HashJoin、<code>LocalPartition</code>、<code>LocalMerge</code> 等都会形成 pipeline 边界，不能简单按「Join 数 + 1」估算</td>
+<td>由 <code>mustStartNewPipeline()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L127">LocalPlanner.cpp:127</a>）切分；HashJoin、<code>LocalPartition</code>、<code>LocalMerge</code> 等都会形成 pipeline 边界，不能简单按「Join 数 + 1」估算</td>
 </tr>
 <tr>
 <td>每 Pipeline 的 Driver 数</td>
@@ -422,21 +453,21 @@ article.post .velox-review .tbl-wrap > table { display: table; width: 100%; min-
 <p>总结这三个独立旋钮：<strong>split 数</strong>决定待处理的输入工作量，<strong>Driver 数</strong>决定 Task 内可同时推进的逻辑执行实例数，<strong>Executor 线程数</strong>决定底层可用 CPU 线程资源。三者各管一摊，不能混为一谈。</p>
 
 <h3 id="fragment-vs-split">1.3 PlanFragment 与 Split 的协议分离</h3>
-<p>理解后面第 3、4 章控制面实现的前提，是先分清三类到达时间与结束语义完全不同的信息：</p>
+<p>理解第 3、4 章控制面实现的前提，是先分清三类到达时间、体量与结束语义完全不同的协议载荷：</p>
 <ul>
-<li><strong>PlanFragment（怎么算）</strong>：静态的算子树与输出分区定义，通常在首次创建 Task 的 <code>POST /v1/task/{taskId}</code> 中通过 Base64 JSON 随请求下发，创建 Velox <code>Task</code> 时一次性构造成 <code>PlanNode</code> 树。</li>
-<li><strong>Splits（算什么数据）</strong>：动态的输入工作描述，通过同一 REST 端点的 <code>sources[]</code> 字段按 <code>planNodeId</code> 增量追加，可以在 Task 启动后持续分批到达；全部下发完成后通过 <code>noMoreSplits</code>（以及 grouped 执行下的 <code>noMoreSplitsForLifespan</code>）关闭输入发现。</li>
-<li><strong>数据页（实际的行）</strong>：在上下游 Worker 之间通过 HTTP GET 拉取的序列化页，其结束信号是输出缓冲写入的 <code>nullptr</code> 结束标记（HTTP 响应头 <code>X-Presto-Buffer-Complete</code>）。</li>
+<li><strong>PlanFragment（怎么算）</strong>：静态的算子树与输出分区定义（通常几十 KB 至数 MB Base64 JSON），在首次创建 Task 的 <code>POST /v1/task/{taskId}</code> 中随请求下发，创建 Velox <code>Task</code> 时一次性构造成 <code>PlanNode</code> 树。</li>
+<li><strong>Splits（算什么数据）</strong>：动态的输入工作描述（单条几百字节），通过同一 REST 端点的 <code>sources[]</code> 字段按 <code>planNodeId</code> 增量追加，可在 Task 启动后持续分批到达；全部下发完成后通过 <code>noMoreSplits</code>（以及 grouped 执行下的 <code>noMoreSplitsForLifespan</code>）关闭输入发现。</li>
+<li><strong>数据页（实际的行）</strong>：在上下游 Worker 之间通过 HTTP GET 拉取的 <code>SerializedPage</code>（典型 180 KB–1 MB），其结束信号是输出缓冲写入的 <code>nullptr</code> 结束标记（HTTP 响应头 <code>X-Presto-Buffer-Complete</code>）。</li>
 </ul>
 
 <p class="detail-code-label">协议载荷示意（<code>TaskUpdateRequest</code> 中 fragment 与 sources 分离承载）：</p>
-<pre class="detail-trace"><code>POST /v1/task/{taskId}
+<pre class="detail-trace"><code>POST /v1/task/20270102_0001_00001.0.0
 TaskUpdateRequest {
     fragment: &lt;Base64 Presto PlanFragment&gt;   // 算子树；常规路径仅首次创建 Task 时携带
     sources: [                               // 动态增量投递，可随多次更新陆续到达
         {
             planNodeId: "0",                 // 绑定到 fragment 中对应的 source 节点
-            splits: [ScheduledSplit, ...],   // 本批扫描分片或上游 remoteTaskId
+            splits: [ScheduledSplit(seq=12), ScheduledSplit(seq=10), ScheduledSplit(seq=11)],
             noMoreSplits: false,             // 该 source 节点是否不再有新 split
             noMoreSplitsForLifespan: [...]   // grouped 执行下单个 split group 的结束标记
         }
@@ -445,42 +476,42 @@ TaskUpdateRequest {
 }
 </code></pre>
 
-<p>没有更多 split（<code>noMoreSplits</code>）、上游不再产生数据页（buffer complete）、本地算子执行完毕以及下游全部消费确认（<code>deleteResults</code>），分别属于四层不同的协议状态。后面的端到端流程和源码分析都将围绕这些边界展开。</p>
+<p>没有更多 split（<code>noMoreSplits</code>）、上游不再产生数据页（buffer complete）、本地算子执行完毕以及下游全部消费确认（<code>deleteResults</code>），分别属于四层不同的协议状态。后面的端到端流转与逐章推导都将围绕这四道状态边界展开。</p>
 
 <h2 id="end-to-end-flow">2. 一条 Join + Agg 查询跨 3 个 Worker 的端到端流转</h2>
-<p>在拆开每个模块的源码前，先用一条具体的 SQL 贯穿三个 Worker，看清楚控制消息、行数据、跨 pipeline 桥接与反向背压如何在完整链路中接力。</p>
+<p>在拆开每个模块的推导与源码前，先带着第 1 章锁定的追踪样例走完三个 Worker 的完整接力，看清楚控制消息、行数据、跨 pipeline 桥接与反向背压如何在整条链路中首尾呼应。</p>
 
 <h3 id="concrete-query-walkthrough">2.1 具体查询的跨节点数据流与控制流</h3>
-<p>考虑查询 <code>SELECT f.k, sum(f.v) FROM fact f JOIN dim d ON f.k = d.k GROUP BY f.k</code>。下面展示其中一种常见分阶段布局下的单个分区流转：Worker A 扫描维度表 <code>dim</code> 作为 build 输入并按 <code>k</code> 分区输出；Worker B 从 A 拉取 build 数据建表，同时本地扫描事实表 <code>fact</code> 做 probe 与 partial aggregation；Worker C 拉取 B 的中间聚合状态完成 final aggregation 并输出最终结果（多 Worker 执行 B 时，两侧须按同一 Join key 分区或采用广播布局；此处仅作流程演示，不宣称优化器对所有数据规模都会选择同一计划）。</p>
+<p>追踪查询 <code>SELECT f.k, sum(f.v) FROM fact f JOIN dim d ON f.k = d.k GROUP BY f.k</code> 在三阶段布局下的单个分区流转：Worker A（<code>A0</code>）扫描维度表 <code>dim</code> 作为 build 输入并按 <code>k</code> 分区输出；Worker B（<code>B1</code>）从 <code>A0</code> 拉取 build 数据建表，同时本地扫描事实表 <code>fact</code> 做 probe 与 partial aggregation；Worker C（<code>C2</code>）拉取 <code>B1</code> 的中间聚合状态完成 final aggregation 并输出最终结果（多 Worker 执行 B 时，两侧须按同一 Join key 分区或采用广播布局；此处用于演示控制面与数据面衔接，不宣称优化器对所有数据规模都会选择同一计划）。</p>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
 <th>阶段</th>
-<th>具体输入与输出变化</th>
+<th>具体输入与输出变化（追踪样例）</th>
 <th>控制信息与协作机制</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Worker A：读 build 输入</strong></td>
-<td><code>dim.k = [1, 2]</code> → 序列化为 Presto Page 写入 <code>OutputBuffer[dest]</code></td>
-<td>Coordinator 向 A 发送 <code>TableScan</code> splits 与 <code>noMoreSplits</code>；A 的 pipeline 以 <code>PartitionedOutput</code> 为 sink。</td>
+<td><strong>Worker A（<code>A0</code>）：读 build 输入</strong></td>
+<td><code>dim.k = [1, 2]</code>（<code>256 KB</code> <code>RowVector</code>）→ 序列化为 <code>180 KB</code> Presto Page 写入 <code>OutputBuffer[0]</code>（<code>seq=0</code>）</td>
+<td>Coordinator 向 <code>A0</code> 分批发送 <code>TableScan</code> splits（<code>seq=[12,10,11]</code> 与 <code>[11,12,13]</code>）及 <code>noMoreSplits</code>；<code>A0</code> 以 <code>PartitionedOutput</code> 为 sink。</td>
 </tr>
 <tr>
-<td><strong>Worker B：建 Join 哈希表</strong></td>
-<td><code>Exchange</code> 从 A 拉取并反序列化页 → <code>HashBuild</code> 建表发布</td>
-<td>Coordinator 给 B 的 <code>ExchangeNode</code> 投递 <code>RemoteSplit(A0)</code>；所有 <code>HashBuild</code> Driver 汇合后经 <code>HashJoinBridge</code> 发布共享哈希表。</td>
+<td><strong>Worker B（<code>B1</code>）：建 Join 哈希表</strong></td>
+<td><code>Exchange</code> 从 <code>A0</code> 拉取 <code>180 KB</code> 页并反序列化 → <code>HashBuild</code> 建表发布</td>
+<td>Coordinator 给 <code>B1</code> 的 <code>ExchangeNode</code> 投递 <code>RemoteSplit(A0)</code>；所有 <code>HashBuild</code> Driver 汇合后经 <code>HashJoinBridge</code> 发布共享哈希表。</td>
 </tr>
 <tr>
-<td><strong>Worker B：探测与部分聚合</strong></td>
-<td><code>fact = [(1,4), (1,5), (3,7)]</code> → 匹配 <code>k=1</code> 的两行 → partial agg 输出 <code>(1, 9)</code></td>
-<td>B 的 probe pipeline 为 <code>TableScan → HashProbe → PartialAgg → PartitionedOutput</code>；<code>HashProbe</code> 等待 <code>HashJoinBridge</code> 时返回 <code>kWaitForJoinBuild</code> 并让出线程。</td>
+<td><strong>Worker B（<code>B1</code>）：探测与部分聚合</strong></td>
+<td><code>fact = [(1,4), (1,5), (3,7)]</code> → 匹配 <code>k=1</code> 两行 → <code>PartialAgg</code> 输出 <code>(1, 9)</code> 写入 <code>B1</code> <code>OutputBuffer[0]</code></td>
+<td><code>B1</code> 的 probe pipeline 为 <code>TableScan → HashProbe → PartialAgg → PartitionedOutput</code>；<code>HashProbe</code> 等待建表时返回 <code>kWaitForJoinBuild</code> 让出线程。</td>
 </tr>
 <tr>
-<td><strong>Worker C：最终聚合与输出</strong></td>
+<td><strong>Worker C（<code>C2</code>）：最终聚合与输出</strong></td>
 <td><code>Exchange(B1)</code> 反序列化中间态 → <code>FinalAgg</code> 合并输出 <code>(1, 9)</code></td>
-<td>C 的 <code>PartitionedOutput</code> 将结果写入 <code>OutputBuffer</code>，由 Coordinator / 下游客户端拉取并 ACK。</td>
+<td><code>C2</code> 的 <code>PartitionedOutput</code> 将结果写入 <code>OutputBuffer</code>，由 Coordinator / 下游客户端拉取并 ACK。</td>
 </tr>
 <tr>
 <td><strong>结束与资源回收</strong></td>
@@ -490,33 +521,34 @@ TaskUpdateRequest {
 </tbody>
 </table></div>
 
-<pre class="detail-trace"><code>Coordinator
-  ├── POST /v1/task/A0  + fragment(Stage 0) + dim file splits + noMoreSplits
+<pre class="detail-trace"><code>Coordinator (queryId = 20270102_0001_00001)
+  ├── POST /v1/task/A0  + fragment(Stage 0) + dim splits(seq=[12,10,11] → [11,12,13]) + noMoreSplits
   ├── POST /v1/task/B1  + fragment(Stage 1) + remote split(A0) + fact file splits
   └── POST /v1/task/C2  + fragment(Stage 2) + remote split(B1)
 
-Worker A (Stage 0):
-  TableScan(dim splits) → PartitionedOutput → OutputBuffer[destination]
+Worker A (Stage 0, Task A0):
+  TableScan(dim splits) → PartitionedOutput → OutputBuffer[dest=0] (32 MB / 90% continueSize_)
                                                     ▲
-                                                    │ HTTP GET / results / acknowledge
-Worker B (Stage 1):                        PrestoExchangeSource
+                                                    │ HTTP GET /results/0/0 → ACK → DELETE
+Worker B (Stage 1, Task B1):               PrestoExchangeSource
   build pipeline: Exchange(A0) → HashBuild ──publish──▶ HashJoinBridge (Task 内共享)
                                                               │ table / future
   probe pipeline: TableScan(fact splits) → HashProbe ◄────────┘
-                                           → PartialAgg → PartitionedOutput → OutputBuffer
-                                                                                   ▲
-                                                                                   │ HTTP GET
-Worker C (Stage 2):                                                       PrestoExchangeSource
+                                           → PartialAgg → [可选 LocalPartition/LocalExchange 32 MB]
+                                           → PartitionedOutput → OutputBuffer
+                                                                      ▲
+                                                                      │ HTTP GET /results/0/0
+Worker C (Stage 2, Task C2):                                 PrestoExchangeSource
   Exchange(B1) → FinalAgg → PartitionedOutput → OutputBuffer
                                                     ▲
                                                     │ GET results / acknowledge / DELETE
                                               Coordinator / consumer
 </code></pre>
 
-<p>这条链路里有一个关键结构边界：Worker B 中的 <code>HashBuild</code> 是 build pipeline 的 sink，它不会与 <code>PartitionedOutput</code> 串在同一条 pipeline 链上。<code>LocalPlanner</code> 通过 <code>mustStartNewPipeline()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPlanner.cpp#L127">LocalPlanner.cpp:127</a>）把 Join 的右输入切分到独立 pipeline，<code>HashBuild</code> 在 <code>noMoreInput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L839">HashBuild.cpp:839</a>）完成建表后调用 <code>joinBridge_-&gt;setHashTable(...)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashBuild.cpp#L1021">HashBuild.cpp:1021</a>），唤醒阻塞在另一条 pipeline 上的 <code>HashProbe</code>，真正的 Join 输出行由 <code>HashProbe::getOutput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/HashProbe.cpp#L1173">HashProbe.cpp:1173</a>）沿 probe pipeline 向下传递。<code>HashJoinBridge</code> 只存在于 Worker B 的单个 Task 内部，与跨节点的 HTTP exchange 毫无关系。</p>
+<p>这条链路里有一个关键结构边界：Worker B 中的 <code>HashBuild</code> 是 build pipeline 的 sink，它不会与 <code>PartitionedOutput</code> 串在同一条 pipeline 链上。<code>LocalPlanner</code> 通过 <code>mustStartNewPipeline()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L127">LocalPlanner.cpp:127</a>）把 Join 的右输入切分到独立 pipeline，<code>HashBuild</code> 在 <code>noMoreInput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/HashBuild.cpp#L839">HashBuild.cpp:839</a>）完成建表后调用 <code>joinBridge_-&gt;setHashTable(...)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/HashBuild.cpp#L1021">HashBuild.cpp:1021</a>），唤醒阻塞在另一条 pipeline 上的 <code>HashProbe</code>，真正的 Join 输出行由 <code>HashProbe::getOutput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/HashProbe.cpp#L1332">HashProbe.cpp:1332</a>）沿 probe pipeline 向下传递。<code>HashJoinBridge</code> 只存在于 Worker B 的单个 Task 内部，与跨节点的 HTTP exchange 毫无关系。</p>
 
 <h3 id="lifecycle">2.2 背压传播、多级完成条件与取消收束</h3>
-<p>数据沿 A → B → C 正向流动，而<strong>背压沿相反方向（C → B → A）逐级回传</strong>。当 C 的最终消费者变慢时，C 的本地 <code>ExchangeQueue</code> 积压并占满配额，<code>InMemoryExchangeClient</code> 停止向 B 发起新的 HTTP GET；B 的 <code>OutputBuffer</code> 中未确认字节达到 <code>maxSize_</code>，B 的 <code>PartitionedOutput</code> 阻塞在 <code>kWaitForConsumer</code> 并释放执行线程；随后 B 停止消费 A 的输出，背压继续传导到 A。如果 Task 内部存在 <code>LocalPartition</code> / <code>LocalExchange</code>，本地队列也会通过 <code>LocalExchangeMemoryManager</code> 形成同构的反压节点。</p>
+<p>数据沿 <code>A0 → B1 → C2</code> 正向流动，而<strong>背压沿相反方向（<code>C2 → B1 → A0</code>）逐级回传</strong>。当 <code>C2</code> 的最终消费者变慢时，<code>C2</code> 的本地 <code>ExchangeQueue</code> 积压并占满 <code>32 MB</code> 配额，<code>InMemoryExchangeClient</code> 停止向 <code>B1</code> 发起新的 HTTP GET；<code>B1</code> 的 <code>OutputBuffer</code> 中未确认字节达到 <code>maxSize_ = 32 MB</code>，<code>B1</code> 的 <code>PartitionedOutput</code> 阻塞在 <code>kWaitForConsumer</code> 并释放执行线程；随后 <code>B1</code> 停止消费 <code>A0</code> 的输出，背压继续传导到 <code>A0</code>。如果 Task 内部存在 <code>LocalPartition</code> / <code>LocalExchange</code>，本地队列也会通过 <code>32 MB</code> <code>LocalExchangeMemoryManager</code> 形成同构的反压节点。</p>
 
 <p>因此，面对「CPU 利用率很低但查询停滞不前」的线上现象，核心排查方法不是盲目调大 <code>maxDrivers</code>，而是沿着下表定位当前阻塞点以及<strong>应该由谁来 fulfill 对应的唤醒条件</strong>：</p>
 
@@ -547,12 +579,12 @@ Worker C (Stage 2):                                                       Presto
 <tr>
 <td><code>LocalPartition</code>（producer）</td>
 <td><code>kWaitForConsumer</code></td>
-<td>下游 <code>LocalExchange</code> 消费出队，使 <code>LocalExchangeMemoryManager</code> 占用降至阈值以下</td>
+<td>下游 <code>LocalExchange</code> 消费出队，使 <code>LocalExchangeMemoryManager</code> 占用降至 <code>32 MB</code> 阈值以下</td>
 </tr>
 <tr>
 <td><code>PartitionedOutput</code>（remote producer）</td>
 <td><code>kWaitForConsumer</code></td>
-<td>下游发来 <code>acknowledge</code>、下一跳 <code>getData</code> 隐式确认、<code>deleteResults</code> 或 Task 终止</td>
+<td>下游发来 <code>acknowledge</code>、下一跳 <code>getData</code> 隐式确认使占用低于 <code>90%</code>（<code>28.8 MB</code>）、<code>deleteResults</code> 或 Task 终止</td>
 </tr>
 <tr>
 <td><code>Exchange</code>（remote consumer）</td>
@@ -562,10 +594,14 @@ Worker C (Stage 2):                                                       Presto
 </tbody>
 </table></div>
 
-<p>取消与失败也必须沿着这条同一条生命周期链穿透所有等待点：当 Coordinator 发送 <code>DELETE /v1/task/{taskId}</code> 或某个算子抛出异常时，Task 终止逻辑必须唤醒所有挂起的 <code>ContinuePromise</code>、关闭 <code>ExchangeSource</code> 与 <code>OutputBuffer</code> 并通知挂起的 HTTP 长轮询回调。同时必须面对异步并发的现实：<strong>一个 Task 在逻辑上已经进入终态，并不意味着远端不会再发来迟到的 HTTP GET / ACK 请求，也不意味着 HTTP 服务器已经发完最后一个 <code>IOBuf</code></strong>。因此 <code>OutputBufferManager</code>、<code>PrestoTask</code> 与 <code>PartitionedOutput::bufferReleaseFn_</code> 都必须围绕异步回调的引用安全设计清理路径（单机 Task 终止漏斗与引用环解除细节见 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>）。</p>
+<p>取消与失败也必须沿着同一条生命周期链穿透所有等待点：当 Coordinator 发送 <code>DELETE /v1/task/{taskId}</code> 或某个算子抛出异常时，Task 终止逻辑必须唤醒所有挂起的 <code>ContinuePromise</code>、关闭 <code>ExchangeSource</code> 与 <code>OutputBuffer</code> 并通知挂起的 HTTP 长轮询回调。同时必须面对异步并发的现实：<strong>一个 Task 在逻辑上已经进入终态，并不意味着远端不会再发来迟到的 HTTP GET / ACK 请求，也不意味着 HTTP 服务器已经发完最后一个 <code>IOBuf</code></strong>。因此 <code>OutputBufferManager</code>、<code>PrestoTask</code> 与 <code>PartitionedOutput::bufferReleaseFn_</code> 都必须围绕异步回调的引用安全设计清理路径（单机 Task 终止漏斗与引用环解除细节见 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>）。</p>
 
 <h2 id="worker-control-plane">3. Worker 控制面：HTTP 请求 → QueryCtx 复用 → Plan 转换 → PrestoTask 启动</h2>
-<p>理解了全局边界和端到端过程后，现在从 Coordinator 的第一个 HTTP 请求进入 Worker 开始，逐层拆开 Prestissimo 控制面的四个关键环节：HTTP 端点接入、<code>QueryCtx</code> 与内存根池复用、Plan 转换，以及 <code>PrestoTask</code> 与 Velox <code>Task</code> 的创建和启动。</p>
+<p><strong>问题场景</strong>：追踪样例 <code>20270102_0001_00001</code> 在单个 Worker 上可能同时承载多个 Stage 的 Task（例如重试或同机调度时同时运行 Stage 0 与 Stage 1），而且单个 Task 整个生命周期内会收到 Coordinator 发来的几十到上百次 <code>POST /v1/task/{taskId}</code> 增量更新。控制面如何以极低 CPU 与内存开销把这些 HTTP 请求转化为可执行的 Velox <code>Task</code>，同时守住单机查询级内存红线？</p>
+
+<p><strong>朴素解崩在哪里</strong>：如果设计成两个直觉上最简单的方案——① 每次收到 <code>POST /v1/task/{taskId}</code> 都重解析 Base64 <code>PlanFragment</code> 甚至重建 <code>Task</code> 状态；② 每个 Stage 的 <code>Task</code> 各自向 <code>MemoryManager</code> 申请一份独立的 <code>queryMaxMemoryPerNode</code> 根内存池——后果会立刻失控。先算一笔账：假设一份包含 40 个算子的 <code>PlanFragment</code> Base64 JSON 占 <strong>200 KB</strong>，解码并构建 <code>PlanNode</code> 树耗时约 1–2 ms，如果 200 次 split 增量更新重复携带并重解析，单个 Task 就会白白烧掉 <strong>40 MB 网络载荷与 200–400 ms 控制面 CPU</strong>，更别提重建 Task 会直接抹掉正在运行中的 <code>HashTable</code> 与聚合状态；而在内存侧，若单机 <code>queryMaxMemoryPerNode = 16 GB</code>、同一查询在该 Worker 上跑 3 个 Stage Task，各自独立挂根池就会把真实上限悄悄放大成 <strong>3 × 16 GB = 48 GB</strong>，直接绕过节点内存保护触发 OOM Killer！</p>
+
+<p><strong>真实解法与边界</strong>：Prestissimo 用四层精确解耦化解上述矛盾：<code>TaskResource</code> 承担 HTTP 协议编解码，<code>QueryContextManager</code> 按 <code>queryId</code> 进程内复用唯一 <code>QueryCtx</code> 与根内存池，<code>VeloxInteractiveQueryPlanConverter</code> 只在首次携带 fragment 时做一次性翻译，<code>TaskManager</code> 用宿主壳 <code>PrestoTask</code> 承接幂等增量更新并管理 Velox <code>Task</code> 启动。</p>
 
 <h3 id="request">3.1 HTTP 端点与 Task 更新入口（TaskResource）</h3>
 <p>Coordinator 通过一组 REST API 驱动集群中的每个 Native Worker。在 Prestissimo 中，<a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskResource.cpp#L120"><code>TaskResource::registerUris</code></a> 注册了 Task 生命周期与数据拉取所需的全部端点：</p>
@@ -578,19 +614,19 @@ GET    /v1/task/{taskId}/results/{bufferId}/{token}/acknowledge  显式 ACK 已�
 DELETE /v1/task/{taskId}/results/{bufferId}                 下游消费结束或取消，释放指定 destination buffer
 </code></pre>
 
-<p>当 <code>POST /v1/task/{taskId}</code> 到达后，请求进入 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskResource.cpp#L388"><code>TaskResource::createOrUpdateTask</code></a>。其核心执行顺序非常清晰：</p>
+<p>当 <code>POST /v1/task/20270102_0001_00001.0.0</code> 到达后，请求进入 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskResource.cpp#L388"><code>TaskResource::createOrUpdateTask</code></a>，依次执行三步：</p>
 <ol>
 <li>反序列化 HTTP body 中的 <code>TaskUpdateRequest</code>（含可选的 <code>fragment</code>、<code>sources[]</code>、<code>outputIds</code> 与 session 配置）。</li>
-<li>若本次请求携带了 <code>fragment</code>：先从 <code>QueryContextManager</code> 查找或创建当前 Worker 的 <code>QueryCtx</code>，再构造 <code>VeloxInteractiveQueryPlanConverter</code> 将 Presto JSON 计划转换并校验为 Velox <code>PlanFragment</code>。</li>
-<li>将转换后的 <code>PlanFragment</code>（后续纯投递 split 的更新中为空，无需重复转换计划）、<code>sources[]</code> 和输出缓冲更新交给 <code>TaskManager</code> 处理。</li>
+<li>若本次请求携带了 <code>fragment</code>（首包）：先从 <code>QueryContextManager</code> 按 <code>queryId</code> 查找或创建当前 Worker 的 <code>QueryCtx</code>，再构造 <code>VeloxInteractiveQueryPlanConverter</code> 将 Presto JSON 计划转换并校验为 Velox <code>PlanFragment</code>。</li>
+<li>将转换后的 <code>PlanFragment</code>（后续纯投递 split 的次包中为空，跳过 JSON 解码与计划转换）、<code>sources[]</code> 和输出缓冲更新交给 <code>TaskManager</code> 处理。</li>
 </ol>
 
 <p class="detail-source-note"><strong>协议边界说明</strong>：宿主协议中的 <code>fragment</code> 可随首次创建或后续更新携带，是否省略由该版本 Coordinator / Worker 协议约定；Velox <code>Task</code> 本身只消费转换后的 <code>core::PlanFragment</code>，不规定 HTTP 重传和字段省略策略。</p>
 
 <h3 id="queryctx">3.2 QueryContextManager 与 Query 级资源共享边界</h3>
-<p>同一条查询的多个 Stage Task 落在同一个 Worker 上时，它们必须共享查询级 session 配置、CPU / Spill <code>Executor</code> 与单节点查询内存上限，而不是各自独立申请配额。Prestissimo 的 <code>QueryContextManager</code> 按 <code>queryId</code> 在 Worker 进程内维护 <code>QueryCtx</code> 缓存表。</p>
+<p>同一条查询的多个 Stage Task 落在同一个 Worker 上时，它们通过 Prestissimo 的 <code>QueryContextManager</code> 按 <code>queryId</code> 在 Worker 进程内共享唯一 <code>QueryCtx</code>，从而天然共用查询级 session 配置、CPU / Spill <code>Executor</code> 与单节点查询内存上限。</p>
 
-<p>当 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/QueryContextManager.cpp#L176"><code>QueryContextManager::findOrCreateQueryCtxLocked</code></a> 缓存未命中时，宿主侧会按如下步骤构建并缓存 <code>QueryCtx</code>（流程示意）：</p>
+<p>当 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/QueryContextManager.cpp#L176"><code>QueryContextManager::findOrCreateQueryCtxLocked</code></a> 首次见到 <code>queryId = 20270102_0001_00001</code> 缓存未命中时，宿主侧按如下步骤构建并缓存 <code>QueryCtx</code>（流程示意）：</p>
 
 <pre class="detail-trace"><code>QueryContextManager::findOrCreateQueryCtxLocked(queryId, session, ...):
   1. pool = memory::memoryManager()-&gt;addRootPool(
@@ -598,16 +634,16 @@ DELETE /v1/task/{taskId}/results/{bufferId}                 下游消费结束�
          queryConfig.queryMaxMemoryPerNode(),
          reclaimer)
   2. queryCtx = core::QueryCtx::create(executor, queryConfig, ..., pool, spillExecutor)
-  3. 写入进程内 queryCtxs_ 缓存表；同 Worker 上该 query 的后续 Task 直接命中复用
+  3. 写入进程内 queryCtxs_ 缓存表；同 Worker 上该 query 的后续 Stage Task 直接命中复用
 </code></pre>
 
 <p>这里正好厘清一个常见疑问——「query 级内存根池到底是在 Presto 层还是 Velox 层创建的？」答案是<strong>两条路径并存</strong>：</p>
 <ul>
 <li><strong>Prestissimo 宿主路径</strong>：<code>MemoryManager::addRootPool</code> 的 API 与内存池实现位于 Velox，但在这条集成路径中，由 Prestissimo 的 <code>QueryContextManager</code> 显式调用 <code>addRootPool</code>（带上 Presto 配置的 <code>queryMaxMemoryPerNode</code> 限额与仲裁参数），再把创建的根池注入 Velox <code>QueryCtx</code>。</li>
-<li><strong>Velox 独立使用路径</strong>：调用方使用 <code>QueryCtx::Builder::build()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryCtx.cpp#L78">QueryCtx.cpp:78</a>）且未传入外部 <code>pool</code> 时，构造函数会调用 <code>QueryCtx::initPool()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryCtx.h#L566">QueryCtx.h:566</a>）自动向全局 <code>MemoryManager</code> 申请一个容量为 <code>memory::kMaxMemory</code> 的根池。</li>
+<li><strong>Velox 独立使用路径</strong>：调用方使用 <code>QueryCtx::Builder::build()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryCtx.cpp#L78">QueryCtx.cpp:78</a>）且未传入外部 <code>pool</code> 时，构造函数会调用 <code>QueryCtx::initPool()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryCtx.h#L566">QueryCtx.h:566</a>）自动向全局 <code>MemoryManager</code> 申请一个容量为 <code>memory::kMaxMemory</code> 的根池。</li>
 </ul>
 
-<p>当 <code>QueryCtx</code> 交给 Velox <code>Task</code> 后，资源归属就平滑过渡到了执行库内部：<code>Task::initTaskPool()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L836">Task.cpp:836</a>）在 <code>queryCtx_-&gt;pool()</code> 下挂出聚合子池 <code>task.&lt;taskId&gt;</code> 并挂载 <code>Task::MemoryReclaimer</code>；各算子构造时通过 <code>Task::addOperatorPool()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L1017">Task.cpp:1017</a>）在对应 node 聚合池下挂出 leaf 池；每条远程拉取 pipeline 的客户端则通过 <code>Task::addExchangeClientPool()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L1067">Task.cpp:1067</a>）挂出专属池。叶节点负责实际分配，上层聚合池负责层级记账与逐级委托 reclaim；关于内存仲裁、reclaim 协议与 spill 触发细节，参见 <a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>。</p>
+<p>当 <code>QueryCtx</code> 交给 Velox <code>Task</code> 后，资源归属平滑过渡到执行库内部：<code>Task::initTaskPool()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L836">Task.cpp:836</a>）在 <code>queryCtx_-&gt;pool()</code> 下挂出聚合子池 <code>task.&lt;taskId&gt;</code> 并挂载 <code>Task::MemoryReclaimer</code>；各算子构造时通过 <code>Task::addOperatorPool()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1017">Task.cpp:1017</a>）在对应 node 聚合池下挂出 leaf 池；每条远程拉取 pipeline 的客户端则通过 <code>Task::addExchangeClientPool()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1067">Task.cpp:1067</a>）挂出专属池。叶节点负责实际分配，上层聚合池负责层级记账与逐级委托 reclaim；关于内存仲裁、reclaim 协议与 spill 触发细节，参见 <a href="/2026/03/02/velox-memory-pool-arbitration/">Velox Memory Pool and Arbitrator</a>。</p>
 
 <h3 id="plan-conversion">3.3 Plan Fragment 转换（VeloxInteractiveQueryPlanConverter）</h3>
 <p><code>TaskUpdateRequest</code> 中的 <code>fragment</code> 字段是 Base64 编码的 Presto JSON <code>PlanFragment</code>。Prestissimo 在 <code>presto_cpp/main/types/PrestoToVeloxQueryPlan.cpp</code> 中实现了转换器类 <code>VeloxInteractiveQueryPlanConverter</code>，其入口 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/types/PrestoToVeloxQueryPlan.cpp#L2724"><code>toVeloxQueryPlan</code></a> 将宿主协议节点、表达式、类型 schema 与输出分区方式一对一翻译为 Velox <code>core::PlanFragment</code>。</p>
@@ -652,12 +688,12 @@ DELETE /v1/task/{taskId}/results/{bufferId}                 下游消费结束�
 <p>这一层转换只做语义翻译与合法性校验，完整保留 Coordinator 已经做好的分布式边界与优化决策。Velox 随后的 <code>LocalPlanner</code> 只负责把转换后的 <code>PlanNode</code> 树切分成单机 pipeline 与 <code>DriverFactory</code>，不会重新执行分布式成本优化。</p>
 
 <h3 id="task-manager-start">3.4 TaskManager 与 PrestoTask 启动</h3>
-<p>计划转换完成后，控制流进入 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskManager.cpp#L559"><code>TaskManager::createOrUpdateTaskImpl</code></a>。Prestissimo 用宿主包装对象 <code>PrestoTask</code> 管理 Velox <code>exec::Task</code>，把 HTTP 协议状态与执行引擎状态隔离开：</p>
+<p>计划转换完成后，控制流进入 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskManager.cpp#L559"><code>TaskManager::createOrUpdateTaskImpl</code></a>。Prestissimo 用宿主包装对象 <code>PrestoTask</code> 管理 Velox <code>exec::Task</code>，把 HTTP 协议状态与执行引擎状态彻底隔离：</p>
 
 <pre class="detail-trace"><code>TaskResource::createOrUpdateTask()
     ↓
 TaskManager::findOrCreateTask(taskId)
-    └── 首次见到 taskId 时创建 PrestoTask（初始状态 kPlanned，尚未绑定 Velox Task）
+    └── 首次见到 A0 时创建 PrestoTask（初始状态 kPlanned，尚未绑定 Velox Task）
     ↓
 TaskManager::createOrUpdateTaskImpl()
     ├── 1. 若携带 PlanFragment 且尚未创建 execTask：
@@ -672,10 +708,18 @@ TaskManager::createOrUpdateTaskImpl()
 
 <p>除了持有 <code>std::shared_ptr&lt;velox::exec::Task&gt;</code> 外，<code>PrestoTask</code> 还负责维护宿主 HTTP 协议所需的两类状态：一是下游因上游暂无数据而挂起等待的 <code>ResultRequest</code> 队列，二是供 Coordinator <code>GET /v1/task/{taskId}/status</code> 长轮询使用的状态变更 Promise。</p>
 
-<p>在 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskManager.cpp#L603"><code>TaskManager</code> 调用 <code>exec::Task::create</code></a>（对应 Velox <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L400"><code>Task.cpp:400</code></a>）并执行 <code>execTask-&gt;start(maxDrivers, concurrentSplitGroups)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L1236"><code>Task.cpp:1236</code></a>）之后，控制权进入 Velox 单机执行引擎：<code>LocalPlanner</code> 创建 <code>DriverFactory</code>，Task 初始化输出缓冲与 <code>Driver</code> 实例并将其投递到 <code>QueryCtx</code> 提供的 <code>folly::CPUThreadPoolExecutor</code> 上推进（注：最新 Velox 还支持将包含 <code>FixedPointNode</code> 的递归计划委托给 <code>FixedPointLoop</code> 编排子 Task，而非当作普通算子）。关于 <code>Driver::runInternal()</code> 主循环、算子状态契约及内存仲裁挂起协议，详见 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>。</p>
+<p>在 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskManager.cpp#L603"><code>TaskManager</code> 调用 <code>exec::Task::create</code></a>（对应 Velox <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L400"><code>Task.cpp:400</code></a>）并执行 <code>execTask-&gt;start(maxDrivers, concurrentSplitGroups)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1236"><code>Task.cpp:1236</code></a>）之后，控制权进入 Velox 单机执行引擎：<code>LocalPlanner</code> 创建 <code>DriverFactory</code>，Task 初始化输出缓冲与 <code>Driver</code> 实例并将其投递到 <code>QueryCtx</code> 提供的 <code>folly::CPUThreadPoolExecutor</code> 上推进（注：Velox 还支持将包含 <code>FixedPointNode</code> 的递归计划委托给 <code>FixedPointLoop</code> 编排子 Task，而非当作普通算子）。关于 <code>Driver::runInternal()</code> 主循环、算子状态契约及内存仲裁挂起协议，详见 <a href="/2026/03/13/velox-task-driver/">Velox Task &amp; Driver</a>。</p>
 
 <h2 id="split-delivery-protocol">4. 输入供给协议：Split 增量投递、批次水位去重与两级结束信号</h2>
-<p><code>Task</code> 启动后，算子链并不会立刻有数据可算——决定哪些分片分配给哪个 Worker 是 Coordinator（Java 侧）的调度决策，Worker 侧必须把持续到达的 HTTP 更新安全、幂等地喂给对应的 source 算子，同时处理好「乱序重传」「单 group 结束与全局结束」以及「结束信号比 Task 启动更早到达」三类边界条件。</p>
+<p><strong>问题场景</strong>：<code>A0</code> 启动后，Coordinator 一边列举对象存储文件、一边以异步 HTTP 更新持续向 <code>A0</code> 投递 <code>dim</code> splits。在不可靠网络与并发更新下，系统必须同时防住四类故障：① 网络超时重传导致同一 split 被重复扫描（聚合结果翻倍）；② 单个 HTTP 批次内 <code>sequenceId</code> 未严格排序（如追踪样例首包的 <code>[12, 10, 11]</code>）；③ 多 Driver 阻塞等 split 时的锁重入死锁；④ 结束信号 <code>noMoreSplits</code> 在 <code>execTask-&gt;start()</code> 之前到达导致永久挂死。</p>
+
+<p><strong>朴素解崩在哪里（四组反例与算账对照）</strong>：</p>
+<ul>
+<li><strong>反例 A（无界去重集合）</strong>：如果为每个 <code>planNodeId</code> 维护 <code>std::unordered_set&lt;long&gt;</code> 记录所有已见 <code>sequenceId</code>，一个扫描 10 万个分片的大表 Task 仅哈希节点（每节点约 40–48 B）就要多占 <strong>4–5 MB</strong> 控制面堆内存并引入反复 rehash 抖动；而改用单个 <strong>8 B</strong> 单调水位 <code>long maxSequenceId</code>，空间开销直接压缩六个数量级（<code>O(1)</code>）。</li>
+<li><strong>反例 B（逐条更新水位）</strong>：若在 <code>addSplitWithSequence()</code> 内部每收到一条 split 就立即更新 <code>maxSequenceId = std::max(maxSequenceId, sequenceId)</code>，追踪样例首包乱序序列 <code>[12, 10, 11]</code> 在处理第一条 <code>12</code> 后就把水位抬到 <code>12</code>，紧随其后的合法分片 <code>10</code> 和 <code>11</code> 立刻满足 <code>sequenceId &lt;= 12</code> 被静默丢弃——查询正常结束却静默漏掉 2/3 的维度表数据！</li>
+<li><strong>反例 C（持锁 fulfill Promise）</strong>：若在持有 <code>Task::mutex_</code> 期间直接对阻塞在 <code>kWaitForSplit</code> 的 Driver 调用 <code>promise.setValue()</code>，某些延续回调会同步重入 <code>Task</code> 方法并再次尝试获取 <code>Task::mutex_</code>（不可重入 <code>std::timed_mutex</code>），瞬间触发<strong>自死锁</strong>。</li>
+<li><strong>反例 D（直接消费早到的 <code>noMoreSplits</code>）</strong>：若首包（如空表或小表）在 <code>execTask-&gt;start()</code> 之前就携带 <code>noMoreSplits = true</code> 并直接丢弃，启动后的 <code>TableScan</code> Driver 会永远卡在 <code>kWaitForSplit</code>，再也等不到第二个结束信号。</li>
+</ul>
 
 <h3 id="splits">4.1 宿主接收、合并与协议转换</h3>
 <p>下面两张图分别从<strong>协议时序</strong>和<strong>调用管线</strong>两个视角呈现一条 split 从 Coordinator 下发到 <code>TableScan</code> 领取的完整路径。</p>
@@ -684,14 +728,14 @@ TaskManager::createOrUpdateTaskImpl()
 <div aria-label="图 2：Split 批次投递、水位推进、队列等待与结束信号的时序交互" class="diagram-scroll" role="region" tabindex="0">
 <img alt="图 2：Split 批次投递、水位推进、队列等待与结束信号的时序交互" loading="lazy" src="/images/velox-query/splits.svg">
 </div>
-<figcaption>图 2：TaskManager 逐个调用 addSplitWithSequence，整批结束后才调用 setMaxSplitSequenceId 推进水位；Source Operator 从 SplitsStore 领取分片，队列为空时挂起等待，直到新 split 或 noMore 信号到来。</figcaption>
+<figcaption>图 2：TaskManager 逐个调用 addSplitWithSequence，整批结束后才调用 setMaxSplitSequenceId 推进水位；Source Operator 从 SplitsStore 领取分片，队列为空时挂起等待，直到新 split 或 noMore 信号到来。<a href="/images/velox-query/splits.svg">打开原图</a></figcaption>
 </figure>
 
 <figure class="review-figure">
 <div aria-label="图 3：从 Coordinator POST 到 Worker TaskResource、TaskManager 再到 Velox Task SplitsStore 与 TableScan 的调用管线" class="diagram-scroll" role="region" tabindex="0">
 <img alt="图 3：从 Coordinator POST 到 Worker TaskResource、TaskManager 再到 Velox Task SplitsStore 与 TableScan 的调用管线" loading="lazy" src="/images/velox-query/detail-original-01.svg">
 </div>
-<figcaption>图 3：Worker 侧 split 处理管线。Coordinator 负责节点亲和与负载均衡决策；Worker 侧按 planNodeId 合并、转换、水位去重并路由到对应 (planNodeId, splitGroupId) 的 SplitsStore。</figcaption>
+<figcaption>图 3：Worker 侧 split 处理管线。Coordinator 负责节点亲和与负载均衡决策；Worker 侧按 planNodeId 合并、转换、水位去重并路由到对应 (planNodeId, splitGroupId) 的 SplitsStore。<a href="/images/velox-query/detail-original-01.svg">打开原图</a></figcaption>
 </figure>
 
 <p>在 <code>TaskResource::createOrUpdateTask()</code> 解析出 <code>TaskUpdateRequest.sources[]</code> 后，每个 <code>protocol::TaskSource</code> 包含四个核心字段（流程示意）：</p>
@@ -712,42 +756,23 @@ TaskManager::createOrUpdateTaskImpl()
 </ol>
 
 <h3 id="split-watermark">4.2 批次水位去重：addSplitWithSequence 与 setMaxSplitSequenceId</h3>
-<p>Coordinator 在网络超时重试或并发 Task 更新重叠时，可能向同一 Worker 重复发送已经下发过的 split 批次。宿主按「先整批写入、再统一抬升水位」的顺序与 Velox 协作（流程示意）：</p>
+<p>针对反例 A/B/C，Prestissimo 与 Velox 约定「<strong>整批校验写入、整批结束后统一抬升水位、锁外唤醒</strong>」的两阶段协议。追踪样例中 <code>A0</code> 收到首包 <code>[12, 10, 11]</code> 时，初始 <code>maxSequenceId = INT64_MIN</code>，三条分片全部满足 <code>sequenceId &gt; maxSequenceId</code> 顺利入队，整批结束后宿主调用 <code>setMaxSplitSequenceId("0", 12)</code> 将水位锁到 <code>12</code>；随后次包重传 <code>[11, 12, 13]</code> 到达，<code>11</code> 与 <code>12</code> 立即被 <code>sequenceId &gt; 12</code> 挡下返回 <code>false</code>，仅新分片 <code>13</code> 入队并把水位推到 <code>13</code>：</p>
 
 <pre class="detail-trace"><code>对合并后同一 planNodeId 的全部 splits：
     1. 逐条调用 execTask-&gt;addSplitWithSequence(planNodeId, split, sequenceId)
-    2. 在宿主侧记录本批见到的最大 sequenceId（batchMax）
+    2. 在宿主侧记录本批见到的最大 sequenceId（首包 batchMax = 12，次包 batchMax = 13）
 本批全部添加完成后：
     3. 调用 execTask-&gt;setMaxSplitSequenceId(planNodeId, batchMax)
     4. 再依次处理 noMoreSplitsForLifespan 与全局 noMoreSplits
 </code></pre>
 
-<p>对照 Velox 源码，<code>Task::addSplitWithSequence()</code> 的核心实现如下：</p>
+<p>对照 Velox 源码，<code>Task::addSplitWithSequence()</code> 的核心热路径落地如下（省略 <code>fixedPoint_</code> 递归分支与指标记录）：</p>
 
-<p class="detail-code-label">验证源码摘录（Velox <code>05d349e1e5ed</code>）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L1963"><code>velox/exec/Task.cpp:1963-2026</code></a>。</p>
+<p class="detail-code-label">验证源码摘录（Velox <code>c8cc57ab9602</code>）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1970"><code>velox/exec/Task.cpp:1970-2033</code></a>（节选核心锁与唤醒路径）。</p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">bool</span> <span class="title">Task::addSplitWithSequence</span><span class="params">(
-    <span class="type">const</span> core::PlanNodeId&amp; planNodeId,
-    exec::Split&amp;&amp; split,
-    <span class="type">long</span> sequenceId)</span> </span>{
-  <span class="built_in">VELOX_CHECK</span>(
-      split.<span class="built_in">hasConnectorSplit</span>() || split.<span class="built_in">isBarrier</span>(),
-      <span class="string">"Cannot add an empty split. Use noMoreSplits() to signal completion."</span>);
-  <span class="built_in">RECORD_METRIC_VALUE</span>(kMetricTaskSplitsCount, <span class="number">1</span>);
-  <span class="keyword">if</span> (fixedPoint_ != <span class="literal">nullptr</span> &amp;&amp; fixedPoint_-&gt;<span class="built_in">takesSplits</span>(planNodeId)) {
-    {
-      <span class="function">std::lock_guard&lt;std::timed_mutex&gt; <span class="title">l</span><span class="params">(mutex_)</span></span>;
-      <span class="type">const</span> <span class="keyword">auto</span> it = fixedPointMaxSequenceIds_.<span class="built_in">find</span>(planNodeId);
-      <span class="keyword">if</span> (it != fixedPointMaxSequenceIds_.<span class="built_in">end</span>() &amp;&amp; sequenceId &lt;= it-&gt;second) {
-        <span class="keyword">return</span> <span class="literal">false</span>;
-      }
-    }
-    fixedPoint_-&gt;<span class="built_in">addSplit</span>(planNodeId, std::<span class="built_in">move</span>(split));
-    <span class="keyword">return</span> <span class="literal">true</span>;
-  }
+    <span class="type">const</span> core::PlanNodeId&amp; planNodeId, exec::Split&amp;&amp; split, <span class="type">long</span> sequenceId)</span> </span>{
   std::vector&lt;ContinuePromise&gt; promises;
-  <span class="type">bool</span> added = <span class="literal">false</span>;
-  <span class="type">bool</span> isTaskRunning;
-  <span class="type">bool</span> shouldLogSplit = <span class="literal">false</span>;
+  <span class="type">bool</span> added = <span class="literal">false</span>, isTaskRunning = <span class="literal">false</span>;
   std::shared_ptr&lt;ExchangeClient&gt; exchangeClient;
   <span class="function">std::unique_lock&lt;std::mutex&gt; <span class="title">exchangeSplitsLock</span><span class="params">(exchangeSplitsMutex_)</span></span>;
   {
@@ -757,41 +782,31 @@ TaskManager::createOrUpdateTaskImpl()
       <span class="keyword">auto</span>&amp; splitsState = <span class="built_in">getPlanNodeSplitsStateLocked</span>(planNodeId);
       <span class="keyword">if</span> (sequenceId &gt; splitsState.maxSequenceId) {
         added = <span class="built_in">addSplitLocked</span>(splitsState, split, promises);
-        shouldLogSplit = added;
         exchangeClient = splitsState.exchangeClient;
       }
     }
-  }
+  } <span class="comment">// 释放 Task::mutex_</span>
 
   <span class="type">const</span> <span class="keyword">auto</span> forwardError = forwardRemoteSplit(exchangeClient.<span class="built_in">get</span>(), split);
   exchangeSplitsLock.<span class="built_in">unlock</span>();
 
-  <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; promise : promises) {
-    promise.<span class="built_in">setValue</span>();
-  }
-  <span class="keyword">if</span> (forwardError != <span class="literal">nullptr</span>) {
-    <span class="built_in">setError</span>(forwardError);
-  }
-  <span class="keyword">if</span> (!isTaskRunning) {
-    <span class="built_in">addRemoteSplit</span>(planNodeId, split);
-  }
-  <span class="keyword">if</span> (shouldLogSplit) {
-    <span class="built_in">onAddSplit</span>(planNodeId, split);
-  }
+  <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; promise : promises) { promise.<span class="built_in">setValue</span>(); } <span class="comment">// 严格锁外唤醒</span>
+  <span class="keyword">if</span> (forwardError != <span class="literal">nullptr</span>) { <span class="built_in">setError</span>(forwardError); }
+  <span class="keyword">if</span> (!isTaskRunning) { <span class="built_in">addRemoteSplit</span>(planNodeId, split); }
   <span class="keyword">return</span> added;
 }
 </code></pre>
 
-<p>这段实现包含四条必须看透的工程细节：</p>
+<p>这段 25 行源码把四项关键不变量钉死在实现里：</p>
 <ul>
-<li><strong>为什么 <code>addSplitWithSequence</code> 自己不更新 <code>maxSequenceId</code>？</strong> 同一个 <code>TaskUpdateRequest</code> 里的 splits 并不保证按 <code>sequenceId</code> 严格递增排列。如果添加每条 split 时就立刻把 <code>maxSequenceId</code> 推进到当前值，批次内排在后面但编号略小的合法 split 就会被误判为重复而丢弃。因此必须整批加完后，由宿主调用 <code>Task::setMaxSplitSequenceId()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L1917"><code>Task.cpp:1917</code></a>）执行 <code>std::max(splitsState.maxSequenceId, maxSequenceId)</code> 单调推进水位。</li>
-<li><strong>去重边界不是无界已见集合</strong>：Velox 只维护单个 <code>long maxSequenceId</code> 水位线（而非 <code>unordered_set</code>），凡 <code>sequenceId &lt;= maxSequenceId</code> 一律丢弃。这依赖 Coordinator 侧按批单调递增发号的约定——如果调用方不遵守宿主的批次与水位协议，单独调用 <code>addSplitWithSequence</code> 并不能在任意乱序、任意重复请求下自动获得 exactly-once 保证。与之对比，<code>Task::addSplit()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L2028"><code>Task.cpp:2028</code></a>）跳过 sequence 校验无条件入队，适合单机嵌入式测试或无需幂等重传的场景。</li>
-<li><strong>远程 split 的直推路径</strong>：如果目标节点绑定了非 <code>MergeExchangeNode</code> 的 <code>ExchangeClient</code>，<code>Task</code> 在释放 <code>mutex_</code> 后、仍持有 <code>exchangeSplitsMutex_</code> 期间会调用 <code>forwardRemoteSplit()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L1948"><code>Task.cpp:1948</code></a>），直接向 <code>ExchangeClient::addRemoteTaskId()</code> 注册上游任务，同时即使 Task 已经停止（<code>!isTaskRunning</code>），仍会通过 <code>addRemoteSplit()</code> 通知已关闭的客户端去清理上游输出缓冲，避免上游永久等待。</li>
-<li><strong>锁外唤醒</strong>：所有等待 split 的 <code>ContinuePromise</code> 都在释放 <code>Task::mutex_</code> 之后才 <code>setValue()</code>，防止唤醒链路上的回调重入 Task 锁导致死锁或拉长临界区。</li>
+<li><strong>两阶段单调水位（解反例 A/B）</strong>：<code>addSplitWithSequence</code> 只读比较 <code>sequenceId &gt; splitsState.maxSequenceId</code> 而不修改水位；整批完成后由宿主调 <code>Task::setMaxSplitSequenceId()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1924"><code>Task.cpp:1924</code></a>）执行 <code>std::max(splitsState.maxSequenceId, maxSequenceId)</code>。边界前提是 Coordinator 按批单调发号——不遵守批次协议的任意跨批乱序无法靠单整数获得 exactly-once。与之对比，<code>Task::addSplit()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L2035"><code>Task.cpp:2035</code></a>）跳过 sequence 校验无条件入队，用于单机嵌入式测试或无需幂等重传的场景。</li>
+<li><strong>远程 split 的直推与终态兜底</strong>：对于非 <code>MergeExchangeNode</code> 的远程节点，释放 <code>mutex_</code> 后、仍持 <code>exchangeSplitsMutex_</code> 期间调用 <code>forwardRemoteSplit()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1955"><code>Task.cpp:1955</code></a>）直接向 <code>ExchangeClient::addRemoteTaskId()</code> 注册上游任务；即使 Task 已停止（<code>!isTaskRunning</code>），仍会通过 <code>addRemoteSplit()</code> 通知已关闭的客户端去清理上游输出缓冲，避免上游永久干等。</li>
+<li><strong>锁外唤醒（解反例 C）</strong>：收集到的全部 <code>ContinuePromise</code> 在同时释放 <code>mutex_</code> 与 <code>exchangeSplitsMutex_</code> 之后才 <code>setValue()</code>，既杜绝回调重入 <code>Task::mutex_</code> 死锁，也缩短临界区持锁时间。</li>
+<li><strong>空分片守门</strong>：入口 <code>VELOX_CHECK(split.hasConnectorSplit() || split.isBarrier())</code> 明确禁止用空 split 冒充结束标记，强制结束信号走独立的 <code>noMoreSplits()</code> 协议。</li>
 </ul>
 
 <h3 id="splits-state-and-store">4.3 SplitsState / SplitsStore 两层结构与 ungrouped / grouped 统一模型</h3>
-<p>Velox <code>Task</code> 内部通过 <code>splitsStates_</code>（<code>map&lt;PlanNodeId, SplitsState&gt;</code>）管理所有 source 节点的待消费分片。数据结构定义在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TaskStructs.h#L85"><code>velox/exec/TaskStructs.h:85</code></a>（<code>SplitsStore</code>）与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TaskStructs.h#L229"><code>TaskStructs.h:229</code></a>（<code>SplitsState</code>），默认队列实现 <code>QueueSplitsStore</code> 位于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L241"><code>Task.cpp:241</code></a>（流程示意）：</p>
+<p>Velox <code>Task</code> 内部通过 <code>splitsStates_</code>（<code>map&lt;PlanNodeId, SplitsState&gt;</code>）管理所有 source 节点的待消费分片。数据结构定义在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/TaskStructs.h#L85"><code>velox/exec/TaskStructs.h:85</code></a>（<code>SplitsStore</code>）与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/TaskStructs.h#L229"><code>TaskStructs.h:229</code></a>（<code>SplitsState</code>），默认队列实现 <code>QueueSplitsStore</code> 位于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L241"><code>Task.cpp:241</code></a>（流程示意）：</p>
 
 <p class="detail-code-label">核心字段示意（完整定义见 <code>TaskStructs.h:85,229</code> 与 <code>Task.cpp:241</code>）：</p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 每个 source PlanNode 一份</span>
@@ -819,7 +834,7 @@ TaskManager::createOrUpdateTaskImpl()
 <li><strong>去重水位与消费队列的作用域不同</strong>：Coordinator 为同一个 <code>planNodeId</code> 的分片统一分配连续 <code>sequenceId</code>，与分片属于哪个 bucket / group 无关，因此 <code>maxSequenceId</code> 与全局 <code>noMoreSplits</code> 必须是 node 级；而排队、阻塞与消费天然是 group 级的。</li>
 <li><strong>Grouped（bucketed）执行要求单节点下多组独立队列</strong>：同一个 <code>TableScan</code> 节点产出的分片会携带不同 <code>groupId</code>，每个 split group 的 Driver 只能消费本 group 的分片并独立阻塞——group 5 暂时缺分片挂起，绝不能拖住 group 1 的执行。这直接强制了 <code>groupId → SplitsStore</code> 的映射。</li>
 <li><strong>独占状态与异步所有权边界</strong>：<code>SplitsState</code> 独占 <code>unique_ptr&lt;SplitsStore&gt;</code> 及其中关联的 <code>ContinuePromise</code> 与运行中分片统计，禁止拷贝构造和拷贝赋值（<code>= delete</code>）与这种独占所有权语义保持一致；同时要注意，<code>ContinueFuture</code> 的共享状态位于堆上独立控制块，与 <code>promises_</code> 容器元素地址不是一回事，生命周期安全靠锁内移动并在锁外 fulfill 保证，而非依赖容器元素地址不动。</li>
-<li><strong>通过虚接口解耦「消费协议」与「分片来源」</strong>：<code>SplitsStore</code> 将 <code>nextSplit()</code> 和 <code>requestBarrier()</code> 定义为纯虚函数，类注释明确指出它既可以通过 <code>addSplit()</code> 被动接收宿主推送（<code>QueueSplitsStore</code>），也可以由自定义实现主动按需生成分片，从而把 source 算子的消费接口与分片供给来源彻底解耦。</li>
+<li><strong>通过虚接口解耦「消费协议」与「分片来源」</strong>：<code>SplitsStore</code> 将 <code>nextSplit()</code> 和 <code>requestBarrier()</code> 定义为纯虚函数，既可以通过 <code>addSplit()</code> 被动接收宿主推送（<code>QueueSplitsStore</code>），也可以由自定义实现主动按需生成分片，把 source 算子的消费接口与分片供给来源彻底解耦。</li>
 </ol>
 
 <div class="tbl-wrap"><table>
@@ -854,7 +869,7 @@ TaskManager::createOrUpdateTaskImpl()
 </tbody>
 </table></div>
 
-<p>在绝大多数普通查询（非 bucketed）下，系统运行在 <strong>ungrouped 模式</strong>。Velox 并没有为 ungrouped 单独写一套队列代码，而是把它建模为 grouped 结构的特例：<code>groupSplitsStores</code> 中只存在一个键为 <code>kUngroupedGroupId = UINT32_MAX</code>（定义于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Driver.h#L243"><code>velox/exec/Driver.h:243</code></a>）的 entry，pipeline 内的全部 Driver 在 <code>Task::mutex_</code> 保护下竞争这一条共享队列。</p>
+<p>在绝大多数普通查询（非 bucketed）下，系统运行在 <strong>ungrouped 模式</strong>。Velox 并没有为 ungrouped 单独写一套队列代码，而是把它建模为 grouped 结构的特例：<code>groupSplitsStores</code> 中只存在一个键为 <code>kUngroupedGroupId = UINT32_MAX</code>（定义于 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Driver.h#L243"><code>velox/exec/Driver.h:243</code></a>）的 entry，pipeline 内的全部 Driver 在 <code>Task::mutex_</code> 保护下竞争这一条共享队列。</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -878,7 +893,7 @@ TaskManager::createOrUpdateTaskImpl()
 <tr>
 <td>Driver 创建时机</td>
 <td><code>Task::start()</code> 时一次性建齐</td>
-<td>新 group 首条分片到达 <code>addSplitLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L2085"><code>Task.cpp:2085</code></a>）时记录到 <code>seenSplitGroups_</code> / <code>queuedSplitGroups_</code>，由 <code>ensureSplitGroupsAreBeingProcessedLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L1882"><code>Task.cpp:1882</code></a>）在 <code>concurrentSplitGroups_</code> 上限内按需创建</td>
+<td>新 group 首条分片到达 <code>addSplitLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L2092"><code>Task.cpp:2092</code></a>）时记录到 <code>seenSplitGroups_</code> / <code>queuedSplitGroups_</code>，由 <code>ensureSplitGroupsAreBeingProcessedLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1889"><code>Task.cpp:1889</code></a>）在 <code>concurrentSplitGroups_</code> 上限内按需创建</td>
 </tr>
 <tr>
 <td>分片消费与阻塞粒度</td>
@@ -899,7 +914,7 @@ TaskManager::createOrUpdateTaskImpl()
 </table></div>
 
 <h3 id="get-split-and-no-more">4.4 Source 领取、两级结束信号与 delayedNoMoreSplitsPlanNodes_</h3>
-<p><code>TableScan</code> 在 <code>getOutput()</code> 中调用 <code>Task::getSplitOrFuture()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L2475"><code>velox/exec/Task.cpp:2475</code></a>），底层委托给 <code>QueueSplitsStore::nextSplit()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L251"><code>Task.cpp:251</code></a>），产生三种明确状态：</p>
+<p><code>TableScan</code> 在 <code>getOutput()</code> 中调用 <code>Task::getSplitOrFuture()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L2482"><code>velox/exec/Task.cpp:2482</code></a>），底层委托给 <code>QueueSplitsStore::nextSplit()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L251"><code>Task.cpp:251</code></a>），产生三种明确状态：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -930,11 +945,11 @@ TaskManager::createOrUpdateTaskImpl()
 
 <p>结束信号严格区分两个层级：</p>
 <ul>
-<li><strong>单 group 结束</strong>：<code>Task::noMoreSplitsForGroup(planNodeId, splitGroupId)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L2149"><code>Task.cpp:2149</code></a>）仅关闭目标 group 的 <code>SplitsStore</code>；如果该 group 从未收到任何分片（不在 <code>seenSplitGroups_</code> 中），则直接将其记入 <code>completedSplitGroups</code> 并唤醒状态监听者。</li>
-<li><strong>整节点结束</strong>：<code>Task::noMoreSplits(planNodeId)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L2174"><code>Task.cpp:2174</code></a>）将 <code>splitsState.noMoreSplits</code> 置为 <code>true</code>，在 ungrouped 模式下关闭唯一 store（若从未建过 store 还会补建一个已关闭的空 store 以防后续领取卡死），在 grouped 模式下关闭所有已有 group store；若是远程 Exchange 节点，还会在锁外调用 <code>exchangeClient-&gt;noMoreRemoteTasks()</code>；若全部 split groups 都已完结则触发 <code>terminate(kFinished)</code>。</li>
+<li><strong>单 group 结束</strong>：<code>Task::noMoreSplitsForGroup(planNodeId, splitGroupId)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L2156"><code>Task.cpp:2156</code></a>）仅关闭目标 group 的 <code>SplitsStore</code>；如果该 group 从未收到任何分片（不在 <code>seenSplitGroups_</code> 中），则直接将其记入 <code>completedSplitGroups</code> 并唤醒状态监听者。</li>
+<li><strong>整节点结束</strong>：<code>Task::noMoreSplits(planNodeId)</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L2181"><code>Task.cpp:2181</code></a>）将 <code>splitsState.noMoreSplits</code> 置为 <code>true</code>，在 ungrouped 模式下关闭唯一 store（若从未建过 store 还会补建一个已关闭的空 store 以防后续领取卡死），在 grouped 模式下关闭所有已有 group store；若是远程 Exchange 节点，还会在锁外调用 <code>exchangeClient-&gt;noMoreRemoteTasks()</code>；若全部 split groups 都已完结则触发 <code>terminate(kFinished)</code>。</li>
 </ul>
 
-<p><strong>宿主侧关键防死锁机制（<code>delayedNoMoreSplitsPlanNodes_</code>）</strong>：Coordinator 的更新请求可能在 <code>execTask-&gt;start()</code> 调用之前就携带了 <code>noMoreSplits = true</code>（例如空表或首包即全部小分片）。在 Task 尚未启动时直接向 Velox 投递全局 <code>noMoreSplits</code> 会打乱启动状态机，因此 Prestissimo 在 <code>PrestoTask</code> 中维护了 <code>delayedNoMoreSplitsPlanNodes_</code> 集合（流程示意）：</p>
+<p><strong>宿主侧关键防死锁机制（<code>delayedNoMoreSplitsPlanNodes_</code>，解反例 D）</strong>：当 Coordinator 首包就携带 <code>noMoreSplits = true</code> 且早于 <code>execTask-&gt;start()</code> 到达时，Prestissimo 在 <code>PrestoTask</code> 中将其暂存到 <code>delayedNoMoreSplitsPlanNodes_</code> 集合，待 <code>startTaskLocked()</code> 启动全部 Driver 后再统一补交（流程示意）：</p>
 
 <p class="detail-code-label">宿主延迟补交逻辑示意（<code>presto_cpp/main/TaskManager.cpp</code> 与 <code>PrestoTask.h</code>）：</p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// 收到 source.noMoreSplits == true 时：</span>
@@ -951,10 +966,18 @@ TaskManager::createOrUpdateTaskImpl()
 prestoTask-&gt;delayedNoMoreSplitsPlanNodes_.<span class="built_in">clear</span>();
 </code></pre>
 
-<p>缺少这一步暂存与补交，启动后的 source Driver 就会永久挂死在 <code>kWaitForSplit</code>，等待一个早已到达却被丢弃的结束信号。</p>
-
 <h2 id="local-exchange">5. Task 内零拷贝重分区：LocalPartition / LocalExchange</h2>
-<p>数据进入 Task 后，并不是所有重分区都需要跨网络。两阶段聚合、repartitioned Join 的局部重分区、或者下游并行度调整，都发生在同一个 Task 内部的不同 pipeline 之间。Velox 用 <code>LocalPartition</code>（上游 pipeline 的 sink）和 <code>LocalExchange</code>（下游 pipeline 的 source）承载这套纯共享内存的数据交换机制。</p>
+<p><strong>问题场景</strong>：回到追踪样例 <code>B1</code>——如果 <code>B1</code> 在 <code>HashProbe → PartialAgg</code> 之后需要在同一个 Task 内部按 <code>k</code> 本地重分区再接入 <code>LocalFinalAgg</code>，或者调整下游并行度，数据都在同一个进程地址空间里，应当怎样在多条并发 Pipeline 之间移交批次，既跑满几十 GB/s 内存带宽、又把中间内存严格压在 <code>32 MB</code> 级别？</p>
+
+<p><strong>朴素解崩在哪里（四组反例与字节/带宽算账）</strong>：</p>
+<ul>
+<li><strong>反例 A（同 Task 也走序列化）</strong>：若复用跨节点的 <code>SerializedPage</code> 协议，单批 <code>4 MB</code> <code>RowVector</code> 要先序列化写 <code>IOBuf</code>、再反序列化重建列缓冲，凭空付出 2× 内存拷贝与编解码 CPU，把几十 GB/s 的指针移交降速成数 GB/s。</li>
+<li><strong>反例 B（无背压无界队列）</strong>：上游 <code>TableScan</code> 吐批速度动辄数 GB/s，若下游聚合或写盘变慢，无界队列几秒就能把中间向量堆到几十 GB 触发 OOM。</li>
+<li><strong>反例 C（高扇出仍坚持 Dictionary Wrap 零拷贝）</strong>：假设上游每批 <code>4,096</code> 行占 <code>4 MB</code>，如果下游扇出到 <code>numPartitions = 64</code> 个分区，每个分区平均只有 <strong>64 行（约 64 KB）</strong>。若依然对 64 个分区各包一层 <code>DictionaryVector</code> 零拷贝入队，每个 64 KB 逻辑小批都会持有整块 <strong>4 MB 原始 base buffer 的共享引用</strong>——只要 64 个消费者里任意 1 个慢半拍，64 批输入对应的 <strong>256 MB 物理内存</strong>就会被牢牢钉死无法释放，逻辑数据量与实际 retained memory 倒挂几十倍！</li>
+<li><strong>反例 D（重复记账共享底层内存）</strong>：若即时模式下把 <code>4 MB</code> 的 <code>inputRetainedSize</code> 完整记到 8 个分区各自账上，系统会误以为已缓冲 <code>8 × 4 MB = 32 MB</code>，第一批刚入队就把 <code>32 MB</code> 背压打满，吞吐直接腰斩。</li>
+</ul>
+
+<p><strong>真实解法与边界</strong>：Velox 用 <code>LocalPartition</code>（上游 sink）+ <code>LocalExchange</code>（下游 source）组合出纯进程内共享内存通道：通过 <code>LocalExchangeMemoryManager</code> 统一按 <strong>32 MB</strong> 水位反压、以 <code>perPartitionAmortizedSize</code> 均摊共享内存、以 <code>LocalExchangeVectorPool</code> 复用独占壳对象，并以 <strong>33 分区</strong>为界自动切换「即时 Dictionary Wrap」与「64 KB 物理攒批」两条路径。</p>
 
 <h3 id="local">5.1 定位与整体拓扑</h3>
 <p>这里的 <strong>"local" 指的是 local to the Task（同进程同 Task）</strong>，而不是「同机不同 Task」——同机器上分属两个 Stage 的不同 Task 依然走跨 Task 的 Remote Exchange 协议。</p>
@@ -969,12 +992,12 @@ prestoTask-&gt;delayedNoMoreSplitsPlanNodes_.<span class="built_in">clear</span>
              共享同一个 LocalExchangeMemoryManager 与 LocalExchangeVectorPool
 </code></pre>
 
-<p>在 <code>Task::createLocalExchangeQueuesLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L3838"><code>velox/exec/Task.cpp:3838</code></a>）中，Task 为每个 <code>(splitGroupId, LocalPartitionNode)</code> 创建一份 <code>LocalExchangeState</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TaskStructs.h#L255"><code>TaskStructs.h:255</code></a>），包含：一个共享的 <code>LocalExchangeMemoryManager</code>、一个共享的 <code>LocalExchangeVectorPool</code>，以及 <code>numPartitions</code> 条 <code>LocalExchangeQueue</code>。每个 <code>LocalExchange</code> 算子按 <code>DriverFactory</code> 分配给自己的 <code>partition</code> 号绑定到对应队列（不能简单地将 <code>driverId % numPartitions</code> 当作所有路径通用的构造公式）。</p>
+<p>在 <code>Task::createLocalExchangeQueuesLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L3853"><code>velox/exec/Task.cpp:3853</code></a>）中，Task 为每个 <code>(splitGroupId, LocalPartitionNode)</code> 创建一份 <code>LocalExchangeState</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/TaskStructs.h#L255"><code>TaskStructs.h:255</code></a>），包含：一个共享的 <code>LocalExchangeMemoryManager</code>、一个共享的 <code>LocalExchangeVectorPool</code>，以及 <code>numPartitions</code> 条 <code>LocalExchangeQueue</code>。每个 <code>LocalExchange</code> 算子按 <code>DriverFactory</code> 分配给自己的 <code>partition</code> 号绑定到对应队列（不能简单地将 <code>driverId % numPartitions</code> 当作所有路径通用的构造公式）。</p>
 
 <h3 id="local-memory-and-pool">5.2 共享背压与对象复用：LocalExchangeMemoryManager 与 LocalExchangeVectorPool</h3>
-<p>同一组 <code>LocalExchangeQueue</code> 共用同一个 <code>LocalExchangeMemoryManager</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.h#L25"><code>velox/exec/LocalPartition.h:25</code></a>），容量门槛取自 <code>QueryConfig::maxLocalExchangeBufferSize()</code>（配置项 <code>max_local_exchange_buffer_size</code>，默认 <strong>32 MB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L305"><code>QueryConfig.h:305</code></a>）：</p>
+<p>同一组 <code>LocalExchangeQueue</code> 共用同一个 <code>LocalExchangeMemoryManager</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.h#L25"><code>velox/exec/LocalPartition.h:25</code></a>），容量门槛取自 <code>QueryConfig::maxLocalExchangeBufferSize()</code>（配置项 <code>max_local_exchange_buffer_size</code>，默认 <strong>32 MB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L303"><code>QueryConfig.h:303</code></a>）：</p>
 
-<p class="detail-code-label">验证源码摘录（Velox <code>05d349e1e5ed</code>）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L32"><code>velox/exec/LocalPartition.cpp:32-59</code></a>。</p>
+<p class="detail-code-label">验证源码摘录（Velox <code>c8cc57ab9602</code>）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L32"><code>velox/exec/LocalPartition.cpp:32-59</code></a>。</p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">bool</span> <span class="title">LocalExchangeMemoryManager::increaseMemoryUsage</span><span class="params">(
     ContinueFuture* future,
     <span class="type">int64_t</span> added)</span> </span>{
@@ -986,7 +1009,6 @@ prestoTask-&gt;delayedNoMoreSplitsPlanNodes_.<span class="built_in">clear</span>
     *future = promises_.<span class="built_in">back</span>().<span class="built_in">getSemiFuture</span>();
     <span class="keyword">return</span> <span class="literal">true</span>;
   }
-
   <span class="keyword">return</span> <span class="literal">false</span>;
 }
 
@@ -996,27 +1018,26 @@ prestoTask-&gt;delayedNoMoreSplitsPlanNodes_.<span class="built_in">clear</span>
   {
     <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">l</span><span class="params">(mutex_)</span></span>;
     bufferedBytes_ -= removed;
-
     <span class="keyword">if</span> (bufferedBytes_ &lt; maxBufferSize_) {
       promises = std::<span class="built_in">move</span>(promises_);
     }
   }
-  <span class="keyword">return</span> promises;
+  <span class="keyword">return</span> promises; <span class="comment">// 返回给调用方在锁外 fulfill</span>
 }
 </code></pre>
 
-<p>注意两个容易踩坑的语义点：</p>
+<p>注意两个关键工程细节：</p>
 <ul>
-<li><strong>先入队、后检查背压</strong>：<code>LocalExchangeQueue::enqueue()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L120"><code>LocalPartition.cpp:120</code></a>）先把批次放进队列，再调用 <code>increaseMemoryUsage</code>；若 <code>bufferedBytes_ &gt;= maxBufferSize_</code> 才返回 <code>kWaitForConsumer</code> 阻塞 producer。因此 <code>maxBufferSize_</code> 是<strong>背压触发门槛</strong>，而不是物理内存绝不会瞬时越过的硬上限。</li>
-<li><strong><code>LocalExchangeVectorPool</code> 减少对象重建开销</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.h#L63"><code>LocalPartition.h:63</code></a>）：消费者调用 <code>LocalExchangeQueue::next()</code> 出队时，会把 <code>*data</code> 的引用同步压入 <code>vectorPool_</code>；待下游算子消费完释放引用、该 <code>RowVectorPtr</code> 满足 <code>vector.use_count() == 1</code>（独占）时，producer 通过 <code>getVector()</code> 将其弹出并复用于下一批 <code>wrapChildren()</code> 或 <code>copy()</code>，减少频繁的堆对象与包装壳分配。</li>
+<li><strong>先入队、后检查背压（软门槛语义）</strong>：<code>LocalExchangeQueue::enqueue()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L128"><code>LocalPartition.cpp:128</code></a>）先把批次放进队列，再调用 <code>increaseMemoryUsage</code>；若 <code>bufferedBytes_ &gt;= maxBufferSize_</code> 才返回 <code>kWaitForConsumer</code> 阻塞 producer。因此 <code>maxBufferSize_</code> 是<strong>背压触发门槛</strong>，而不是物理内存绝不会瞬时越过的硬上限；同时 <code>decreaseMemoryUsage</code> 把待唤醒的 <code>promises</code> 移出锁外返回给调用方 fulfill，继续严守锁外唤醒不变量。</li>
+<li><strong><code>LocalExchangeVectorPool</code> 减少对象重建开销</strong>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.h#L63"><code>LocalPartition.h:63</code></a>）：消费者调用 <code>LocalExchangeQueue::next()</code> 出队时，会把 <code>*data</code> 的引用同步压入 <code>vectorPool_</code>；待下游算子消费完释放引用、该 <code>RowVectorPtr</code> 满足 <code>vector.use_count() == 1</code>（独占）时，producer 通过 <code>getVector()</code> 将其弹出并复用于下一批 <code>wrapChildren()</code> 或 <code>copy()</code>，减少频繁的堆对象与包装壳分配。</li>
 </ul>
 
 <h3 id="local-exchange-queue">5.3 LocalExchangeQueue 的生命周期与 Barrier Drain</h3>
-<p><code>LocalExchangeQueue</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.h#L85"><code>LocalPartition.h:85</code></a>）在单个分区上协调多 producer 写入与 consumer 读取：内部使用 <code>folly::Synchronized&lt;std::queue&lt;std::pair&lt;RowVectorPtr, int64_t&gt;&gt;&gt;</code> 保护缓冲队列，同时维护 <code>consumerPromises_</code>、<code>pendingProducers_</code>、<code>noMoreProducers_</code>、<code>drainedProducers_</code> 与 <code>closed_</code>。</p>
+<p><code>LocalExchangeQueue</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.h#L88"><code>LocalPartition.h:88</code></a>）在单个分区上协调多 producer 写入与 consumer 读取：内部使用 <code>folly::Synchronized&lt;std::queue&lt;std::pair&lt;RowVectorPtr, int64_t&gt;&gt;&gt;</code> 保护缓冲队列，同时维护 <code>consumerPromises_</code>、<code>pendingProducers_</code>、<code>noMoreProducers_</code>、<code>drainedProducers_</code> 与 <code>closed_</code>。</p>
 
 <ul>
-<li><strong>入队（<code>enqueue</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L120"><code>LocalPartition.cpp:120</code></a>）</strong>：锁内把 <code>(input, inputBytes)</code> 入队，取出 <code>consumerPromises_</code>，调用 <code>memoryManager_-&gt;increaseMemoryUsage()</code>；锁外唤醒等待的 consumer，若超限则向 producer 返回 <code>kWaitForConsumer</code>。</li>
-<li><strong>出队（<code>next</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L166"><code>LocalPartition.cpp:166</code></a>）</strong>：队列为空时，若已满足结束条件（<code>closed_</code> 或 <code>noMoreProducers_ &amp;&amp; pendingProducers_ == 0</code>）返回 <code>kNotBlocked</code> + <code>nullptr</code>；若所有 producer 已完成本轮 barrier drain 则置 <code>drained = true</code>；否则登记 <code>consumerPromises_</code> 返回 <code>kWaitForProducer</code>。有数据时弹出队头，调用 <code>decreaseMemoryUsage(size)</code> 并在锁外唤醒阻塞中的 producer。</li>
+<li><strong>入队（<code>enqueue</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L128"><code>LocalPartition.cpp:128</code></a>）</strong>：锁内把 <code>(input, inputBytes)</code> 入队，取出 <code>consumerPromises_</code>，调用 <code>memoryManager_-&gt;increaseMemoryUsage()</code>；锁外唤醒等待的 consumer，若超限则向 producer 返回 <code>kWaitForConsumer</code>。</li>
+<li><strong>出队（<code>next</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L174"><code>LocalPartition.cpp:174</code></a>）</strong>：队列为空时，若已满足结束条件（<code>closed_</code> 或 <code>noMoreProducers_ &amp;&amp; pendingProducers_ == 0</code>）返回 <code>kNotBlocked</code> + <code>nullptr</code>；若所有 producer 已完成本轮 barrier drain 则置 <code>drained = true</code>；否则登记 <code>consumerPromises_</code> 返回 <code>kWaitForProducer</code>。有数据时弹出队头，调用 <code>decreaseMemoryUsage(size)</code> 并在锁外唤醒阻塞中的 producer。</li>
 </ul>
 
 <div class="tbl-wrap"><table>
@@ -1056,12 +1077,12 @@ prestoTask-&gt;delayedNoMoreSplitsPlanNodes_.<span class="built_in">clear</span>
 </tbody>
 </table></div>
 
-<p>可以看到，队列消费结束必须同时满足三个条件：<strong>producer 集合已关闭（<code>noMoreProducers_</code>）、全部已注册 producer 都已报告结束（<code>pendingProducers_ == 0</code>）、且队列已排空</strong>。缺少 <code>noMoreProducers_</code> 这道护栏，早期启动的单个 producer 跑完就会让下游误以为整条流已经结束。</p>
+<p>队列消费结束必须同时满足三个条件：<strong>producer 集合已关闭（<code>noMoreProducers_</code>）、全部已注册 producer 都已报告结束（<code>pendingProducers_ == 0</code>）、且队列已排空</strong>。缺少 <code>noMoreProducers_</code> 这道护栏，早期启动的单个 producer 跑完就会让下游误以为整条流已经结束。</p>
 
 <h3 id="local-partition-strategies">5.4 LocalPartition 两种分区路径与 LocalExchange 消费</h3>
-<p><code>LocalPartition::addInput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L580"><code>velox/exec/LocalPartition.cpp:580</code></a>）首先调用 <code>prepareForInput()</code> 强制加载所有 <code>LazyVector</code>（<code>child-&gt;loadedVector()</code>），防止下游多分区消费者乱序触发延迟物化。如果所有输入行落入同一个分区（含 <code>numPartitions_ == 1</code> 汇聚场景），直接把整批 <code>input</code> 原样入队，连索引构建都省去。</p>
+<p><code>LocalPartition::addInput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L591"><code>velox/exec/LocalPartition.cpp:591</code></a>）首先调用 <code>prepareForInput()</code> 强制加载所有 <code>LazyVector</code>（<code>child-&gt;loadedVector()</code>），防止下游多分区消费者乱序触发延迟物化。如果所有输入行落入同一个分区（含 <code>numPartitions_ == 1</code> 汇聚场景），直接把整批 <code>input</code> 原样入队，连索引构建都省去。</p>
 
-<p>当行分散到多个分区时，<code>LocalPartition</code> 先统计每分区行数并构建行号索引数组 <code>rawIndices_[p]</code>，随后在 <code>populateAndEnqueuePartitions()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L508"><code>LocalPartition.cpp:508</code></a>）中依据 <code>singlePartitionBufferSize_</code> 走两条截然不同的数据构造路径：</p>
+<p>当行分散到多个分区时，<code>LocalPartition</code> 先统计每分区行数并构建行号索引数组 <code>rawIndices_[p]</code>，随后在 <code>populateAndEnqueuePartitions()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L519"><code>LocalPartition.cpp:519</code></a>）中依据 <code>singlePartitionBufferSize_</code> 自动分流，直接破解反例 C 与反例 D：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -1069,31 +1090,40 @@ prestoTask-&gt;delayedNoMoreSplitsPlanNodes_.<span class="built_in">clear</span>
 <th>模式</th>
 <th>触发条件（构造函数判定）</th>
 <th>数据构造方式与 flush 策略</th>
-<th>收益与代价</th>
+<th>收益与代价（对照追踪样例）</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>即时模式（Dictionary Wrap）</strong></td>
-<td><code>numPartitions_ &lt; 33</code>（<code>minLocalExchangePartitionCountToUsePartitionBuffer</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L325"><code>QueryConfig.h:325</code></a>）或 <code>eagerFlush == true</code></td>
-<td><code>wrapChildren()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L384"><code>LocalPartition.cpp:384</code></a>）用 <code>indexBuffers[p]</code> 对每列包一层 <code>DictionaryVector</code>，立即入队</td>
-<td>省去这一步的行 payload 物理拷贝；但每个小分区都会持有整块原始 base vector 的引用，只要任意一个消费者慢，整块 base buffer 都无法释放，逻辑输出大小远小于实际 retained memory</td>
+<td><code>numPartitions_ &lt; 33</code>（<code>minLocalExchangePartitionCountToUsePartitionBuffer</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L323"><code>QueryConfig.h:323</code></a>）或 <code>eagerFlush == true</code></td>
+<td><code>wrapChildren()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L395"><code>LocalPartition.cpp:395</code></a>）用 <code>indexBuffers[p]</code> 对每列包一层 <code>DictionaryVector</code>，立即入队</td>
+<td>8 分区下省去这一步的行 payload 物理拷贝；但每个小分区都会持有原始 base vector 引用，任一消费者慢就会延长整块 base buffer 存活</td>
 </tr>
 <tr>
 <td><strong>Buffer 模式（物理拷贝攒批）</strong></td>
 <td><code>numPartitions_ &gt;= 33</code> 且非 <code>eagerFlush</code></td>
-<td><code>populatePartitionBuffer()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L458"><code>LocalPartition.cpp:458</code></a>）将行拷贝到 <code>partitionBuffers_[p]</code>；跨分区总占用达到 <code>singlePartitionBufferSize_ * numPartitions_</code>（单分区默认 64 KB，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L335"><code>QueryConfig.h:335</code></a>）时统一 flush；<code>noMoreInput()</code> 时 flush 尾批</td>
-<td>避免高扇出下产生大量极碎的小字典批次并钉住大块 base vector，同时让下游拿到更规整的大批次；代价是增加一次列拷贝 CPU 成本</td>
+<td><code>populatePartitionBuffer()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L469"><code>LocalPartition.cpp:469</code></a>）将行拷贝到 <code>partitionBuffers_[p]</code>；跨分区总占用达到 <code>singlePartitionBufferSize_ * numPartitions_</code>（单分区默认 64 KB，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L333"><code>QueryConfig.h:333</code></a>）时统一 flush；<code>noMoreInput()</code> 时 flush 尾批</td>
+<td>64 分区下彻底解除对原 4 MB base buffer 的钉死，产出规整的 ~64 KB/分区批次；代价是增加一次列拷贝 CPU 成本</td>
 </tr>
 </tbody>
 </table></div>
 
-<p>两项工程细节很见功力：第一，在计算入队字节数记入 <code>LocalExchangeMemoryManager</code> 时，Velox 用 <code>perPartitionAmortizedSize</code> 把共享的底层内存（即时模式的 <code>inputRetainedSize</code>，或 Buffer 模式里可能共享的字符串缓冲 <code>totalPartitionStringBufferSize</code>）按 <code>nonEmptyPartitionCount</code> 均摊，避免同一份物理内存在背压账本里被重复计算 N 遍导致过早阻塞；第二，一次 <code>addInput</code> 向多个分区入队可能同时触发多个 <code>kWaitForConsumer</code> future，<code>LocalPartition::isBlocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L630"><code>LocalPartition.cpp:630</code></a>）用 <code>folly::collectAll(futures_.begin(), futures_.end()).unit()</code> 将它们合成为单个等待点，全部满足后再恢复执行。</p>
+<p>两项配套机制保证背压记账不失真：第一，在计算入队字节数记入 <code>LocalExchangeMemoryManager</code> 时，Velox 用 <code>perPartitionAmortizedSize</code> 把共享的底层内存（即时模式的 <code>inputRetainedSize</code>，或 Buffer 模式里可能共享的字符串缓冲 <code>totalPartitionStringBufferSize</code>）按 <code>nonEmptyPartitionCount</code> 均摊（解反例 D），防止同一份物理内存在账本里被重复计算 N 遍导致过早阻塞；第二，一次 <code>addInput</code> 向多个分区入队可能同时触发多个 <code>kWaitForConsumer</code> future，<code>LocalPartition::isBlocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L641"><code>LocalPartition.cpp:641</code></a>）用 <code>folly::collectAll(futures_.begin(), futures_.end()).unit()</code> 将它们合成为单个等待点，全部满足后再恢复执行。</p>
 
-<p>下游 <code>LocalExchange</code> 算子的逻辑非常紧凑：<code>getOutput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L286"><code>LocalPartition.cpp:286</code></a>）调用 <code>queue_-&gt;next(&amp;future_, pool(), &amp;data, drained)</code>，若非 <code>kNotBlocked</code> 则把原因与 <code>future_</code> 暂存，返回 <code>nullptr</code>，Driver 紧接着在 <code>isBlocked()</code> 取走该 future 并挂起。</p>
+<p>下游 <code>LocalExchange</code> 算子的逻辑非常紧凑：<code>getOutput()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L294"><code>LocalPartition.cpp:294</code></a>）调用 <code>queue_-&gt;next(&amp;future_, pool(), &amp;data, drained)</code>，若非 <code>kNotBlocked</code> 则把原因与 <code>future_</code> 暂存，返回 <code>nullptr</code>，Driver 紧接着在 <code>isBlocked()</code> 取走该 future 并挂起。</p>
 
 <h2 id="remote-exchange">6. 跨 Task 网络交换：PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange</h2>
-<p>一旦数据需要跨越 Stage / Task 边界，便进入 Remote Exchange 路径。尽管同机不同 Task 也会经由这条路径通信，但它天生面向跨网络、异构生命周期的分布式边界，因此引入了序列化、上游输出缓冲、下游主动拉取流控、序列号确认与失败重试五个核心环节。</p>
+<p><strong>问题场景</strong>：回到追踪样例的 <code>A0 → B1</code> 与 <code>B1 → C2</code> 跨节点链路。数据一旦跨越 Stage / Task 边界，就从单机几十 GB/s 内存指针移交跌入 <strong>1–10 GB/s TCP 网卡与毫秒级 HTTP RTT</strong>。两端 Task 生命周期异步、网络随时抖动、上游生产速率与下游消费速率瞬时错配，如何在上下游各 <strong>32 MB</strong> 的紧缓冲预算内既跑满吞吐、又不抖动、不死锁、不泄漏内存？</p>
+
+<p><strong>朴素解崩在哪里（五组反例与水位/RPC 算账）</strong>：</p>
+<ul>
+<li><strong>反例 A（无迟滞区背压——临界线高频抖动）</strong>：假设 <code>OutputBuffer</code> 上限 <code>maxSize_ = 32 MB</code>，每页 <code>256 KB</code>。如果一旦 <code>bufferedBytes_ &lt; 32 MB</code> 就立刻唤醒阻塞中的 producer，那么只要下游 ACK 1 个 256 KB 页使水位跌到 <code>31.75 MB</code>，上游就被立刻唤醒、刚写 1 页又撞回 <code>32 MB</code> 再次挂起——每秒 1 GB/s 吞吐下会制造高达 <strong>4,000 次/秒</strong>的 <code>enqueue → block → schedule → wake</code> 线程切换与锁争抢！</li>
+<li><strong>反例 B（多 Driver 同步整点 flush 洪峰）</strong>：若 16 个 <code>PartitionedOutput</code> Driver 对 64 个下游目标都死守固定的 <code>1 MB</code> 阈值，同一批输入会让所有分区几乎在同一微秒集中 flush，瞬间打爆 NIC 发送队列并把 <code>OutputBuffer</code> 从半空直接灌满。</li>
+<li><strong>反例 C（Broadcast 复制 N 份或提前扣账）</strong>：若广播给 <code>N = 32</code> 个下游时把一页 <code>180 KB</code> 复制 32 份，内存立刻膨胀 32× 到 <code>5.76 MB</code>；反之若共享同一份却在第一个下游 ACK 时就扣减 <code>bufferedBytes_</code>，剩余 31 个慢下游会把真实物理内存撑爆到远超 32 MB。</li>
+<li><strong>反例 D（超大单页配额互锁死等）</strong>：若下游 <code>InMemoryExchangeClient</code> 严格要求 <code>pageBytes &lt;= availableSpace</code> 才允许拉取，当某一行包含超宽字符串使单页高达 <code>40 MB</code>（大于 <code>maxQueuedBytes_ = 32 MB</code>）时，<code>availableSpace</code> 永远不够，上游塞着这页出不去、下游不敢拉，整条查询永久死锁。</li>
+<li><strong>反例 E（锁内销毁 <code>IOBuf</code> / 内联执行器回调 / 提前析构 Task）</strong>：若 I/O 线程用 <code>InlineLikeExecutor</code> 同步跑响应回调，回调重入 <code>source-&gt;close()</code> 会导致锁重入死锁；若 HTTP 服务端还在异步写出 <code>IOBuf</code> 时上游 Task 就因逻辑结束而析构了内存池，异步发送直接触发 Use-After-Free 崩溃。</li>
+</ul>
 
 <h3 id="exchange">6.1 三段式架构与可插拔传输边界</h3>
 <p>常规流式 HTTP 交换由三段拼接而成：</p>
@@ -1129,83 +1159,101 @@ prestoTask-&gt;delayedNoMoreSplitsPlanNodes_.<span class="built_in">clear</span>
 <div aria-label="图 4：Remote Exchange 上游 OutputBuffer、PrestoExchangeSource 与下游 Exchange 的请求、响应与 ACK 交互时序" class="diagram-scroll" role="region" tabindex="0">
 <img alt="图 4：Remote Exchange 上游 OutputBuffer、PrestoExchangeSource 与下游 Exchange 的请求、响应与 ACK 交互时序" loading="lazy" src="/images/velox-query/exchange.svg">
 </div>
-<figcaption>图 4：常规 Presto interactive HTTP 交换时序。下游按 token 拉取序列化页并入 ExchangeQueue，通过显式 acknowledge 或下一跳更大 token 释放上游 OutputBuffer 容量。</figcaption>
+<figcaption>图 4：常规 Presto interactive HTTP 交换时序。下游按 token 拉取序列化页并入 ExchangeQueue，通过显式 acknowledge 或下一跳更大 token 释放上游 OutputBuffer 容量。<a href="/images/velox-query/exchange.svg">打开原图</a></figcaption>
 </figure>
 
 <figure class="review-figure">
 <div aria-label="图 5：跨 Worker 远程 Exchange 两端的核心对象层级（上游 PartitionedOutput / OutputBuffer 与下游 Exchange / InMemoryExchangeClient / PrestoExchangeSource）" class="diagram-scroll" role="region" tabindex="0">
 <img alt="图 5：跨 Worker 远程 Exchange 两端的核心对象层级（上游 PartitionedOutput / OutputBuffer 与下游 Exchange / InMemoryExchangeClient / PrestoExchangeSource）" loading="lazy" src="/images/velox-query/detail-original-02.svg">
 </div>
-<figcaption>图 5：远程 Exchange 两端对象结构。Worker B 的 Exchange 算子经由 Task 级共享的 InMemoryExchangeClient 与每个上游对应的 PrestoExchangeSource，通过 HTTP GET 主动从 Worker A 的 DestinationBuffer 拉取分区数据。</figcaption>
+<figcaption>图 5：远程 Exchange 两端对象结构。Worker B 的 Exchange 算子经由 Task 级共享的 InMemoryExchangeClient 与每个上游对应的 PrestoExchangeSource，通过 HTTP GET 主动从 Worker A 的 DestinationBuffer 拉取分区数据。<a href="/images/velox-query/detail-original-02.svg">打开原图</a></figcaption>
 </figure>
 
 <p>在当前 Velox 架构下，有两组接口边界需要看清：</p>
 <ul>
-<li><strong>发送端抽象</strong>：<code>OutputBufferManager</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBufferManager.h#L66"><code>velox/exec/OutputBufferManager.h:66</code></a>）是传输无关的控制面与可观测性接口；本文展开的默认内存页缓冲实现位于 <code>DefaultOutputBufferManager</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/DefaultOutputBufferManager.h#L27"><code>DefaultOutputBufferManager.h:27</code></a>）。物化 shuffle、文件交换或 GPU UCX 等传输可通过 <code>OutputTransportRegistry</code> 替换。</li>
-<li><strong>接收端抽象</strong>：<code>ExchangeClient</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ExchangeClient.h#L41"><code>ExchangeClient.h:41</code></a>）是控制面基类，内置默认实现是 <code>InMemoryExchangeClient</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/InMemoryExchangeClient.h#L40"><code>InMemoryExchangeClient.h:40</code></a>）。注意类名中的 <code>InMemory</code> 指的是页在内存中通过 <code>ExchangeQueue</code> 缓冲，<strong>并不代表排除了远程网络</strong>——真正从哪里拉取数据由可插拔的 <code>ExchangeSource</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ExchangeSource.h#L23"><code>ExchangeSource.h:23</code></a>）工厂决定，Prestissimo 在进程启动时注册了基于 HTTP 的 <code>PrestoExchangeSource</code>。</li>
+<li><strong>发送端抽象</strong>：<code>OutputBufferManager</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBufferManager.h#L66"><code>velox/exec/OutputBufferManager.h:66</code></a>）是传输无关的控制面与可观测性接口；本文展开的默认内存页缓冲实现位于 <code>DefaultOutputBufferManager</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/DefaultOutputBufferManager.h#L27"><code>DefaultOutputBufferManager.h:27</code></a>）。物化 shuffle、文件交换或 GPU UCX 等传输可通过 <code>OutputTransportRegistry</code> 替换。</li>
+<li><strong>接收端抽象</strong>：<code>ExchangeClient</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/ExchangeClient.h#L41"><code>ExchangeClient.h:41</code></a>）是控制面基类，内置默认实现是 <code>InMemoryExchangeClient</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/InMemoryExchangeClient.h#L40"><code>InMemoryExchangeClient.h:40</code></a>）。注意类名中的 <code>InMemory</code> 指的是页在内存中通过 <code>ExchangeQueue</code> 缓冲，<strong>并不代表排除了远程网络</strong>——真正从哪里拉取数据由可插拔的 <code>ExchangeSource</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/ExchangeSource.h#L23"><code>ExchangeSource.h:23</code></a>）工厂决定，Prestissimo 在进程启动时注册了基于 HTTP 的 <code>PrestoExchangeSource</code>。</li>
 </ul>
 
 <h3 id="upstream-output-buffer">6.2 上游序列化与缓冲：PartitionedOutput 与 OutputBuffer</h3>
 <p>上游 sink 算子 <code>PartitionedOutput</code> 把分区与序列化拆成 <code>addInput()</code> 和 <code>getOutput()</code> 两阶段推进：</p>
 <ol>
-<li><strong>分区登记（<code>PartitionedOutput::addInput</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/PartitionedOutput.cpp#L343"><code>PartitionedOutput.cpp:343</code></a>）</strong>：按输出列投影并加载 <code>LazyVector</code>，调用 <code>estimateRowSizes()</code> 估算每行序列化字节数，再用 <code>partitionFunction_-&gt;partition()</code> 将每行行号追加到对应 <code>Destination[p].rows_</code>。若开启 <code>replicateNullsAndAny_</code>（如反连接/半连接特殊语义），还会将首个样本行与分区键为 NULL 的行广播到全部目标分区。</li>
-<li><strong>序列化与错峰 flush（<code>PartitionedOutput::getOutput</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/PartitionedOutput.cpp#L426"><code>PartitionedOutput.cpp:426</code></a>）</strong>：循环驱动各 <code>Destination::advance()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/PartitionedOutput.cpp#L45"><code>PartitionedOutput.cpp:45</code></a>），把行索引送入 <code>VectorStreamGroup</code>（支持 <code>Presto</code> 列式、<code>CompactRow</code> 与 <code>UnsafeRow</code> 三种 serde）。当单目标累积字节超过 <code>adjustedMaxBytes</code>（基准上限 <code>min(1 MB, maxPartitionedOutputBufferSize / numDestinations_)</code>，其中 <code>max_page_partitioning_buffer_size</code> 默认 32 MB，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L524"><code>QueryConfig.h:524</code></a>）或行数达到 <code>targetNumRows_</code> 时，触发 <code>Destination::flush()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/PartitionedOutput.cpp#L123"><code>PartitionedOutput.cpp:123</code></a>）输出为 <code>IOBufOutputStream</code> → <code>PrestoSerializedPage</code>，并调用 <code>bufferManager.enqueue()</code>。</li>
+<li><strong>分区登记（<code>PartitionedOutput::addInput</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/PartitionedOutput.cpp#L343"><code>PartitionedOutput.cpp:343</code></a>）</strong>：按输出列投影并加载 <code>LazyVector</code>，调用 <code>estimateRowSizes()</code> 估算每行序列化字节数，再用 <code>partitionFunction_-&gt;partition()</code> 将每行行号追加到对应 <code>Destination[p].rows_</code>。若开启 <code>replicateNullsAndAny_</code>（如反连接/半连接特殊语义），还会将首个样本行与分区键为 NULL 的行广播到全部目标分区。</li>
+<li><strong>序列化与随机错峰 flush（<code>PartitionedOutput::getOutput</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/PartitionedOutput.cpp#L426"><code>PartitionedOutput.cpp:426</code></a>）</strong>：循环驱动各 <code>Destination::advance()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/PartitionedOutput.cpp#L45"><code>PartitionedOutput.cpp:45</code></a>），把行索引送入 <code>VectorStreamGroup</code>（支持 <code>Presto</code> 列式、<code>CompactRow</code> 与 <code>UnsafeRow</code> 三种 serde）。当单目标累积字节超过 <code>adjustedMaxBytes</code>（基准上限 <code>min(1 MB, maxPartitionedOutputBufferSize / numDestinations_)</code>，其中 <code>max_page_partitioning_buffer_size</code> 默认 <strong>32 MB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L522"><code>QueryConfig.h:522</code></a>）或行数达到 <code>targetNumRows_</code> 时，触发 <code>Destination::flush()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/PartitionedOutput.cpp#L123"><code>PartitionedOutput.cpp:123</code></a>）输出为 <code>IOBufOutputStream</code> → <code>PrestoSerializedPage</code>，并调用 <code>bufferManager.enqueue()</code>。</li>
 </ol>
 
-<p>这里有两个极易忽略的工程细节：一是<strong>随机 flush 阈值</strong>——<code>Destination::setTargetSizePct()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/PartitionedOutput.h#L99"><code>PartitionedOutput.h:99</code></a>）每次 flush 后把 <code>targetSizePct_</code> 随机设在 <strong>70% ~ 120%</strong> 之间（行数阈值同步按 <code>10,000 * targetSizePct_ / 100</code> 缩放），将各分区与各 Driver 的 flush 时机错开，削平突发网络洪峰；二是<strong>异步发送生命周期保护</strong>——<code>PartitionedOutput</code> 构造时创建的 <code>bufferReleaseFn_([task = operatorCtx_-&gt;task()]() {})</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/PartitionedOutput.cpp#L224"><code>PartitionedOutput.cpp:224</code></a>）绑定在 <code>IOBuf</code> 释放回调中，确保只要 Prestissimo HTTP 服务端还在异步写出这段 <code>IOBuf</code>，所属 <code>Task</code> 及其内存池就不会被提前析构。另外，一旦某个 destination 入队触发背压准备退出线程，<code>getOutput()</code> 还会顺带把其他已累积到 <code>kMinDestinationSize</code> 的 destination 一并 flush 出去，让空闲的下游消费者不必干等。</p>
+<p>两项精巧设计直接化解反例 B 与反例 E：</p>
+<ul>
+<li><strong>70%–120% 随机错峰阈值（解反例 B）</strong>：<code>Destination::setTargetSizePct()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/PartitionedOutput.h#L99"><code>PartitionedOutput.h:99</code></a>）每次 flush 后把 <code>targetSizePct_</code> 随机设在 <code>70 + (rand32() % 50)</code>（即 <strong>70%–119%</strong>，行数阈值同步按 <code>10,000 * targetSizePct_ / 100</code> 缩放），将各分区与各 Driver 的 flush 时机均匀错开，削平突发网络洪峰；一旦某个 destination 入队触发背压准备退出线程，<code>getOutput()</code> 还会顺带把其他已累积到 <code>kMinDestinationSize</code>（<strong>60 KB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/PartitionedOutput.h#L173"><code>PartitionedOutput.h:173</code></a>）的 destination 一并 flush 出去，让空闲下游不必干等。</li>
+<li><strong>异步发送生命周期保活（解反例 E）</strong>：<code>PartitionedOutput</code> 构造时创建的 <code>bufferReleaseFn_([task = operatorCtx_-&gt;task()]() {})</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/PartitionedOutput.cpp#L224"><code>PartitionedOutput.cpp:224</code></a>）绑定在 <code>IOBuf</code> 释放回调中，确保只要 Prestissimo HTTP 服务端还在异步写出这段 <code>IOBuf</code>，所属 <code>Task</code> 及其内存池就不会被提前析构。</li>
+</ul>
 
-<p>进入 <code>OutputBuffer</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBuffer.h#L190"><code>velox/exec/OutputBuffer.h:190</code></a>）与 <code>DestinationBuffer</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBuffer.h#L97"><code>OutputBuffer.h:97</code></a>）后，背压与长轮询通知靠以下核心状态协调：</p>
+<p>进入 <code>OutputBuffer</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.h#L190"><code>velox/exec/OutputBuffer.h:190</code></a>）与 <code>DestinationBuffer</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.h#L97"><code>OutputBuffer.h:97</code></a>）后，<strong>90% 迟滞水位</strong>（解反例 A）与 <strong>Broadcast 引用计数记账</strong>（解反例 C）直接落在以下 22 行热路径里：</p>
 
-<p class="detail-code-label">核心状态示意（完整定义见 <code>velox/exec/OutputBuffer.h:97,190</code>）：</p>
-<pre class="cpp-highlight"><code class="language-cpp"><span class="keyword">class</span> <span class="title class_">OutputBuffer</span> {
-  std::vector&lt;std::unique_ptr&lt;DestinationBuffer&gt;&gt; buffers_; <span class="comment">// 每个下游分区一个</span>
-  <span class="type">const</span> <span class="type">uint64_t</span> maxSize_;          <span class="comment">// 默认 max_output_buffer_size = 32 MB</span>
-  <span class="type">const</span> <span class="type">uint64_t</span> continueSize_;     <span class="comment">// 恢复阈值 = maxSize_ * 90%（kContinuePct = 90）</span>
-  tsan_atomic&lt;<span class="type">int64_t</span>&gt; bufferedBytes_{<span class="number">0</span>};
-  std::vector&lt;ContinuePromise&gt; promises_; <span class="comment">// 阻塞中的 PartitionedOutput producer</span>
-};
+<p class="detail-code-label">验证源码摘录（Velox <code>c8cc57ab9602</code>）：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.cpp#L453"><code>velox/exec/OutputBuffer.cpp:453-500, 658-679</code></a>（核心入队与 ACK 迟滞恢复路径）。</p>
+<pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// OutputBuffer::enqueue() —— 满 32 MB 挂起，锁外唤醒长轮询 HTTP 回调</span>
+<span class="keyword">if</span> (bufferedBytes_ &gt;= maxSize_ &amp;&amp; future) {
+  promises_.<span class="built_in">emplace_back</span>(<span class="string">"OutputBuffer::enqueue"</span>);
+  *future = promises_.<span class="built_in">back</span>().<span class="built_in">getSemiFuture</span>();
+  blocked = <span class="literal">true</span>;
+}
+<span class="comment">// 锁外：for (auto&amp; cb : dataAvailableCallbacks) { cb.notify(); }</span>
 
-<span class="keyword">class</span> <span class="title class_">DestinationBuffer</span> {
-  std::vector&lt;std::shared_ptr&lt;SerializedPageBase&gt;&gt; data_; <span class="comment">// 待拉取页，末尾 nullptr 表示结束</span>
-  <span class="type">int64_t</span> sequence_{<span class="number">0</span>};             <span class="comment">// data_[0] 对应的全局页序列号</span>
-  DataAvailableCallback notify_;    <span class="comment">// 下游 HTTP GET 暂无数据时挂起的长轮询回调</span>
-};
+<span class="comment">// OutputBuffer::updateAfterAcknowledgeLocked() —— 90% 迟滞恢复 + Broadcast 末次释放扣账</span>
+<span class="function"><span class="type">void</span> <span class="title">OutputBuffer::updateAfterAcknowledgeLocked</span><span class="params">(
+    <span class="type">const</span> std::vector&lt;std::shared_ptr&lt;SerializedPageBase&gt;&gt;&amp; freed,
+    std::vector&lt;ContinuePromise&gt;&amp; promises)</span> </span>{
+  <span class="type">uint64_t</span> freedBytes{<span class="number">0</span>};
+  <span class="type">int</span> freedPages{<span class="number">0</span>};
+  <span class="keyword">for</span> (<span class="type">const</span> <span class="keyword">auto</span>&amp; free : freed) {
+    <span class="keyword">if</span> (free.<span class="built_in">use_count</span>() == <span class="number">1</span>) { <span class="comment">// Broadcast 共享页仅当最后一个下游 ACK 时才扣减内存账</span>
+      ++freedPages;
+      freedBytes += free-&gt;<span class="built_in">size</span>();
+    }
+  }
+  <span class="keyword">if</span> (freedPages == <span class="number">0</span>) { <span class="keyword">return</span>; }
+  <span class="built_in">updateStatsWithFreedPagesLocked</span>(freedPages, freedBytes);
+  <span class="keyword">if</span> (bufferedBytes_ &lt; continueSize_) { <span class="comment">// continueSize_ = maxSize_ * 90% = 28.8 MB</span>
+    promises = std::<span class="built_in">move</span>(promises_);    <span class="comment">// 移出后由 releaseAfterAcknowledge 锁外先析构页再唤醒</span>
+  }
+}
 </code></pre>
 
+<p>算一笔迟滞账：在 <code>maxSize_ = 32 MB</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L532"><code>QueryConfig.h:532</code></a>）、<code>kContinuePct = 90</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.h#L266"><code>OutputBuffer.h:266</code></a>）的配置下，<code>continueSize_ = 28.8 MB</code>。一旦 producer 触发背压，至少要等下游消费释放出 <strong>3.2 MB</strong>（约 12–18 个 <code>180–256 KB</code> 页）才会一次性唤醒 producer，将唤醒与调度频率直接压缩一个数量级以上；而且 <code>releaseAfterAcknowledge</code> 在释放 <code>mutex_</code> 后先析构 <code>freed</code> 中的 <code>IOBuf</code> 释放真实内存，再 <code>setValue()</code> 唤醒 producer，避免 producer 刚被唤醒申请新内存就撞上旧页尚未释放的瞬时峰值。</p>
+
 <ul>
-<li><strong>带迟滞区的背压</strong>：<code>OutputBuffer::enqueue()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBuffer.cpp#L453"><code>OutputBuffer.cpp:453</code></a>）在 <code>bufferedBytes_ &gt;= maxSize_</code>（默认 32 MB，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L534"><code>QueryConfig.h:534</code></a>）时挂起 producer；而恢复条件并非一降到 <code>maxSize_</code> 以下就立刻唤醒，而是等到 <code>bufferedBytes_ &lt; continueSize_</code>（90% 水位）才在锁外先释放已确认页、再 fulfill <code>promises_</code>（<code>releaseAfterAcknowledge</code>），避免在临界线上频繁抖动。</li>
-<li><strong>按需挂起的长轮询回调</strong>：下游 HTTP GET 调入 <code>OutputBuffer::getData()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBuffer.cpp#L720"><code>OutputBuffer.cpp:720</code></a>）时，会先对小于请求 <code>sequence</code> 的旧页执行隐式 ACK；若当前已有可返回页则立即返回，否则把 <code>notify_</code> 回调登记在 <code>DestinationBuffer</code> 上。一旦上游 <code>enqueue()</code> 写入新页或全部 producer 结束写入 <code>nullptr</code> 标记，锁外立即触发 <code>notify_</code> 完成 HTTP 响应。</li>
-<li><strong>三种输出模式与终态触发</strong>：<code>kPartitioned</code> 在任务初始化时固定分区数；<code>kBroadcast</code> 与 <code>kArbitrary</code> 支持运行期通过 <code>updateOutputBuffers()</code> 动态追加下游消费者（Broadcast 在收到 <code>noMoreBuffers</code> 前会在 <code>dataToBroadcast_</code> 中暂存已产出页以便补发给晚到的下游）。只有当所有 destination 都收到 <code>deleteResults()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBuffer.cpp#L682"><code>OutputBuffer.cpp:682</code></a>）释放后，<code>OutputBuffer</code> 才通知 <code>task_-&gt;setAllOutputConsumed()</code>，上游 Task 才能进入最终完成态。</li>
+<li><strong>按需挂起的长轮询回调</strong>：下游 HTTP GET 调入 <code>OutputBuffer::getData()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.cpp#L720"><code>OutputBuffer.cpp:720</code></a>）时，会先对小于请求 <code>sequence</code> 的旧页执行隐式 ACK；若当前已有可返回页则立即返回，否则把 <code>notify_</code> 回调登记在 <code>DestinationBuffer</code> 上。一旦上游 <code>enqueue()</code> 写入新页或全部 producer 结束写入 <code>nullptr</code> 标记，锁外立即触发 <code>notify_</code> 完成 HTTP 响应。</li>
+<li><strong>三种输出模式与终态触发</strong>：<code>kPartitioned</code> 在任务初始化时固定分区数；<code>kBroadcast</code> 与 <code>kArbitrary</code> 支持运行期通过 <code>updateOutputBuffers()</code> 动态追加下游消费者（Broadcast 通过 <code>std::shared_ptr&lt;SerializedPageBase&gt;</code> 零拷贝共享给全部 destination，并在收到 <code>noMoreBuffers</code> 前于 <code>dataToBroadcast_</code> 中暂存已产出页以便补发给晚到的下游）。只有当所有 destination 都收到 <code>deleteResults()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.cpp#L682"><code>OutputBuffer.cpp:682</code></a>）释放后，<code>OutputBuffer</code> 才通知 <code>task_-&gt;setAllOutputConsumed()</code>，上游 Task 才能进入最终完成态。</li>
 </ul>
 
 <h3 id="downstream-client-queue">6.3 下游拉取调度与本地队列：InMemoryExchangeClient、ExchangeQueue 与 PrestoExchangeSource</h3>
-<p>在下游 Task 中，同一条 Exchange pipeline 的多个 <code>Exchange</code> Driver 共享一个由 <code>Task::createExchangeClientLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L4256"><code>velox/exec/Task.cpp:4256</code></a>）创建的 <code>InMemoryExchangeClient</code>（而 <code>MergeExchange</code> 为了保留每个上游的有序流，各自维护 per-source 客户端，不共用该 Task 级客户端）。</p>
+<p>在下游 Task（追踪样例中的 <code>B1</code> 与 <code>C2</code>）中，同一条 Exchange pipeline 的多个 <code>Exchange</code> Driver 共享一个由 <code>Task::createExchangeClientLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L4271"><code>velox/exec/Task.cpp:4271</code></a>）创建的 <code>InMemoryExchangeClient</code>（而 <code>MergeExchange</code> 为了保留每个上游的有序流，各自维护 per-source 客户端，不共用该 Task 级客户端）。</p>
 
-<p><code>InMemoryExchangeClient</code> 维护三项核心流控状态：本地缓冲上限 <code>maxQueuedBytes_</code>（<code>exchange.max_buffer_size</code>，默认 <strong>32 MB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L365"><code>QueryConfig.h:365</code></a>）、在途请求总字节数 <code>totalPendingBytes_</code>，以及两个调度队列——尚未探测或上次返回空的上游 <code>emptySources_</code>，与携带上游各页剩余字节列表 <code>remainingBytes</code> 的 <code>producingSources_</code>。</p>
+<p><code>InMemoryExchangeClient</code> 维护三项核心流控状态：本地缓冲上限 <code>maxQueuedBytes_</code>（<code>exchange.max_buffer_size</code>，默认 <strong>32 MB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L363"><code>QueryConfig.h:363</code></a>）、在途请求总字节数 <code>totalPendingBytes_</code>，以及两个调度队列——尚未探测或上次返回空的上游 <code>emptySources_</code>，与携带上游各页剩余字节列表 <code>remainingBytes</code> 的 <code>producingSources_</code>。</p>
 
-<p>当上游任务通过 <code>addRemoteTaskId()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/InMemoryExchangeClient.cpp#L139"><code>InMemoryExchangeClient.cpp:139</code></a>）注册进来时，客户端用 <code>remoteTaskIds_</code> 去重，通过 <code>ExchangeSource::create()</code> 创建对应 <code>PrestoExchangeSource</code> 并压入 <code>emptySources_</code>；除非开启 <code>lazyFetching_</code>（用于避免缓存命中等无需拉取的场景提前发 I/O），否则立刻发起探测。消费端调用 <code>next()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/InMemoryExchangeClient.cpp#L270"><code>InMemoryExchangeClient.cpp:270</code></a>）及每次异步响应回调都会驱动 <code>pickSourcesToRequestLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/InMemoryExchangeClient.cpp#L398"><code>InMemoryExchangeClient.cpp:398</code></a>）：</p>
+<p>当上游任务通过 <code>addRemoteTaskId()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/InMemoryExchangeClient.cpp#L139"><code>InMemoryExchangeClient.cpp:139</code></a>）注册进来时，客户端用 <code>remoteTaskIds_</code> 去重，通过 <code>ExchangeSource::create()</code> 创建对应 <code>PrestoExchangeSource</code> 并压入 <code>emptySources_</code>；除非开启 <code>lazyFetching_</code>（用于避免缓存命中等无需拉取的场景提前发 I/O），否则立刻发起探测。消费端调用 <code>next()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/InMemoryExchangeClient.cpp#L270"><code>InMemoryExchangeClient.cpp:270</code></a>）及每次异步响应回调都会驱动 <code>pickSourcesToRequestLocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/InMemoryExchangeClient.cpp#L398"><code>InMemoryExchangeClient.cpp:398</code></a>）：</p>
 
 <pre class="detail-trace"><code>InMemoryExchangeClient::pickSourcesToRequestLocked():
-  0. 单源优化路径：若开启 singleSourceExchangeOptimizationEnabled 且已 noMoreSources 且仅有 1 个 source，
-     跳过 requestDataSizes 探测，直接按剩余容量从该唯一 source 拉取数据。
-  1. 探测阶段：对 emptySources_ 中每个 source 发起 requestDataSizes()（maxBytes = 0），
+  0. 单源优化路径：若开启 singleSourceExchangeOptimizationEnabled 且已 noMoreSources 且仅有 1 个 source（如追踪样例 B1←A0），
+     跳过 requestDataSizes 探测（省去 1 次 HTTP RTT），直接按剩余容量从该唯一 source 拉取数据。
+  1. 探测阶段：多上游场景对 emptySources_ 中每个 source 发起 requestDataSizes()（maxBytes = 0），
      获取上游 DestinationBuffer 中各待取页的 remainingBytes 列表。
   2. 配额分配阶段：计算 availableSpace = maxQueuedBytes_ - queue_-&gt;totalBytes() - totalPendingBytes_；
      依次为 producingSources_ 按页大小前缀累加 requestBytes，直至 availableSpace 用尽，
      并累计 totalPendingBytes_ += requestBytes。
-  3. 防死锁特例（out-of-band transfer）：
+  3. 防死锁特例（out-of-band transfer，解反例 D）：
      若 queue_-&gt;totalBytes() + totalPendingBytes_ &lt; minOutputBatchBytes_ 且 producingSources_ 非空
-     （例如单个超宽行 page 本身大于剩余容量或 maxQueuedBytes_），
+     （例如单个超宽行 page 达 40 MB 大于 32 MB 配额），
      强制按该 source 首页字节数发起一次拉取，防止消费者与配额互锁死等。
 </code></pre>
 
-<p>注意这里异步回调的执行器约束：<code>InMemoryExchangeClient</code> 明确禁止传入 <code>folly::InlineLikeExecutor</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/InMemoryExchangeClient.cpp#L85"><code>InMemoryExchangeClient.cpp:85</code></a>），因为响应回调可能反向触发 <code>source-&gt;close()</code> 或再次拉取，在 I/O 线程内联执行容易引发重入死锁。当一次响应返回后该 source 未被立即选中继续拉取时，客户端还会调用 <code>source-&gt;pause()</code> 提示底层释放临时缓冲。</p>
+<p>注意这里异步回调的执行器约束（解反例 E）：<code>InMemoryExchangeClient</code> 明确禁止传入 <code>folly::InlineLikeExecutor</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/InMemoryExchangeClient.cpp#L85"><code>InMemoryExchangeClient.cpp:85</code></a>），因为响应回调可能反向触发 <code>source-&gt;close()</code> 或再次拉取，在 I/O 线程内联执行容易引发重入死锁。当一次响应返回后该 source 未被立即选中继续拉取时，客户端还会调用 <code>source-&gt;pause()</code> 提示底层释放临时缓冲。</p>
 
-<p>拉回的序列化页最终存入 <code>ExchangeQueue</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ExchangeQueue.h#L27"><code>velox/exec/ExchangeQueue.h:27</code></a>）。它的消费者唤醒机制专门处理了「大流量减少上下文切换」与「小流量低延迟」之间的矛盾：</p>
+<p>拉回的序列化页最终存入 <code>ExchangeQueue</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/ExchangeQueue.h#L27"><code>velox/exec/ExchangeQueue.h:27</code></a>）。它的消费者唤醒机制专门处理了「大流量减少上下文切换」与「小流量低延迟」之间的矛盾：</p>
 <ul>
-<li><strong>自适应唤醒门槛（<code>minOutputBatchBytesLocked</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ExchangeQueue.cpp#L44"><code>ExchangeQueue.cpp:44</code></a>）</strong>：若已 <code>noMoreInput_</code> 则返回 <code>0</code>（立即唤醒排空）；否则取 <code>std::min(minOutputBatchBytes_, receivedBytes_ / 100)</code>（配置项 <code>min_exchange_output_batch_bytes</code> 默认 <strong>2 MB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L385"><code>QueryConfig.h:385</code></a>）。小流量查询刚开始时 <code>receivedBytes_ / 100</code> 很小，消费者不会被硬憋到 2 MB 才启动；大流量阶段则稳定在 2 MB，防止多消费者被零碎小页频繁惊群唤醒。</li>
-<li><strong>按未分配字节精准唤醒（<code>enqueueLocked</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ExchangeQueue.cpp#L54"><code>ExchangeQueue.cpp:54</code></a>）</strong>：每入队一页后，按 <code>unassignedBytes = totalBytes_ - unblockedConsumers * minBatchSize</code> 计算还能养活几个消费者，仅唤醒对应数量的等待 <code>promises_</code>。收到 <code>nullptr</code> 表示某个 source 结束，递增 <code>numCompleted_</code>，直到 <code>noMoreSources_ &amp;&amp; numCompleted_ == numSources_</code> 才置 <code>noMoreInput_ = true</code> 并唤醒全部剩余等待者。</li>
-<li><strong><code>dequeueLocked</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ExchangeQueue.cpp#L109"><code>ExchangeQueue.cpp:109</code></a>）</strong>：若队列曾被 <code>setError()</code> 注入异常则直接抛出；若 <code>totalBytes_ &lt; minOutputBatchBytesLocked()</code> 则登记 <code>promises_[consumerId]</code> 返回空列表；否则至少取出一页并尽量凑到 <code>maxBytes</code>。</li>
+<li><strong>自适应唤醒门槛（<code>minOutputBatchBytesLocked</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/ExchangeQueue.cpp#L44"><code>ExchangeQueue.cpp:44</code></a>）</strong>：若已 <code>noMoreInput_</code> 则返回 <code>0</code>（立即唤醒排空）；否则取 <code>std::min(minOutputBatchBytes_, receivedBytes_ / 100)</code>（配置项 <code>min_exchange_output_batch_bytes</code> 默认 <strong>2 MB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L383"><code>QueryConfig.h:383</code></a>）。在追踪样例中，当 <code>B1</code> 刚收到来自 <code>A0</code> 的第一页 <code>180 KB</code> 时，<code>receivedBytes_ / 100 = 1.8 KB</code>，消费者立即被唤醒而不必硬憋到 2 MB；当大查询累计接收超过 <code>200 MB</code> 后，门槛自动抬升并稳定在 <strong>2 MB</strong>，防止多消费者被零碎小页频繁惊群唤醒。</li>
+<li><strong>按未分配字节精准唤醒（<code>enqueueLocked</code>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/ExchangeQueue.cpp#L54"><code>ExchangeQueue.cpp:54</code></a>）</strong>：每入队一页后，按 <code>unassignedBytes = totalBytes_ - unblockedConsumers * minBatchSize</code> 计算还能养活几个消费者，仅唤醒对应数量的等待 <code>promises_</code>。收到 <code>nullptr</code> 表示某个 source 结束，递增 <code>numCompleted_</code>，直到 <code>noMoreSources_ &amp;&amp; numCompleted_ == numSources_</code> 才置 <code>noMoreInput_ = true</code> 并唤醒全部剩余等待者。</li>
+<li><strong><code>dequeueLocked</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/ExchangeQueue.cpp#L109"><code>ExchangeQueue.cpp:109</code></a>）</strong>：若队列曾被 <code>setError()</code> 注入异常则直接抛出；若 <code>totalBytes_ &lt; minOutputBatchBytesLocked()</code> 则登记 <code>promises_[consumerId]</code> 返回空列表；否则至少取出一页并尽量凑到 <code>maxBytes</code>。</li>
 </ul>
 
 <p>在宿主网络层，<a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L158"><code>PrestoExchangeSource::request</code></a> 实现 <code>ExchangeSource</code> 抽象接口，用 <code>shouldRequestLocked()</code> 在锁内将 <code>requestPending_</code> 置位，防止多个消费者线程对同一上游重复发请求，随后在锁外发起异步 HTTP 请求：</p>
@@ -1213,27 +1261,30 @@ prestoTask-&gt;delayedNoMoreSplitsPlanNodes_.<span class="built_in">clear</span>
 <pre class="detail-trace"><code>shouldRequestLocked() == true（无在途请求且未 atEnd_）
     ↓
 PrestoExchangeSource::request(maxBytes, maxWaitMs)
-    └── HTTP GET /v1/task/{remoteTaskId}/results/{destination}/{sequence_}
+    └── HTTP GET /v1/task/20270102_0001_00001.0.0/results/0/0
         Headers: X-Presto-Max-Size: maxBytes
                  X-Presto-Max-Wait: maxWaitMs
     ↓
 processDataResponse(response)
-    ├── 读 X-Presto-Page-Next-Token        → 更新本地 sequence_（用于下次拉取）
-    ├── 读 X-Presto-Buffer-Complete        → 若 true，向 queue_ 入队 nullptr（source end marker）
-    ├── 读 X-Presto-Buffer-Remaining-Bytes → 填入 Response.remainingBytes 回传给 InMemoryExchangeClient
-    ├── 将 HTTP body (IOBuf chain) 包装为 SerializedPage 调 queue_-&gt;enqueueLocked()，锁外唤醒消费者
-    └── 触发 acknowledgeResults()（或由下一次带新 sequence_ 的 GET 隐式确认）
+    ├── 读 X-Presto-Page-Next-Token: 1       → 更新本地 sequence_ = 1（用于下次拉取）
+    ├── 读 X-Presto-Buffer-Complete          → 若 true，向 queue_ 入队 nullptr（source end marker）
+    ├── 读 X-Presto-Buffer-Remaining-Bytes   → 填入 Response.remainingBytes 回传给 InMemoryExchangeClient
+    ├── 将 HTTP body (180 KB IOBuf chain) 包装为 SerializedPage 调 queue_-&gt;enqueueLocked()，锁外唤醒消费者
+    └── 触发 acknowledgeResults(dest=0, seq=1)（或由下一次带 sequence_=1 的 GET 隐式确认）
+    ↓
+上游全部读完（X-Presto-Buffer-Complete: true）
+    └── 发送 DELETE /v1/task/20270102_0001_00001.0.0/results/0 → 释放上游 DestinationBuffer[0]
 </code></pre>
 
 <p>网络出错时，<code>PrestoExchangeSource</code> 采用带 jitter 的指数退避重试（起始 100 ms、上限 10 s）；若持续失败超过 <code>exchangeMaxErrorDuration</code>，调用 <code>queue_-&gt;setError()</code> 将错误传播给下游 <code>Exchange</code> 算子并终止 Task。</p>
 
 <h3 id="exchange-operator">6.4 Exchange 算子反序列化</h3>
-<p><code>Exchange</code> 算子本身是轻量级消费端。因为第 4.2 节中 <code>Task::addSplitWithSequence()</code> 与 <code>Task::noMoreSplits()</code> 已经直接把上游 <code>remoteTaskId</code> 与结束信号转发给了 <code>splitsState.exchangeClient</code>，所以在 <code>Exchange::isBlocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Exchange.cpp#L123"><code>velox/exec/Exchange.cpp:123</code></a>）中：仅 <code>driverId == 0</code> 的 Driver 会顺带调用 <code>getSplits()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Exchange.cpp#L89"><code>Exchange.cpp:89</code></a>）从 <code>SplitsStore</code> 排空分片用于统计计数、split tracing 和 <code>splitsFinished()</code> 记账；所有 Driver 则并发调用 <code>exchangeClient_-&gt;next(driverId_, preferredOutputBatchBytes_, &amp;atEnd_, &amp;dataFuture)</code> 取页。若同时存在未就绪的 <code>splitFuture_</code> 与 <code>dataFuture</code>，则用 <code>folly::collectAny</code> 合并并返回 <code>kWaitForSplit</code>；一旦 <code>noMoreSplits_</code> 到达，则只等待 <code>dataFuture</code> 并返回 <code>kWaitForProducer</code>。</p>
+<p><code>Exchange</code> 算子本身是轻量级消费端。因为第 4.2 节中 <code>Task::addSplitWithSequence()</code> 与 <code>Task::noMoreSplits()</code> 已经直接把上游 <code>remoteTaskId</code> 与结束信号转发给了 <code>splitsState.exchangeClient</code>，所以在 <code>Exchange::isBlocked()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Exchange.cpp#L123"><code>velox/exec/Exchange.cpp:123</code></a>）中：仅 <code>driverId == 0</code> 的 Driver 会顺带调用 <code>getSplits()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Exchange.cpp#L89"><code>Exchange.cpp:89</code></a>）从 <code>SplitsStore</code> 排空分片用于统计计数、split tracing 和 <code>splitsFinished()</code> 记账；所有 Driver 则并发调用 <code>exchangeClient_-&gt;next(driverId_, preferredOutputBatchBytes_, &amp;atEnd_, &amp;dataFuture)</code> 取页。若同时存在未就绪的 <code>splitFuture_</code> 与 <code>dataFuture</code>，则用 <code>folly::collectAny</code> 合并并返回 <code>kWaitForSplit</code>；一旦 <code>noMoreSplits_</code> 到达，则只等待 <code>dataFuture</code> 并返回 <code>kWaitForProducer</code>。</p>
 
 <p>拿到 <code>currentPages_</code> 后，<code>Exchange::getOutput()</code> 按 serde 是否支持追加反序列化分成两条路径：</p>
 <ul>
-<li><strong>列式页（Presto serde）</strong>：<code>getOutputFromColumnarPages()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Exchange.cpp#L194"><code>Exchange.cpp:194</code></a>）逐页增量调用 <code>VectorSerde::deserialize()</code>，按动态估算的 <code>targetNumRows()</code>（基于 <code>preferred_output_batch_bytes</code>，默认 10 MB，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L545"><code>QueryConfig.h:545</code></a>，或显式 <code>exchange_output_batch_rows</code>）跨多个页拼接出规整的 <code>RowVector</code>，每耗尽一页立即释放其内存。</li>
-<li><strong>行式页（CompactRow / UnsafeRow serde）</strong>：<code>getOutputFromRowPages()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Exchange.cpp#L269"><code>Exchange.cpp:269</code></a>）先通过 <code>mergePages()</code> 将本批页的 <code>IOBuf</code> 拼接为连续流，再维护 <code>rowIterator_</code> 批量解码为 <code>RowVector</code>，直至流与迭代器都耗尽才释放 <code>mergedRowPage_</code>。</li>
+<li><strong>列式页（Presto serde）</strong>：<code>getOutputFromColumnarPages()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Exchange.cpp#L194"><code>Exchange.cpp:194</code></a>）逐页增量调用 <code>VectorSerde::deserialize()</code>，按动态估算的 <code>targetNumRows()</code>（基于 <code>preferred_output_batch_bytes</code>，默认 <strong>10 MB</strong>，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L543"><code>QueryConfig.h:543</code></a>，或显式 <code>exchange_output_batch_rows</code>）跨多个页拼接出规整的 <code>RowVector</code>，每耗尽一页立即释放其内存。</li>
+<li><strong>行式页（CompactRow / UnsafeRow serde）</strong>：<code>getOutputFromRowPages()</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Exchange.cpp#L269"><code>Exchange.cpp:269</code></a>）先通过 <code>mergePages()</code> 将本批页的 <code>IOBuf</code> 拼接为连续流，再维护 <code>rowIterator_</code> 批量解码为 <code>RowVector</code>，直至流与迭代器都耗尽才释放 <code>mergedRowPage_</code>。</li>
 </ul>
 
 <h3 id="tokens">6.5 可靠传输与协议辨析：HTTP Token / ACK 与 Split Sequence 对照</h3>
@@ -1253,7 +1304,7 @@ processDataResponse(response)
 <td><strong>Split Sequence</strong>（<code>sequenceId</code> / <code>maxSequenceId</code>）</td>
 <td>Coordinator → Worker 的输入工作投递</td>
 <td>按 <code>planNodeId</code> 维护单调水位；整批 <code>addSplitWithSequence</code> 后再调用 <code>setMaxSplitSequenceId</code> 抬升</td>
-<td>防止 Coordinator 重传同一批 split 导致重复扫描；不是无界已见集合，不处理任意乱序</td>
+<td>防止 Coordinator 重传同一批 split 导致重复扫描；不是无界已见集合，不处理任意跨批乱序</td>
 </tr>
 <tr>
 <td><strong>Exchange Token</strong>（<code>DestinationBuffer.sequence_</code> / <code>ExchangeSource.sequence_</code>）</td>
@@ -1270,7 +1321,7 @@ processDataResponse(response)
 </tbody>
 </table></div>
 
-<p>具体到 Exchange Token 的确认回收闭环：上游 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBuffer.cpp#L250"><code>DestinationBuffer::acknowledge()</code></a> 删除所有编号小于 <code>sequence</code> 的已缓存页并推进 <code>sequence_</code>（<code>OutputBuffer::getData()</code> 收到更大 <code>sequence</code> 时也会先执行这一步隐式 ACK，且允许乱序到达的旧 ACK 被安全忽略）。在 Prestissimo 侧，收到响应时要特别注意：<strong>空响应并不总携带 <code>X-Presto-Page-Next-Token</code></strong>，因此 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L341"><code>PrestoExchangeSource</code> 的 next token 处理</a> 专门检查 header 是否存在，避免缺失 header 时把 <code>sequence_</code> 误重置为 0；随后经由 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L405">入队与锁外通知</a> 与 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L489"><code>acknowledgeResults</code></a> 完成上游缓冲的及时回收。</p>
+<p>具体到 Exchange Token 的确认回收闭环：上游 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.cpp#L250"><code>DestinationBuffer::acknowledge()</code></a> 删除所有编号小于 <code>sequence</code> 的已缓存页并推进 <code>sequence_</code>（<code>OutputBuffer::getData()</code> 收到更大 <code>sequence</code> 时也会先执行这一步隐式 ACK，且允许乱序到达的旧 ACK 被安全忽略）。在 Prestissimo 侧，收到响应时要特别注意：<strong>空响应并不总携带 <code>X-Presto-Page-Next-Token</code></strong>，因此 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L341"><code>PrestoExchangeSource</code> 的 next token 处理</a> 专门检查 header 是否存在，避免缺失 header 时把 <code>sequence_</code> 误重置为 0；随后经由 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L405">入队与锁外通知</a> 与 <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L489"><code>acknowledgeResults</code></a> 完成上游缓冲的及时回收。</p>
 
 <p>把跨 Task 交换链路上的全部流控旋钮汇总如下：</p>
 
@@ -1285,17 +1336,17 @@ processDataResponse(response)
 <tbody>
 <tr>
 <td><code>PartitionedOutput</code> 序列化攒批</td>
-<td>按 <code>targetSizePct_</code>（70%~120%）随机阈值 flush 错峰</td>
+<td>按 <code>targetSizePct_</code>（70%–119%）随机阈值 flush 错峰</td>
 <td>单页上限 1 MB，总分区攒批受 <code>max_page_partitioning_buffer_size</code>（32 MB）约束</td>
 </tr>
 <tr>
 <td><code>OutputBuffer</code>（上游发送缓冲）</td>
-<td><code>bufferedBytes_ &gt;= maxSize_</code> 阻塞 producer；降到 <code>continueSize_</code>（90%）以下恢复</td>
+<td><code>bufferedBytes_ &gt;= maxSize_</code> 阻塞 producer；降到 <code>continueSize_</code>（90% = 28.8 MB）以下恢复</td>
 <td><code>max_output_buffer_size</code>（默认 32 MB）</td>
 </tr>
 <tr>
 <td><code>InMemoryExchangeClient</code> 拉取调度</td>
-<td>按 <code>maxQueuedBytes_ - totalBytes - totalPendingBytes_</code> 分配请求量，超大单页特例防死锁</td>
+<td>按 <code>maxQueuedBytes_ - totalBytes - totalPendingBytes_</code> 分配请求量，超大单页 out-of-band 特例防死锁</td>
 <td><code>exchange.max_buffer_size</code>（默认 32 MB）</td>
 </tr>
 <tr>
@@ -1306,8 +1357,8 @@ processDataResponse(response)
 </tbody>
 </table></div>
 
-<h2 id="design-tradeoffs">7. 集成边界的设计取舍、排查路线与源码索引</h2>
-<p>回看整条 Prestissimo ↔ Velox 集成链路，真正决定系统可维护性与可排查性的，并不是某一个算法技巧，而是<strong>控制流、数据流与资源归属三条路径被严格切分在了清晰的接口边界上</strong>。</p>
+<h2 id="design-tradeoffs">7. 沙漏下口：集成边界取舍、排障手册与双仓源码索引</h2>
+<p>回到沙漏下口重新审视整条 Prestissimo ↔ Velox 链路：所有的协议与水位最终都收拢回开篇那条物理主轴——把毫秒级跨网控制与 1–10 GB/s 网络传输隔离在清晰边界之外，把单机几十 GB/s 零拷贝留给进程内流水线，并用 32 MB 级有界缓冲与异步状态机锁住吞吐与内存。</p>
 
 <h3 id="tradeoffs-summary">7.1 五项核心设计取舍</h3>
 
@@ -1315,7 +1366,7 @@ processDataResponse(response)
 <thead>
 <tr>
 <th>设计选择</th>
-<th>换来的能力</th>
+<th>回扣物理主轴的收益</th>
 <th>付出的代价与协作约束</th>
 </tr>
 </thead>
@@ -1326,39 +1377,65 @@ processDataResponse(response)
 <td>必须维护显式计划转换层（<code>VeloxInteractiveQueryPlanConverter</code>）、配置映射与清晰的对象生命周期契约</td>
 </tr>
 <tr>
-<td><strong>Split 增量投递 + 批次水位去重</strong></td>
-<td>输入发现与算子执行重叠，无需等全部文件列举完再启动计算；水位仅需单个整数而非无界集合</td>
-<td>依赖宿主遵守整批添加后再推进水位的协议，且必须显式处理 <code>delayedNoMoreSplitsPlanNodes_</code> 与多级结束信号</td>
+<td><strong>Split 增量投递 + 8 B 批次水位去重</strong></td>
+<td>输入发现与算子执行重叠，消除无界哈希集堆内存与重复扫描</td>
+<td>依赖宿主遵守「整批添加后再 <code>setMaxSplitSequenceId</code>」协议，并显式处理 <code>delayedNoMoreSplitsPlanNodes_</code> 与两级结束信号</td>
 </tr>
 <tr>
 <td><strong>Local Exchange 与 Remote Exchange 分离实现</strong></td>
-<td>Task 内重分区跳过序列化与网络栈，低扇出下用 dictionary wrap 零拷贝；高扇出自动切入 Buffer 攒批</td>
-<td>需要单独处理字典包装导致的 retained memory 延长问题与均摊字节记账，并与远程交换保持一致的分区语义</td>
+<td>Task 内跳过序列化与网络栈，低扇出（&lt;33）零拷贝 Dictionary Wrap，高扇出（≥33）切入 64 KB 攒批解除 base buffer 钉死</td>
+<td>需要维护均摊字节记账（<code>perPartitionAmortizedSize</code>）与 <code>LocalExchangeVectorPool</code> 复用，并与远程交换保持一致分区语义</td>
 </tr>
 <tr>
-<td><strong>全链路异步 future 与带迟滞区背压</strong></td>
-<td>等待输入、网络或下游消费时归还线程，在途内存有界，90% 恢复水位抑制临界抖动</td>
-<td>取消与错误必须穿透每一个等待点、HTTP 回调和 <code>IOBuf</code> 引用，不能仅改一个 Task 状态位就假设外部引用已清空</td>
+<td><strong>全链路异步 future + 90% 迟滞区 + 70%–119% 错峰</strong></td>
+<td>等待输入、网络或下游消费时立即归还线程，在途内存有界，3.2 MB 迟滞窗口抑制临界线高频抖动</td>
+<td>取消与错误必须穿透每一个等待点、HTTP 长轮询回调和 <code>IOBuf</code> 引用，绝不能锁内 fulfill Promise 或使用内联执行器</td>
 </tr>
 <tr>
 <td><strong>QueryCtx 资源上下文与 Task 实例分离</strong></td>
-<td>同一 Worker 上同查询的多 Stage Task 共享内存根池、配置与线程池，便于单机查询级仲裁</td>
+<td>同一 Worker 上同查询的多 Stage Task 共享根内存池、配置与线程池，守住单机 <code>queryMaxMemoryPerNode</code> 红线</td>
 <td>共享上下文的存活期不能由单个 Task 的结束状态简单推断，须由宿主缓存与智能指针共同管理</td>
 </tr>
 </tbody>
 </table></div>
 
-<h3 id="troubleshooting-path">7.2 边界导向的故障排查路线</h3>
-<p>当线上出现查询卡死、长尾延迟或内存异常时，沿集成边界按四步取证比盲调参数有效得多：</p>
-<ol>
-<li><strong>先查宿主控制面（Coordinator / Prestissimo）</strong>：确认目标 <code>taskId</code>（含 attempt）是否已创建并启动，所有 source <code>planNodeId</code> 的 splits 是否已投递、<code>maxSequenceId</code> 是否因乱序异常跳高、以及 <code>noMoreSplits</code> 是否漏发或滞留在 <code>delayedNoMoreSplitsPlanNodes_</code>。</li>
-<li><strong>再查 Velox Task 阻塞点</strong>：查看当前 Driver 的 <code>BlockingReason</code>——若停在 <code>kWaitForSplit</code>，回到第 1 步查供给；若停在 <code>kWaitForJoinBuild</code>，检查同 Task 的 build pipeline 是否被其上游卡住；若停在 <code>kWaitForConsumer</code>，立刻转向局部或远程交换队列。</li>
-<li><strong>顺背压链反查消费端与传输层</strong>：对于远程 <code>kWaitForConsumer</code>，对照上游 <code>OutputBuffer</code> 的 <code>bufferedBytes_</code>、<code>sequence_</code> 与下游 <code>PrestoExchangeSource</code> 的重试日志和 ACK 进度，区分是下游消费慢、超大单页触发缓冲抖动，还是网络异常导致 <code>acknowledge</code> 未到达；切忌在输入或下游消费受限时盲目调大 <code>maxDrivers</code>，那只会进一步放大在途缓冲内存。</li>
-<li><strong>最后核对终止与资源回收边界</strong>：若 Task 已逻辑结束但内存或连接未释放，检查 <code>OutputBuffer</code> 是否仍在等待某个未调用 <code>deleteResults</code> 的 destination，以及 HTTP 响应 <code>IOBuf</code> 是否仍持有 <code>bufferReleaseFn_</code> 捕获的 <code>Task</code> 强引用。</li>
-</ol>
+<h3 id="troubleshooting-path">7.2 边界导向的线上排障决策表</h3>
+<p>当线上出现查询卡死、长尾延迟或内存不释放时，按以下四层边界逐项核对，比盲目调大 <code>maxDrivers</code> 有效得多：</p>
+
+<div class="tbl-wrap"><table>
+<thead>
+<tr>
+<th>线上症状</th>
+<th>首要观测信号与边界层</th>
+<th>高频根因与核查方向</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>查询停滞、CPU 接近 0%、Driver 停在 <code>kWaitForSplit</code></td>
+<td>Coordinator / Prestissimo 宿主控制面</td>
+<td>核对目标 <code>taskId</code>（含 attempt）是否已启动；检查 <code>maxSequenceId</code> 是否因非批次乱序异常跳高导致合法 split 被丢弃；排查 <code>noMoreSplits</code> 是否漏发或滞留在 <code>delayedNoMoreSplitsPlanNodes_</code></td>
+</tr>
+<tr>
+<td><code>HashProbe</code> 长期停在 <code>kWaitForJoinBuild</code></td>
+<td>Task 内跨 Pipeline 桥接（<code>HashJoinBridge</code>）</td>
+<td>切到同 Task 的 build pipeline 查其上游（通常是 build 侧 <code>Exchange</code> 在等上游 Stage，或某个 build peer 阻塞于 I/O / 缺 split 未能到达 barrier）</td>
+</tr>
+<tr>
+<td><code>LocalPartition</code> 或 <code>PartitionedOutput</code> 停在 <code>kWaitForConsumer</code></td>
+<td>本地 32 MB <code>LocalExchangeMemoryManager</code> 或远程 <code>OutputBuffer</code></td>
+<td>检查 <code>OutputBuffer.bufferedBytes_</code> 是否卡在 <code>32 MB</code>（未回落至 <code>28.8 MB</code>）；对照下游 <code>PrestoExchangeSource</code> 的 <code>sequence_</code>、重试日志与 ACK 进度；若是 Broadcast 模式，排查是否仅剩 1 个慢下游未 ACK 导致 <code>free.use_count() &gt; 1</code>；切忌此时盲调大 <code>maxDrivers</code></td>
+</tr>
+<tr>
+<td>Task 逻辑已结束但内存或连接未释放</td>
+<td>终止与异步回调引用边界</td>
+<td>核对 <code>OutputBuffer</code> 是否仍在等待某个未发送 <code>DELETE /results/{dest}</code>（<code>deleteResults</code>）的下游，以及 HTTP 异步发送队列中的 <code>IOBuf</code> 是否仍持有 <code>bufferReleaseFn_</code> 捕获的 <code>Task</code> 强引用</td>
+</tr>
+</tbody>
+</table></div>
 
 <h3 id="reading">7.3 源码阅读顺序、双仓索引与站内延伸</h3>
-<p>按请求进入与数据流动的主线，推荐按如下顺序通读双仓源码：<a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskResource.cpp#L388"><code>TaskResource</code></a> → <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/QueryContextManager.cpp#L176"><code>QueryContextManager</code></a> → <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskManager.cpp#L559"><code>TaskManager</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L400"><code>Velox Task</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPlanner.cpp#L418"><code>LocalPlanner</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L120"><code>LocalPartition / LocalExchange</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBuffer.cpp#L453"><code>OutputBuffer</code></a> → <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L158"><code>PrestoExchangeSource</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/InMemoryExchangeClient.cpp#L270"><code>InMemoryExchangeClient</code></a>。</p>
+<p>按请求进入与数据流动的主线，推荐按如下顺序通读双仓源码：<a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskResource.cpp#L388"><code>TaskResource</code></a> → <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/QueryContextManager.cpp#L176"><code>QueryContextManager</code></a> → <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/TaskManager.cpp#L559"><code>TaskManager</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L400"><code>Velox Task</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L418"><code>LocalPlanner</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L128"><code>LocalPartition / LocalExchange</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.cpp#L453"><code>OutputBuffer</code></a> → <a target="_blank" rel="noopener" href="https://github.com/prestodb/presto/blob/d621a736e77c247a273279f0ec98d05fd2a1f1f5/presto-native-execution/presto_cpp/main/PrestoExchangeSource.cpp#L158"><code>PrestoExchangeSource</code></a> → <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/InMemoryExchangeClient.cpp#L270"><code>InMemoryExchangeClient</code></a>。</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -1396,33 +1473,33 @@ processDataResponse(response)
 </tr>
 <tr>
 <td>QueryCtx 构造与默认配置项</td>
-<td>Velox (<code>05d349e1e5ed</code>)</td>
-<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryCtx.h#L136"><code>velox/core/QueryCtx.h</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/core/QueryConfig.h#L305"><code>velox/core/QueryConfig.h</code></a></td>
+<td>Velox (<code>c8cc57ab9602</code>)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryCtx.h#L136"><code>velox/core/QueryCtx.h</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/core/QueryConfig.h#L303"><code>velox/core/QueryConfig.h</code></a></td>
 </tr>
 <tr>
 <td>Task 创建、启动、split 水位与远程转发</td>
-<td>Velox (<code>05d349e1e5ed</code>)</td>
-<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.h#L79"><code>velox/exec/Task.h</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Task.cpp#L1917"><code>velox/exec/Task.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/TaskStructs.h#L85"><code>velox/exec/TaskStructs.h</code></a></td>
+<td>Velox (<code>c8cc57ab9602</code>)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.h#L79"><code>velox/exec/Task.h</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Task.cpp#L1924"><code>velox/exec/Task.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/TaskStructs.h#L85"><code>velox/exec/TaskStructs.h</code></a></td>
 </tr>
 <tr>
 <td>Pipeline 切分与并行度计算</td>
-<td>Velox (<code>05d349e1e5ed</code>)</td>
-<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPlanner.cpp#L127"><code>velox/exec/LocalPlanner.cpp</code></a></td>
+<td>Velox (<code>c8cc57ab9602</code>)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPlanner.cpp#L127"><code>velox/exec/LocalPlanner.cpp</code></a></td>
 </tr>
 <tr>
 <td>Task 内重分区与共享背压队列</td>
-<td>Velox (<code>05d349e1e5ed</code>)</td>
-<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.h#L25"><code>velox/exec/LocalPartition.h</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/LocalPartition.cpp#L32"><code>velox/exec/LocalPartition.cpp</code></a></td>
+<td>Velox (<code>c8cc57ab9602</code>)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.h#L25"><code>velox/exec/LocalPartition.h</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/LocalPartition.cpp#L32"><code>velox/exec/LocalPartition.cpp</code></a></td>
 </tr>
 <tr>
 <td>上游序列化输出与 OutputBuffer</td>
-<td>Velox (<code>05d349e1e5ed</code>)</td>
-<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/PartitionedOutput.cpp#L45"><code>velox/exec/PartitionedOutput.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBuffer.cpp#L250"><code>velox/exec/OutputBuffer.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/OutputBufferManager.h#L66"><code>OutputBufferManager.h</code></a></td>
+<td>Velox (<code>c8cc57ab9602</code>)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/PartitionedOutput.cpp#L45"><code>velox/exec/PartitionedOutput.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBuffer.cpp#L250"><code>velox/exec/OutputBuffer.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/OutputBufferManager.h#L66"><code>OutputBufferManager.h</code></a></td>
 </tr>
 <tr>
 <td>下游拉取调度、页队列与反序列化算子</td>
-<td>Velox (<code>05d349e1e5ed</code>)</td>
-<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/InMemoryExchangeClient.cpp#L139"><code>velox/exec/InMemoryExchangeClient.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ExchangeQueue.cpp#L44"><code>ExchangeQueue.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/ExchangeSource.h#L23"><code>ExchangeSource.h</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/exec/Exchange.cpp#L123"><code>Exchange.cpp</code></a></td>
+<td>Velox (<code>c8cc57ab9602</code>)</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/InMemoryExchangeClient.cpp#L139"><code>velox/exec/InMemoryExchangeClient.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/ExchangeQueue.cpp#L44"><code>ExchangeQueue.cpp</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/ExchangeSource.h#L23"><code>ExchangeSource.h</code></a>、<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/c8cc57ab9602f52beba138013713105e274beb70/velox/exec/Exchange.cpp#L123"><code>Exchange.cpp</code></a></td>
 </tr>
 </tbody>
 </table></div>
@@ -1462,7 +1539,7 @@ processDataResponse(response)
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-overview"><span class="toc-number">1.</span> <span class="toc-text">1. 分布式 Query 与单机 Velox Task 的职责边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#host-vs-velox"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 Presto 宿主与 Velox 执行库的切分</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#hierarchy-and-parallelism"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 六层执行对象与三个并行尺度</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#fragment-vs-split"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 PlanFragment 与 Split 的协议分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#end-to-end-flow"><span class="toc-number">2.</span> <span class="toc-text">2. 一条 Join + Agg 查询跨 3 个 Worker 的端到端流转</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#concrete-query-walkthrough"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 具体查询的跨节点数据流与控制流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lifecycle"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 背压传播、多级完成条件与取消收束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#worker-control-plane"><span class="toc-number">3.</span> <span class="toc-text">3. Worker 控制面：HTTP 请求 → QueryCtx 复用 → Plan 转换 → PrestoTask 启动</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#request"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 HTTP 端点与 Task 更新入口（TaskResource）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#queryctx"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 QueryContextManager 与 Query 级资源共享边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#plan-conversion"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 Plan Fragment 转换（VeloxInteractiveQueryPlanConverter）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#task-manager-start"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 TaskManager 与 PrestoTask 启动</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#split-delivery-protocol"><span class="toc-number">4.</span> <span class="toc-text">4. 输入供给协议：Split 增量投递、批次水位去重与两级结束信号</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#splits"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 宿主接收、合并与协议转换</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#split-watermark"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 批次水位去重：addSplitWithSequence 与 setMaxSplitSequenceId</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#splits-state-and-store"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 SplitsState &#x2F; SplitsStore 两层结构与 ungrouped &#x2F; grouped 统一模型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#get-split-and-no-more"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 Source 领取、两级结束信号与 delayedNoMoreSplitsPlanNodes_</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#local-exchange"><span class="toc-number">5.</span> <span class="toc-text">5. Task 内零拷贝重分区：LocalPartition &#x2F; LocalExchange</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#local"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 定位与整体拓扑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-memory-and-pool"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 共享背压与对象复用：LocalExchangeMemoryManager 与 LocalExchangeVectorPool</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-exchange-queue"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 LocalExchangeQueue 的生命周期与 Barrier Drain</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-partition-strategies"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 LocalPartition 两种分区路径与 LocalExchange 消费</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#remote-exchange"><span class="toc-number">6.</span> <span class="toc-text">6. 跨 Task 网络交换：PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#exchange"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 三段式架构与可插拔传输边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#upstream-output-buffer"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 上游序列化与缓冲：PartitionedOutput 与 OutputBuffer</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#downstream-client-queue"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 下游拉取调度与本地队列：InMemoryExchangeClient、ExchangeQueue 与 PrestoExchangeSource</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#exchange-operator"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 Exchange 算子反序列化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tokens"><span class="toc-number">6.5.</span> <span class="toc-text">6.5 可靠传输与协议辨析：HTTP Token &#x2F; ACK 与 Split Sequence 对照</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 集成边界的设计取舍、排查路线与源码索引</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-summary"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 五项核心设计取舍</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting-path"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 边界导向的故障排查路线</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#reading"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 源码阅读顺序、双仓索引与站内延伸</span></a></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#scope-overview"><span class="toc-number">1.</span> <span class="toc-text">1. 沙漏上口：分布式 Query 与单机 Velox Task 边界及追踪样例</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#host-vs-velox"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 Presto 宿主与 Velox 执行库的切分</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#hierarchy-and-parallelism"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 六层执行对象与三个并行尺度</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#fragment-vs-split"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 PlanFragment 与 Split 的协议分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#end-to-end-flow"><span class="toc-number">2.</span> <span class="toc-text">2. 一条 Join + Agg 查询跨 3 个 Worker 的端到端流转</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#concrete-query-walkthrough"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 具体查询的跨节点数据流与控制流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#lifecycle"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 背压传播、多级完成条件与取消收束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#worker-control-plane"><span class="toc-number">3.</span> <span class="toc-text">3. Worker 控制面：HTTP 请求 → QueryCtx 复用 → Plan 转换 → PrestoTask 启动</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#request"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 HTTP 端点与 Task 更新入口（TaskResource）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#queryctx"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 QueryContextManager 与 Query 级资源共享边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#plan-conversion"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 Plan Fragment 转换（VeloxInteractiveQueryPlanConverter）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#task-manager-start"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 TaskManager 与 PrestoTask 启动</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#split-delivery-protocol"><span class="toc-number">4.</span> <span class="toc-text">4. 输入供给协议：Split 增量投递、批次水位去重与两级结束信号</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#splits"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 宿主接收、合并与协议转换</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#split-watermark"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 批次水位去重：addSplitWithSequence 与 setMaxSplitSequenceId</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#splits-state-and-store"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 SplitsState &#x2F; SplitsStore 两层结构与 ungrouped &#x2F; grouped 统一模型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#get-split-and-no-more"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 Source 领取、两级结束信号与 delayedNoMoreSplitsPlanNodes_</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#local-exchange"><span class="toc-number">5.</span> <span class="toc-text">5. Task 内零拷贝重分区：LocalPartition &#x2F; LocalExchange</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#local"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 定位与整体拓扑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-memory-and-pool"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 共享背压与对象复用：LocalExchangeMemoryManager 与 LocalExchangeVectorPool</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-exchange-queue"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 LocalExchangeQueue 的生命周期与 Barrier Drain</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#local-partition-strategies"><span class="toc-number">5.4.</span> <span class="toc-text">5.4 LocalPartition 两种分区路径与 LocalExchange 消费</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#remote-exchange"><span class="toc-number">6.</span> <span class="toc-text">6. 跨 Task 网络交换：PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#exchange"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 三段式架构与可插拔传输边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#upstream-output-buffer"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 上游序列化与缓冲：PartitionedOutput 与 OutputBuffer</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#downstream-client-queue"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 下游拉取调度与本地队列：InMemoryExchangeClient、ExchangeQueue 与 PrestoExchangeSource</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#exchange-operator"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 Exchange 算子反序列化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tokens"><span class="toc-number">6.5.</span> <span class="toc-text">6.5 可靠传输与协议辨析：HTTP Token &#x2F; ACK 与 Split Sequence 对照</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs"><span class="toc-number">7.</span> <span class="toc-text">7. 沙漏下口：集成边界取舍、排障手册与双仓源码索引</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#tradeoffs-summary"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 五项核心设计取舍</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#troubleshooting-path"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 边界导向的线上排障决策表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#reading"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 源码阅读顺序、双仓索引与站内延伸</span></a></li></ol></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">
@@ -1497,24 +1574,34 @@ article.post .velox-review .tbl-wrap &gt; table { display: table; width: 100%; m
 .velox-detailed .tbl-wrap th { min-width: 120px; white-space: normal; word-break: normal; vertical-align: top; }
 .velox-detailed .detail-reading-note { margin: 1.35rem 0; padding: .95rem 1.15rem; background: #f7f2ea; border-left: 3px solid #7f95a6; color: #4f4b45; line-height: 1.8; }
 .velox-detailed .detail-reading-note p { margin: .35rem 0; }
+.velox-detailed .detail-example-box { margin: 1.25rem 0 1.6rem; padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758a; line-height: 1.8; }
+.velox-detailed .detail-example-box p { margin: .35rem 0; }
 .velox-detailed .detail-source-note { color: #55514b; background: #faf7f1; padding: .85rem 1rem; line-height: 1.8; margin: 1.2rem 0; border-left: 2px solid #d6d3cc; }
 .velox-detailed .detail-code-label { color: #777169; font-size: .8rem; margin: 1.25rem 0 .4rem; }
 .velox-detailed pre { max-width: 100%; overflow-x: auto; }
 .velox-detailed code { overflow-wrap: anywhere; }
 .velox-detailed pre code { overflow-wrap: normal; }
 .velox-detailed .detail-trace { font-size: .82rem; line-height: 1.65; }
+.velox-detailed .legacy-anchor { display: block; height: 0; scroll-margin-top: 84px; }
 @media (max-width: 720px) { .velox-review .velox-toc ol { columns: 1; } }
 @media print { .velox-review .diagram-scroll img, article.post .velox-review .tbl-wrap &gt; table { min-width: 0; } }
 &lt;/style&gt;
 
 &lt;div class=&#34;post-body velox-review velox-detailed&#34;&gt;
-&lt;p&gt;在 Presto 原生 Worker（Prestissimo）中，一次分布式查询并不会先进入某个跨节点的「Velox Query 对象」再统一执行。Coordinator 把查询按 shuffle 边界切分成多个 Stage，持续通过 HTTP 向参与计算的 Worker 发送 Task 更新；Worker 侧负责转换 PlanFragment、按 &lt;code&gt;queryId&lt;/code&gt; 复用本地 &lt;code&gt;QueryCtx&lt;/code&gt; 与内存池、创建并启动 Velox &lt;code&gt;Task&lt;/code&gt;，随后增量投递 split；实际行数据则分别沿着 Task 内零拷贝重分区（&lt;code&gt;LocalPartition&lt;/code&gt; / &lt;code&gt;LocalExchange&lt;/code&gt;）与跨 Task 流式 HTTP 交换（&lt;code&gt;PartitionedOutput&lt;/code&gt; ↔ &lt;code&gt;PrestoExchangeSource&lt;/code&gt; ↔ &lt;code&gt;Exchange&lt;/code&gt;）两条数据面路径流动。&lt;/p&gt;
+&lt;p&gt;在分布式分析引擎中，当 Presto 原生 Worker（Prestissimo）把多台机器编织成一张执行图时，系统同时跨越着两套相差一个数量级以上的物理介质：一边是 &lt;strong&gt;Coordinator HTTP 控制面 RTT（0.5–5 ms）与跨节点 &lt;code&gt;SerializedPage&lt;/code&gt; 序列化/反序列化 + TCP 网卡带宽（1–10 GB/s）&lt;/strong&gt;，另一边是&lt;strong&gt;单进程多核之间 &lt;code&gt;RowVectorPtr&lt;/code&gt; 零拷贝指针移交与内存子系统吞吐（数十至上百 GB/s DRAM 带宽）&lt;/strong&gt;。更苛刻的是，这两条数据通道都运行在&lt;strong&gt;严格有界的单机缓冲水位&lt;/strong&gt;之下——本地交换缓冲上限默认 &lt;code&gt;max_local_exchange_buffer_size = 32 MB&lt;/code&gt;，跨节点分区攒批上限 &lt;code&gt;max_page_partitioning_buffer_size = 32 MB&lt;/code&gt;，发送端 &lt;code&gt;OutputBuffer&lt;/code&gt; 上限 &lt;code&gt;32 MB&lt;/code&gt;（带 &lt;code&gt;90% continueSize_ = 28.8 MB&lt;/code&gt; 迟滞恢复水位），接收端 &lt;code&gt;ExchangeQueue&lt;/code&gt; 上限同样锚定在 &lt;code&gt;32 MB&lt;/code&gt;。&lt;/p&gt;
 
-&lt;p&gt;本文聚焦&lt;strong&gt;Presto 原生 Worker 集成 Velox 的控制面与数据面协议&lt;/strong&gt;，讲清楚宿主 Worker 与 Velox 执行库的职责切分、HTTP 请求如何转化为可执行的 &lt;code&gt;Task&lt;/code&gt;、split 增量投递与去重水位如何工作，以及 Task 内外两套数据交换与流控协议如何配合。单机 &lt;code&gt;Task&lt;/code&gt; / &lt;code&gt;Driver&lt;/code&gt; 的调度状态机、跨 pipeline 的 HashJoin 与 spill 协议、内存池与仲裁回收细节分别落在站内专文：&lt;a href=&#34;/2026/03/13/velox-task-driver/&#34;&gt;Velox Task &amp;amp; Driver&lt;/a&gt;、&lt;a href=&#34;/2025/10/23/velox-join/&#34;&gt;Velox HashJoin&lt;/a&gt; 与 &lt;a href=&#34;/2026/03/02/velox-memory-pool-arbitration/&#34;&gt;Velox Memory Pool and Arbitrator&lt;/a&gt;。&lt;/p&gt;
+&lt;p&gt;由此立住 Presto Native Worker 集成 Velox 的&lt;strong&gt;唯一物理主轴&lt;/strong&gt;：&lt;strong&gt;如何把“毫秒级跨网控制与 1–10 GB/s 网络序列化传输”和“微秒级单机几十 GB/s 零拷贝内存交换”严密解耦在清晰边界上，并在 32 MB 级有界内存里维持无死锁、无抖动、可幂等重试的端到端流控&lt;/strong&gt;。整套集成协议并不是零散类的拼接，而是这条物理主轴的三项必然推论：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;控制面增量解耦&lt;/strong&gt;：把静态 &lt;code&gt;PlanFragment&lt;/code&gt; 与动态 &lt;code&gt;Split&lt;/code&gt; 从协议层拆开，按 &lt;code&gt;queryId&lt;/code&gt; 在 Worker 进程内复用本地 &lt;code&gt;QueryCtx&lt;/code&gt; 与根内存池，并用单整数 &lt;code&gt;sequenceId&lt;/code&gt; 水位承载 Coordinator 的 HTTP 增量投递与重传幂等，避免毫秒级控制面更新反过来拖慢微秒级数据面。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;数据面按进程边界双轨分层&lt;/strong&gt;：同 Task 跨 Pipeline 走 &lt;code&gt;LocalPartition&lt;/code&gt; / &lt;code&gt;LocalExchange&lt;/code&gt; 共享内存零拷贝移交（高扇出自动切入 64 KB/分区攒批以防字典钉死整块 base buffer）；跨 Task 无论是否同机都走 &lt;code&gt;PartitionedOutput ↔ PrestoExchangeSource ↔ Exchange&lt;/code&gt; 显式序列化与 HTTP 拉取，杜绝共享指针跨生命周期泄露。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;有界水位的异步反压与状态机闭环&lt;/strong&gt;：所有阻塞点一律释放执行线程、锁外 fulfill &lt;code&gt;ContinuePromise&lt;/code&gt;，并用 &lt;code&gt;90%&lt;/code&gt; 迟滞区、&lt;code&gt;70%–120%&lt;/code&gt; 随机 flush 错峰、自适应唤醒门槛与 &lt;code&gt;GET → acknowledge → DELETE&lt;/code&gt; 协议收束整条跨节点生命周期。&lt;/li&gt;
+&lt;/ul&gt;
+
+&lt;p&gt;本文采用&lt;strong&gt;沙漏结构（Hourglass E2E）&lt;/strong&gt;，聚焦&lt;strong&gt;Presto 原生 Worker 集成 Velox 的控制面与数据面协议&lt;/strong&gt;。单机 &lt;code&gt;Task&lt;/code&gt; / &lt;code&gt;Driver&lt;/code&gt; 的调度状态机、跨 pipeline 的 HashJoin 与 spill 协议、内存池与仲裁回收细节分别落在站内专文：&lt;a href=&#34;/2026/03/13/velox-task-driver/&#34;&gt;Velox Task &amp;amp; Driver&lt;/a&gt;、&lt;a href=&#34;/2025/10/23/velox-join/&#34;&gt;Velox HashJoin&lt;/a&gt; 与 &lt;a href=&#34;/2026/03/02/velox-memory-pool-arbitration/&#34;&gt;Velox Memory Pool and Arbitrator&lt;/a&gt;。&lt;/p&gt;
 
 &lt;div class=&#34;detail-reading-note&#34;&gt;
-&lt;p&gt;&lt;strong&gt;双仓源码基线与阅读说明&lt;/strong&gt;：本文涉及两个独立代码仓库，接口归属在正文中明确区分。Velox 侧实现核对于 2026-12-10 的 &lt;code&gt;facebookincubator/velox&lt;/code&gt; &lt;code&gt;main&lt;/code&gt; 分支 commit &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae&#34;&gt;&lt;code&gt;05d349e1e5ed&lt;/code&gt;&lt;/a&gt;；Presto 原生 Worker（Prestissimo）侧宿主集成代码核对于 &lt;code&gt;prestodb/presto&lt;/code&gt; commit &lt;a href=&#34;https://github.com/prestodb/presto/tree/d621a736e77c247a273279f0ec98d05fd2a1f1f5&#34;&gt;&lt;code&gt;d621a736e77c&lt;/code&gt;&lt;/a&gt;。两者是独立源码快照，不宣称它们组成了经过联合构建验证的发行版本。&lt;/p&gt;
-&lt;p&gt;正文重点剖析常规 interactive、流式 HTTP exchange 路径。代码块均标明「验证源码摘录」或「流程示意」；流程示意省略统计、异常包装与非主线分支，不可作为独立程序编译。文中的示例查询与教学输入用于解释控制流与状态变化，未启动 Presto 集群执行或作为性能基准运行。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;双仓源码基线与阅读说明&lt;/strong&gt;：本文涉及两个独立代码仓库，接口归属在正文中明确区分。Velox 侧实现核对于 &lt;code&gt;facebookincubator/velox&lt;/code&gt; &lt;code&gt;origin/main&lt;/code&gt; commit &lt;a href=&#34;https://github.com/facebookincubator/velox/tree/c8cc57ab9602f52beba138013713105e274beb70&#34;&gt;&lt;code&gt;c8cc57ab9602&lt;/code&gt;&lt;/a&gt;；Presto 原生 Worker（Prestissimo）侧宿主集成代码核对于 &lt;code&gt;prestodb/presto&lt;/code&gt; commit &lt;a href=&#34;https://github.com/prestodb/presto/tree/d621a736e77c247a273279f0ec98d05fd2a1f1f5&#34;&gt;&lt;code&gt;d621a736e77c&lt;/code&gt;&lt;/a&gt;。两者是独立源码快照，不宣称它们组成了经过联合构建验证的发行版本。&lt;/p&gt;
+&lt;p&gt;正文重点剖析常规 interactive、流式 HTTP exchange 路径。每章关键机制均遵循「问题场景 → 朴素解反例 → 字节/水位/RPC 算账 → 真实解法与边界」的因果顺序展开，再附 10–25 行热路径验证源码锚点。流程示意省略统计、异常包装与非主线分支，不可作为独立程序编译；文中追踪样例用于解释状态演进与数量级推算，未作为集群性能基准运行。&lt;/p&gt;
 &lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
   <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2024/07/30/velox-query/&t=Velox Query In the Presto Worker"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
 </ul>
@@ -1540,7 +1627,7 @@ article.post .velox-review .tbl-wrap &gt; table { display: table; width: 100%; m
     Copyright &copy;
     
     
-    2017-2026
+    2017-2027
     duanmeng
   </div>
   <div class="footer-right">

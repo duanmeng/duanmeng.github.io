@@ -17,7 +17,7 @@
 <meta property="og:image" content="https://duanmeng.github.io/images/simd-in-velox-filter/probe.svg">
 <meta property="og:image" content="https://duanmeng.github.io/images/simd-in-velox-filter/wrap.svg">
 <meta property="article:published_time" content="2023-08-19T02:18:09.000Z">
-<meta property="article:modified_time" content="2026-12-11T16:00:00.000Z">
+<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
 <meta property="article:author" content="duanmeng">
 <meta property="article:tag" content="velox">
 <meta property="article:tag" content="vectorized">
@@ -101,7 +101,7 @@
 
     </div>
     <div id="toc">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#entry-and-role"><span class="toc-number">1.</span> <span class="toc-text">1. 定位与调用入口</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#filter-family-role"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 在 common::Filter 家族中的位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#factory-selection"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 工厂 createBigintValuesFilter 的表示选择</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-hot-loop"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 扫描热循环入口与 testNull 的边界分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#four-lane-end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 端到端 4-lane 演练</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#table-layout-and-invariants"><span class="toc-number">3.</span> <span class="toc-text">3. 表布局与不变量</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#low-load-factor"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 低装载率公式与高频 miss 假设</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#unsigned-mul-hash"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 无符号乘法哈希与 2 的幂掩码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-and-sorted-values"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 kEmptyMarker 哨兵与排序后的 values_</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tail-padding-invariant"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 表尾 4 个 padding 为什么复制末槽而非表头</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#two-phase-simd-probe"><span class="toc-number">4.</span> <span class="toc-text">4. 两阶段 SIMD 探测逐行拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-range-and-fallback"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 范围早退与哨兵回退（L1279–L1286）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-first-gather"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 第一阶段：首槽 maskGather 与 unresolved 切分（L1287–L1304）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-collision-loop"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 第二阶段：对齐落盘、连续加载与回绕（L1305–L1335）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-mixed-batch-boundary"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 05d349e1e 实查：混合 batch 含 kEmptyMarker 的边界缺陷</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#xsimd-to-avx2-and-width-bounds"><span class="toc-number">5.</span> <span class="toc-text">5. xsimd 到 AVX2 指令映射与多宽度 &#x2F; 跨架构边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#avx2-instruction-mapping"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 AVX2 指令映射、寄存器 lane 语义与微架构代价</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#int32-and-int16-overloads"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 int32 拆半扩展与 int16 标量回退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cross-arch-and-avx512-constraint"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 跨架构行为与 kPaddingElements &#x3D; 4 对 AVX-512 的真实约束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs-and-validation"><span class="toc-number">6.</span> <span class="toc-text">6. 设计取舍与基准验证框架</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#representation-tradeoffs"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 Bitmask vs HashTable vs BloomFilter 的表示边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cache-and-hitrate-inflection"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Cache 驻留与命中率 &#x2F; 冲突率拐点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#test-and-benchmark-framework"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 FilterTest &#x2F; FilterBenchmark 覆盖维度与审视</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#further-reading"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 站内延伸阅读与参考资料</span></a></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#entry-and-role"><span class="toc-number">1.</span> <span class="toc-text">1. 定位与调用入口：先选表示，再去虚化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#filter-family-role"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 在 common::Filter 家族中的位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#factory-selection"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 工厂 createBigintValuesFilter 的表示选择</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-hot-loop"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 扫描热循环入口、ScanSpec 集成与 testNull 边界分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#four-lane-end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 沙漏顶端：贯穿全文的 4-lane 追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#table-layout-and-invariants"><span class="toc-number">3.</span> <span class="toc-text">3. 表布局与不变量：装载率、乘法哈希、哨兵与 4 槽尾填充</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#low-load-factor"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 低装载率公式与高频 miss 假设</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#unsigned-mul-hash"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 无符号乘法哈希与 2 的幂掩码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-and-sorted-values"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 kEmptyMarker 哨兵撤离与排序后的 values_</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tail-padding-invariant"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 表尾 4 个 padding 为什么复制末槽而非表头</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#two-phase-simd-probe"><span class="toc-number">4.</span> <span class="toc-text">4. 两阶段 SIMD 探测逐行拆解与哨兵混合批缺陷</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-range-and-fallback"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 范围早退与哨兵回退（L1279–L1286）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-first-gather"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 第一阶段：首槽 maskGather 与 unresolved 切分（L1287–L1304）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-collision-loop"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 第二阶段：对齐落盘、连续加载与回绕（L1305–L1335）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-mixed-batch-boundary"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 05d349e1e 实查：混合 batch 含 kEmptyMarker 的边界缺陷</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#xsimd-to-avx2-and-width-bounds"><span class="toc-number">5.</span> <span class="toc-text">5. xsimd 到 AVX2 指令映射与多宽度 &#x2F; 跨架构边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#avx2-instruction-mapping"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 AVX2 指令映射、寄存器 lane 语义与微架构代价</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#int32-and-int16-overloads"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 int32 拆半扩展与 int16 标量回退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cross-arch-and-avx512-constraint"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 跨架构行为与 kPaddingElements &#x3D; 4 对 AVX-512 的真实约束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs-and-validation"><span class="toc-number">6.</span> <span class="toc-text">6. 设计取舍、缓存层级拐点与基准验证框架</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#representation-tradeoffs"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 Bitmask vs HashTable vs BloomFilter 的表示边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cache-and-hitrate-inflection"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Cache 驻留与命中率 &#x2F; 冲突率拐点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#test-and-benchmark-framework"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 FilterTest &#x2F; FilterBenchmark 覆盖维度与审视</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#further-reading"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 站内延伸阅读与参考资料</span></a></li></ol></li></ol>
     </div>
   </span>
 </div>
@@ -213,6 +213,7 @@ article.post .simd-filter-article .tbl-wrap > table { display: table; width: 100
 .simd-filter-article code { overflow-wrap: anywhere; }
 .simd-filter-article pre code { overflow-wrap: normal; }
 .simd-filter-article .detail-reading-note { padding: .95rem 1.15rem; background: #f7f2ea; border-left: 3px solid #c9bfb0; line-height: 1.8; margin: 1.2rem 0 1.6rem; }
+.simd-filter-article .detail-example-box { padding: 1rem 1.2rem; background: #f4f7fa; border-left: 3px solid #58758A; line-height: 1.8; margin: 1.25rem 0 1.6rem; }
 .simd-filter-article .detail-callout { padding: .9rem 1.1rem; background: #faf7f1; border-left: 3px solid #8d76b7; line-height: 1.8; margin: 1.4rem 0; }
 .simd-filter-article .detail-code-label { color: #777169; font-size: .82rem; margin: 1.2rem 0 .35rem; }
 .simd-filter-article .detail-trace { font-size: .84rem; line-height: 1.65; }
@@ -224,27 +225,33 @@ article.post .simd-filter-article .tbl-wrap > table { display: table; width: 100
 
 <div class="post-body simd-filter-article">
 
-<p><code>BigintValuesUsingHashTable</code> 是 Velox 扫描下推过滤器 <code>common::Filter</code> 的核心子类之一，专门处理<strong>大值域、稀疏分布的整数 <code>IN-list</code> 精确成员测试</strong>。它的批量探测方法 <code>testValues</code> 采用一种少见但非常干净的两阶段 SIMD 切换：第一阶段让向量寄存器的每个 lane 各自查询一个输入键的首槽（跨查询并行，使用带掩码的 <code>maskGather</code>）；遇到哈希冲突后，第二阶段改为逐个取出未决键，把单个键广播到整个向量寄存器，再用非对齐连续加载一次性比对多个相邻槽位（单查询多候选并行）。两阶段复用同一套寄存器宽度，但 lane 的语义完全反转。</p>
+<p>在现代列存分析引擎的扫描热循环里，执行一条 <code>WHERE id IN (k1, ..., kM)</code> 大值域稀疏整数过滤，CPU 面对的是一道尖锐的硬件剪刀差：一条 AVX2 256-bit 向量比较指令（<code>vpcmpeqq</code>）只需要 <strong>1 个时钟周期</strong>，而一次跌穿 L1/L2 缓存的指针追链（pointer chasing）要耗掉 <strong>40–200 个时钟周期</strong>，一次由变长冲突链触发的分支预测失败（branch misprediction）则要冲刷 14–19 级流水线、白白烧掉 <strong>15–20 个时钟周期</strong>。</p>
 
-<p class="detail-reading-note"><strong>源码基准与阅读约定</strong>：本文全部类定义、调用链、行号与源码链接统一核对并固定至 Velox <code>main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae"><code>05d349e1e5ed</code></a>（2026-12-10）。标明“源码摘录”的代码段直接取自该提交（仅省略外围声明或无关成员）；标明“流程示意”的片段用于归纳状态转移；正文以 AVX2（256 位寄存器、4 个 <code>int64_t</code> lane）为主线展开，并在第 5 章讨论 SSE2、NEON 与 AVX-512 边界。本文基于源码与测试用例核对，未在当前环境编译运行 Velox 基准测试。</p>
+<p>先用两个朴素反例把账算清楚。反例一：直接拿 <code>std::unordered_set&lt;int64_t&gt;</code> 存 1,000 个稀疏 64 位 ID，桶指针数组 + 1,000 个独立堆分配链表节点散落在 40–64 KiB 以上的非连续堆内存里，每查一行都要经过“算哈希 → 读桶头指针 → 跳转链表节点 → 分支判断空/相等/继续追链”，指针依赖与不可预测分支直接把乱序执行窗口锁死。反例二：改用稠密位图（<code>BigintValuesUsingBitmask</code>）以 <code>value - min_</code> 直接寻址，一旦集合里混进一个跨度为 <code>10⁹</code> 的离群值，位图体积立刻膨胀到 <strong>125 MiB</strong>，不仅一举打穿 L3 缓存，当 <code>max - min</code> 超出 <code>int64_t</code> 范围时连差值本身都会有符号溢出。</p>
+
+<p>Velox 的扫描下推过滤器 <code>BigintValuesUsingHashTable</code> 沿着<strong>“消除指针追链与分支误预测 + 把工作集压进 L1/L2 + 两阶段反转 SIMD lane 语义”</strong>这一条唯一物理主轴，派生出三层咬合设计：<strong>① 紧凑开放寻址平铺布局</strong>（把 64 位整数直接拍平进低装载率 <code>20%–40%</code> 的连续数组，用魔数哨兵 <code>kEmptyMarker</code> 省掉占用位图，并在表尾追加 4 槽末槽副本支持无界向量加载）；<strong>② 第一阶段跨查询并行（Cross-Query SIMD）</strong>（AVX2 4 条 lane 各自独立查一个输入键的首槽，先做 <code>[min_, max_]</code> 范围早退，再用带掩码的 <code>maskGather</code> 一次性把越界、首槽命中与首槽遇空全部无分支收尾）；<strong>③ 第二阶段 lane 语义反转（Single-Query Multi-Slot SIMD）</strong>（仅对发生哈希冲突的未决键，把单个键广播到全部 4 条 lane，用非对齐连续加载 <code>load_unaligned</code> 一次比对 4 个相邻槽位）。两阶段共用同一套 256-bit 寄存器宽度，但 lane 的物理角色彻底反转。</p>
+
+<p class="detail-reading-note"><strong>源码基准与沙漏阅读说明</strong>：本文全部类定义、调用链、行号、常量与源码链接统一核对并固定至 Velox <code>main</code> 提交 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/tree/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae"><code>05d349e1e5ed</code></a>（2026-12-10）。本文采用<strong>沙漏结构</strong>：第 1–2 章先立住扫描下推调用链心智骨架，并锁定一条<strong>贯穿全文的 4-lane 追踪样例</strong>；第 3–5 章沿物理主轴逐层下钻开放寻址布局不变量、两阶段 SIMD 位掩码状态转移与 AVX2/SSE2/NEON/AVX-512 跨架构边界；第 6 章回到存储层表示权衡、缓存层级拐点与基准审计。标明“源码摘录”的代码段直接取自该提交（仅省略外围声明）；本文基于源码与测试用例核对，未在当前环境编译运行 Velox 基准测试。</p>
 
 <nav class="sf-toc" aria-label="文章目录">
   <div class="sf-toc-title">目录</div>
   <ol>
-    <li><a href="#entry-and-role">定位与调用入口</a></li>
-    <li><a href="#four-lane-end-to-end">端到端 4-lane 演练</a></li>
-    <li><a href="#table-layout-and-invariants">表布局与不变量</a></li>
-    <li><a href="#two-phase-simd-probe">两阶段 SIMD 探测逐行拆解</a></li>
+    <li><a href="#entry-and-role">定位与调用入口：先选表示，再去虚化</a></li>
+    <li><a href="#four-lane-end-to-end">沙漏顶端：贯穿全文的 4-lane 追踪样例</a></li>
+    <li><a href="#table-layout-and-invariants">表布局与不变量：装载率、乘法哈希、哨兵与 4 槽尾填充</a></li>
+    <li><a href="#two-phase-simd-probe">两阶段 SIMD 探测逐行拆解与哨兵混合批缺陷</a></li>
     <li><a href="#xsimd-to-avx2-and-width-bounds">xsimd 到 AVX2 指令映射与多宽度 / 跨架构边界</a></li>
-    <li><a href="#design-tradeoffs-and-validation">设计取舍与基准验证框架</a></li>
+    <li><a href="#design-tradeoffs-and-validation">设计取舍、缓存层级拐点与基准验证框架</a></li>
   </ol>
 </nav>
 
-<h2 id="entry-and-role">1. 定位与调用入口</h2>
+<h2 id="entry-and-role">1. 定位与调用入口：先选表示，再去虚化</h2>
 
 <h3 id="filter-family-role">1.1 在 common::Filter 家族中的位置</h3>
 
-<p>在 Velox 的存储读取层（ORC / DWRF / Parquet / Nimble），列读取器可以在解码列数据的同时执行简单谓词过滤，这一抽象由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L84"><code>common::Filter</code></a> 承担。针对整数类型的精确 <code>IN</code> / <code>NOT IN</code> 谓词，<code>FilterKind</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L33-L57"><code>velox/type/Filter.h#L33-L57</code></a>）区分了多类专用实现：</p>
+<p><strong>问题场景</strong>：在 Velox 存储读取层（ORC / DWRF / Parquet / Nimble），列读取器要在解码压缩整数流的同时执行下推谓词过滤，抽象基类为 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L84"><code>common::Filter</code></a>。面对不同形态的整数 <code>IN</code> / <code>NOT IN</code> 谓词，如果统一塞进一种通用容器，小区间会多付哈希代价，大稀疏集则会把位图撑爆。</p>
+
+<p><strong>真实解法与职责边界</strong>：<code>FilterKind</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L33-L57"><code>velox/type/Filter.h#L33-L57</code></a>）把整数集合按值域跨度、稠密度与精确性拆为多类专用实现：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -289,17 +296,24 @@ article.post .simd-filter-article .tbl-wrap > table { display: table; width: 100
 </tbody>
 </table></div>
 
-<p>要明确区分 <code>BigintValuesUsingHashTable</code> 与执行层的 <a href="/2026/05/30/velox-hash-table/"><code>exec::HashTable</code></a>：前者只是只读的<strong>整数成员集合</strong>（建好后不再插入或删除，没有 payload、没有重复键链表、也不参与溢出落盘），目标是以最小内存开销和最少分支在扫描热循环中快速判别布尔结果。同样需要注意，SQL 中的 <code>IN</code> 表达式能否下推为该类，还取决于表达式重写、connector 能力、列物理类型与文件格式，并非所有 <code>IN</code> 都会落到这条路径。</p>
+<p>必须将 <code>BigintValuesUsingHashTable</code> 与执行层的 <a href="/2026/05/30/velox-hash-table/"><code>exec::HashTable</code></a> 明确区分：前者是只读的<strong>整数成员集合</strong>（构造完成后永不插入、删除或溢出落盘，既无 payload 也无重复键链表），唯一目标是在列解码热循环里以最小工作集和最少分支吐出布尔掩码。同时，SQL 中的 <code>IN</code> 谓词能否下推为该类，仍取决于表达式重写、connector 能力、列物理类型与文件格式，并非所有 <code>IN</code> 都会落到此处。</p>
 
 <h3 id="factory-selection">1.2 工厂 createBigintValuesFilter 的表示选择</h3>
 
-<p>调用方一般不直接构造 <code>BigintValuesUsingHashTable</code>，而是通过 <code>createBigintValues</code> / <code>createNegatedBigintValues</code> 统一进入工厂函数 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.cpp#L1074-L1129"><code>createBigintValuesFilter</code></a>，按值域跨度与稠密度分流：</p>
+<p><strong>算账对照</strong>：调用方通过 <code>createBigintValues</code> / <code>createNegatedBigintValues</code> 统一进入工厂函数 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.cpp#L1074-L1129"><code>createBigintValuesFilter</code></a>。什么时候该用 1 bit/值的位图，什么时候必须切到 8 字节/槽的开放寻址哈希表？Velox 给出了两条硬字节阈值：</p>
+
+<ul>
+<li><strong>位图体积</strong>：<code>(range + 1) / 8</code> 字节；当 <code>range &lt; 32 * 64 = 2048</code> 时，位图上限固定在 <strong>256 字节</strong>（4 条 L1 Cache Line），无论多稀疏都稳居 L1d。</li>
+<li><strong>稀疏度拐点</strong>：当 <code>range &lt; values.size() * 4 * 64 = 256 * n</code> 时，均摊每个目标值对应的位图开销不超过 <strong>32 字节</strong>（与 20%–40% 装载率哈希表每元素 <code>20–40 B</code> 的空间成本处于同一量级）。超过该阈值后，位图空间呈线性失控，必须切换哈希表。</li>
+</ul>
+
+<p>工厂据此执行五级静态分流：</p>
 
 <ol>
 <li><strong>空集合</strong>：正向返回 <code>IsNull</code>（<code>nullAllowed == true</code>）或 <code>AlwaysFalse</code>；负向返回 <code>AlwaysTrue</code> 或 <code>IsNotNull</code>。</li>
-<li><strong>单元素</strong>：退化为单点 <code>BigintRange</code>（或 <code>NegatedBigintRange</code>），一次相等比较即可。</li>
-<li><strong>多元素连续区间</strong>：用 <code>__builtin_sub_overflow(max, min, &amp;range)</code> 安全求值域差；若未溢出且 <code>static_cast&lt;uint64_t&gt;(range) + 1 == values.size()</code>，说明全部唯一值组成连续闭区间，直接退化为 <code>BigintRange</code>。</li>
-<li><strong>紧凑或较密集合</strong>：若未溢出且满足 <code>range &lt; 32 * 64 || range &lt; values.size() * 4 * 64</code>（即位图总长不足 32 个 64 位字 = 2048 bit，或平均每个置位对应的位图开销不足 4 个 64 位字 = 256 bit），选择 <code>BigintValuesUsingBitmask</code>。</li>
+<li><strong>单元素</strong>：退化为单点 <code>BigintRange</code>（或 <code>NegatedBigintRange</code>），单条相等比较指令即可收敛。</li>
+<li><strong>多元素连续区间</strong>：用 <code>__builtin_sub_overflow(max, min, &amp;range)</code> 安全求值域差；若未溢出且 <code>static_cast&lt;uint64_t&gt;(range) + 1 == values.size()</code>，说明全部唯一值构成连续闭区间，直接退化为 <code>BigintRange</code>。</li>
+<li><strong>紧凑或较密集合</strong>：若未溢出且满足 <code>range &lt; 32 * 64 || range &lt; values.size() * 4 * 64</code>，选择 <code>BigintValuesUsingBitmask</code>。</li>
 <li><strong>大值域稀疏集合（或 <code>max - min</code> 发生 64 位有符号溢出）</strong>：选择 <code>BigintValuesUsingHashTable</code>（负向对应 <code>NegatedBigintValuesUsingHashTable</code>）。</li>
 </ol>
 
@@ -310,27 +324,31 @@ article.post .simd-filter-article .tbl-wrap > table { display: table; width: 100
   <figcaption>图 1：先选表示，再谈 SIMD。工厂按值域跨度与密度在 <code>Range</code>、<code>Bitmask</code>、<code>HashTable</code> 之间分流；不同表示决定了后续访存模式，而 <code>nullAllowed</code> 独立于数值存储协议。</figcaption>
 </figure>
 
-<h3 id="scan-hot-loop">1.3 扫描热循环入口与 testNull 的边界分离</h3>
+<h3 id="scan-hot-loop">1.3 扫描热循环入口、ScanSpec 集成与 testNull 边界分离</h3>
 
-<p>在 <code>Filter</code> 基类中，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L195-L213"><code>testValues</code></a> 被声明为虚函数；但如果扫描热循环每 4 个整数就做一次虚函数分发，分支预测与内联阻碍会直接侵蚀 SIMD 收益。Velox 在列读取层通过<strong>两级模板特化</strong>彻底消除了热循环内的虚调用：</p>
+<p><strong>问题场景与朴素解反例</strong>：在 <code>Filter</code> 基类中，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L195-L213"><code>testValues</code></a> 被声明为虚函数，挂在 <code>ScanSpec::filter()</code> 指针之下。如果列解码器每处理 4 个 <code>int64_t</code> 就通过虚表做一次间接调用，虚函数跳转不仅增加 3–5 cycles 调用开销，更会彻底阻断编译器内联，导致 <code>min_</code>、<code>max_</code>、<code>hashTable_.data()</code> 和 <code>allEmpty</code> 无法提升到循环外常驻 <code>ymm</code> 寄存器。</p>
 
-<p class="detail-code-label">调用链示意（基于 <code>05d349e1e5ed</code> 核对）：从 <code>SelectiveIntegerColumnReader</code> 到 <code>testValues</code></p>
-<pre class="detail-trace"><code>SelectiveIntegerColumnReader::readCommon(rows)            // velox/dwio/common/SelectiveIntegerColumnReader.h#L254
-  └─ processFilter&lt;Reader, isDense, kEncodingHasNulls&gt;()  // #L125：switch (filter-&gt;kind()) 静态化 TFilter
-       └─ case kBigintValuesUsingHashTable:               // #L175
-            readHelper&lt;Reader, BigintValuesUsingHashTable, isDense&gt;()  // #L82：按 valueSize_(2/4/8/16) 分派
-              └─ Reader::readWithVisitor(rows, ColumnVisitor&lt;T, BigintValuesUsingHashTable, ...&gt;)
-                   └─ DirectDecoder::readWithVisitor()    // velox/dwio/common/DirectDecoder.h#L53
-                        ├─ useFastPath() == true  ──► fastPath()  // #L147：先剔除 null 行，再喂给 fixedWidthScan
-                        │     └─ processFixedFilter()     // velox/dwio/common/DecoderUtil.h#L213
-                        │          └─ filter.testValues(values)   // #L226：非虚内联调用，结果交 simd::filter 压缩
-                        └─ useFastPath() == false ──► 逐行循环：visitor.processNull() / visitor.process()</code></pre>
+<p><strong>真实解法</strong>：Velox 在列读取层通过<strong>两级模板特化 + <code>final</code> 去虚化</strong>把虚调用一次性提到页级（page-level）之外，热循环内零虚分发：</p>
 
-<p>这条调用链中有两个容易被忽略的工程细节：</p>
+<p class="detail-code-label">调用链示意（基于 <code>05d349e1e5ed</code> 核对）：从 <code>ScanSpec</code> / <code>SelectiveIntegerColumnReader</code> 到 <code>testValues</code></p>
+<pre class="detail-trace"><code>ScanSpec::filter()                                        // 绑定下推过滤谓词（BigintValuesUsingHashTable）
+  └─ SelectiveIntegerColumnReader::readCommon(rows)       // velox/dwio/common/SelectiveIntegerColumnReader.h#L254
+       └─ processFilter&lt;Reader, isDense, kEncodingHasNulls&gt;()  // #L125：switch (filter-&gt;kind()) 静态化 TFilter
+            └─ case kBigintValuesUsingHashTable:          // #L175
+                 readHelper&lt;Reader, BigintValuesUsingHashTable, isDense&gt;()  // #L82：按 valueSize_(2/4/8/16) 分派
+                   └─ Reader::readWithVisitor(rows, ColumnVisitor&lt;T, BigintValuesUsingHashTable, ...&gt;)
+                        └─ DirectDecoder::readWithVisitor()    // velox/dwio/common/DirectDecoder.h#L53
+                             ├─ useFastPath() == true  ──► fastPath()  // #L147：先剔除 null 行，再喂给 fixedWidthScan
+                             │     ├─ 4-lane 主循环：processFixedFilter()  // velox/dwio/common/DecoderUtil.h#L213
+                             │     │    └─ filter.testValues(values)       // #L226：非虚内联，结果交 simd::filter 压缩
+                             │     └─ 尾部不足 batch::size 行：标量收尾循环（visitor.process / testInt64）
+                             └─ useFastPath() == false ──► 逐行循环：visitor.processNull() / visitor.process()</code></pre>
+
+<p>这条 <code>ScanSpec</code> → <code>DirectDecoder</code> 链路有三条关键工程边界：</p>
 
 <ul>
-<li><strong>编译期去虚化</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveIntegerColumnReader.h#L175-L181"><code>SelectiveIntegerColumnReader::processFilter</code></a> 根据 <code>filter-&gt;kind()</code> 把基类指针 <code>static_cast</code> 为具体类型 <code>BigintValuesUsingHashTable</code>，再在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveIntegerColumnReader.h#L82-L118"><code>readHelper</code></a> 中按物理列宽 <code>valueSize_</code>（2 / 4 / 8 / 16 字节）实例化 <code>ColumnVisitor&lt;T, TFilter, ExtractValues, isDense&gt;</code>。由于 <code>BigintValuesUsingHashTable</code> 及其 <code>testValues</code> 都标记了 <code>final</code>，下游 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/DecoderUtil.h#L226"><code>processFixedFilter</code></a>（以及稠密路径 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ColumnVisitors.h#L415-L460"><code>ColumnVisitor::processRun</code></a>）对 <code>filter.testValues(values)</code> 的调用可以直接内联，随后根据返回的 bitmask 决定跳过全灭批次、整批写回全中批次，或用 <code>simd::filter</code> 压缩命中的行号与列值。</li>
-<li><strong><code>testNull()</code> 与 <code>testValues()</code> 的严格协议隔离</strong>：<code>testValues</code> 接收的是纯数值 <code>xsimd::batch&lt;T&gt;</code>，不含 SQL null bitmap。能否进入 SIMD 批量快路径，由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveColumnReader.cpp#L131-L138"><code>SelectiveColumnReader::useBulkPath(bool hasNulls)</code></a> 守门：</li>
+<li><strong>编译期去虚化与常量外提</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveIntegerColumnReader.h#L175-L181"><code>SelectiveIntegerColumnReader::processFilter</code></a> 根据 <code>filter-&gt;kind()</code> 把基类指针 <code>static_cast</code> 为具体类型 <code>BigintValuesUsingHashTable</code>，再在 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveIntegerColumnReader.h#L82-L118"><code>readHelper</code></a> 中按物理列宽 <code>valueSize_</code>（2 / 4 / 8 / 16 字节）实例化 <code>ColumnVisitor&lt;T, TFilter, ExtractValues, isDense&gt;</code>。由于类与 <code>testValues</code> 均标记 <code>final</code>，下游 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/DecoderUtil.h#L226"><code>processFixedFilter</code></a>（以及稠密路径 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ColumnVisitors.h#L415-L460"><code>ColumnVisitor::processRun</code></a>）直接内联 <code>testValues</code>，根据返回的 bitmask 决定跳过全灭批次、整批写回全中批次，或用 <code>simd::filter</code> 压缩命中的行号与列值；批次末尾不足一个完整向量宽度的残留行则由外层扫描循环转入标量尾处理，避免 <code>testValues</code> 内部掺杂尾部掩码分支。</li>
+<li><strong><code>testNull()</code> 与 <code>testValues()</code> 的严格协议隔离</strong>：<code>testValues</code> 只接收纯数值 <code>xsimd::batch&lt;T&gt;</code>，不携带 SQL null bitmap。能否进入 SIMD bulk 路径，由 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveColumnReader.cpp#L131-L138"><code>SelectiveColumnReader::useBulkPath(bool hasNulls)</code></a> 守门：</li>
 </ul>
 
 <p class="detail-code-label">源码摘录：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/SelectiveColumnReader.cpp#L131-L138"><code>velox/dwio/common/SelectiveColumnReader.cpp#L131-L138</code></a></p>
@@ -343,95 +361,107 @@ article.post .simd-filter-article .tbl-wrap > table { display: table; width: 100
        !scanSpec_-&gt;<span class="built_in">valueHook</span>()-&gt;<span class="built_in">acceptsNulls</span>());
 }</code></pre>
 
-<p>注意条件 <code>(!hasNulls || !filter-&gt;testNull())</code>：当数据页含 null 且过滤器允许 null 通过（<code>nullAllowed_ == true</code>）时，解码器直接关闭 bulk 路径，退回逐行调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ColumnVisitors.h#L275-L290"><code>ColumnVisitor::processNull</code></a> 和 <code>process</code>；而 SQL 中绝大多数 <code>k IN (...)</code> 过滤器的 <code>nullAllowed_</code> 为 <code>false</code>，此时 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/DirectDecoder.h#L163-L195"><code>DirectDecoder::fastPath</code></a> 会先通过 <code>nonNullRowsFromDense</code> 或 <code>nonNullRowsFromSparse</code> 把 null 行彻底剔除，只把非空行对应的整数打包进 <code>xsimd::batch&lt;T&gt;</code> 送入 <code>testValues</code>。因此，哈希表内部的 <code>kEmptyMarker</code> 仅仅是开放寻址空槽哨兵，绝不承担 SQL <code>NULL</code> 语义。</p>
+<p>当数据页含 null 且过滤器允许 null 通过（<code>nullAllowed_ == true</code>）时，解码器直接关闭 bulk 路径，退回逐行调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/ColumnVisitors.h#L275-L290"><code>ColumnVisitor::processNull</code></a> 和 <code>process</code>；而 SQL 中绝大多数 <code>k IN (...)</code> 过滤器的 <code>nullAllowed_</code> 为 <code>false</code>，此时 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/dwio/common/DirectDecoder.h#L163-L195"><code>DirectDecoder::fastPath</code></a> 会先通过 <code>nonNullRowsFromDense</code> 或 <code>nonNullRowsFromSparse</code> 把 null 行彻底剔除，只把非空整数打包送入 <code>testValues</code>。因此，哈希表内部的 <code>kEmptyMarker</code> 严格只充当开放寻址空槽哨兵，绝不承载 SQL <code>NULL</code> 语义。</p>
 
-<h2 id="four-lane-end-to-end">2. 端到端 4-lane 演练</h2>
+<h2 id="four-lane-end-to-end">2. 沙漏顶端：贯穿全文的 4-lane 追踪样例</h2>
 
-<p>在拆解构造源码与逐行探测逻辑之前，先用一组具体数值在 AVX2 4-lane（每个 lane 为 64 位整数）下走完一次端到端查询。设允许集合为 <code>values = {1, 17, 33, 10000}</code>，<code>nullAllowed = false</code>：</p>
+<p>在钻进构造不变量与指令细节之前，先锁定一组精确可算账的输入数据，贯穿后文每一章的字节落点、位掩码演进与边界证明：</p>
 
-<ul>
-<li><strong>工厂选型</strong>：<code>min = 1</code>，<code>max = 10000</code>，<code>range = 9999</code>，既不满足 <code>range &lt; 2048</code>，也不满足 <code>range &lt; 4 * 256 = 1024</code>，因此 <code>createBigintValues</code> 实际就会选中 <code>BigintValuesUsingHashTable</code>。</li>
-<li><strong>表容量与首槽</strong>：<code>size = 1u &lt;&lt; floor(log2(4 * 5)) = 1u &lt;&lt; 4 = 16</code>，<code>sizeMask_ = 15</code>。哈希乘数 <code>M = 0xc6a4a7935bd1e995ULL</code> 的低 4 位为 <code>0x5</code>（即 5）：
-  <ul>
-    <li><code>(1 * M) &amp; 15 = 5</code> → 落入 <code>slot 5</code></li>
-    <li><code>(17 * M) &amp; 15 = 5</code> → <code>slot 5</code> 已被占，线性探测落入 <code>slot 6</code></li>
-    <li><code>(33 * M) &amp; 15 = 5</code> → 线性探测落入 <code>slot 7</code></li>
-    <li><code>(10000 * M) &amp; 15 = 0</code> → 落入 <code>slot 0</code></li>
+<div class="detail-example-box">
+  <p style="margin-top:0;"><strong>贯穿全文的追踪样例（Running Example）</strong></p>
+  <p>谓词：<code>WHERE id IN (1, 17, 33, 10000)</code>，<code>nullAllowed = false</code>，目标微架构：<strong>x86 AVX2</strong>（256-bit <code>ymm</code> 寄存器，<code>4 × int64_t</code> lane，约定 lane 0 对应最低位 bit 0）。</p>
+  <ul style="margin-bottom:0;">
+    <li><strong>工厂选型验证</strong>：<code>min_ = 1</code>，<code>max_ = 10000</code>，<code>range = 9999</code>，既不满足 <code>range &lt; 2048</code>，也不满足 <code>range &lt; 4 × 256 = 1024</code>，工厂精确落入 <code>BigintValuesUsingHashTable</code>。</li>
+    <li><strong>表容量与乘法哈希常量</strong>：<code>size = 1u &lt;&lt; floor(log2(4 * 5)) = 16</code>，<code>sizeMask_ = 15</code>（<code>0xF</code>），表长含 4 个尾部 padding 共 <code>20 × 8 = 160 B</code>（3 条 Cache Line）。Velox 源码使用的 64 位乘法哈希常量为 MurmurHash64A 乘数 <code>M = 0xc6a4a7935bd1e995ULL</code>（最低 4 位为 <code>0x5</code>）：
+      <ul>
+        <li><code>(1 * M) &amp; 15 = 5</code> → 写入 <code>slot 5</code></li>
+        <li><code>(17 * M) &amp; 15 = 5</code>（<code>17 ≡ 1 mod 16</code>）→ 冲突后线性探测写入 <code>slot 6</code></li>
+        <li><code>(33 * M) &amp; 15 = 5</code>（<code>33 ≡ 1 mod 16</code>）→ 冲突后连续跳过 <code>slot 5, 6</code>，写入 <code>slot 7</code>（距首槽偏移 <code>+2</code>）</li>
+        <li><code>(10000 * M) &amp; 15 = 0</code>（<code>10000 ≡ 0 mod 16</code>）→ 写入 <code>slot 0</code></li>
+      </ul>
+    </li>
+    <li><strong>物理数组快照</strong>：<code>hashTable_[0] = 10000</code>，<code>hashTable_[5..7] = [1, 17, 33]</code>，其余逻辑槽 <code>1..4</code>、<code>8..15</code> 及 4 个尾部 padding 槽 <code>16..19</code>（复制 <code>hashTable_[15]</code>）均为 <code>kEmptyMarker</code>（<code>0xdeadbeefbadefeedL</code>）。</li>
+    <li><strong>主追踪 4-lane 输入批 <code>x</code></strong>：<code>[v0 = 1, v1 = 2, v2 = 33, v3 = 10001]</code>，单批同时覆盖 <strong>首槽直接命中（lane 0）</strong>、<strong>范围内首槽遇空（lane 1）</strong>、<strong>冲突后经第二阶段偏移 +2 命中（lane 2）</strong>、<strong>越界被掩码屏蔽（lane 3）</strong>四种状态；另设<strong>哨兵边界对照批 <code>x_sentinel = [kEmptyMarker, 1, 17, 10000]</code></strong>（以及集合含 <code>kEmptyMarker</code> 变体），在第 3.3 与 4.4 节专门追踪 <code>containsEmptyMarker_</code> 回退与混合批缺陷。</li>
   </ul>
-</li>
-<li><strong>物理数组内容</strong>：<code>hashTable_[0] = 10000</code>，<code>hashTable_[5..7] = [1, 17, 33]</code>，其余逻辑槽 <code>1..4</code>、<code>8..15</code> 以及表尾 4 个 padding 槽 <code>16..19</code>（复制 <code>hashTable_[15]</code>）均为 <code>kEmptyMarker</code>。</li>
-</ul>
+</div>
 
-<p>现在输入一个 4-lane 向量 <code>x = [1, 17, 2, 10001]</code>（约定 lane 0 对应最低有效位 bit 0），观察两个阶段的完整状态转移：</p>
+<p>现在把主追踪向量 <code>x = [1, 2, 33, 10001]</code> 送入 AVX2 4-lane <code>testValues</code>，逐 lane、逐 bit 观察两阶段状态机如何运转：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
 <tr>
-<th>执行步骤</th>
-<th>lane 0</th>
-<th>lane 1</th>
-<th>lane 2</th>
-<th>lane 3</th>
+<th>执行步骤 / 寄存器位掩码</th>
+<th>lane 0（bit 0）</th>
+<th>lane 1（bit 1）</th>
+<th>lane 2（bit 2）</th>
+<th>lane 3（bit 3）</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>输入向量 <code>x</code></td>
-<td><code>1</code></td>
-<td><code>17</code></td>
-<td><code>2</code></td>
-<td><code>10001</code></td>
+<td><code>1</code>（首槽命中）</td>
+<td><code>2</code>（首槽遇空）</td>
+<td><code>33</code>（冲突 → <code>slot+2</code> 命中）</td>
+<td><code>10001</code>（越界屏蔽）</td>
 </tr>
 <tr>
 <td>范围掩码 <code>outOfRange</code>（<code>[1, 10000]</code>）</td>
-<td><code>false</code>（有效）</td>
-<td><code>false</code>（有效）</td>
-<td><code>false</code>（有效）</td>
-<td><code>true</code>（越界）</td>
+<td><code>0</code>（有效）</td>
+<td><code>0</code>（有效）</td>
+<td><code>0</code>（有效）</td>
+<td><code>1</code>（越界，<code>~outOfRange = 0</code>）</td>
 </tr>
 <tr>
 <td>首槽下标 <code>indices = (uint64(x) * M) &amp; 15</code></td>
 <td><code>5</code></td>
-<td><code>5</code></td>
 <td><code>10</code></td>
-<td><code>5</code>（计算但被掩码屏蔽）</td>
+<td><code>5</code></td>
+<td><code>5</code>（已算但访存被掩码屏蔽）</td>
 </tr>
 <tr>
 <td>第一阶段 <code>maskGather(allEmpty, ~outOfRange, ...)</code></td>
 <td>读 <code>slot 5</code> → <code>1</code></td>
-<td>读 <code>slot 5</code> → <code>1</code></td>
 <td>读 <code>slot 10</code> → <code>empty</code></td>
-<td>未访存，保留 <code>empty</code></td>
+<td>读 <code>slot 5</code> → <code>1</code></td>
+<td>跳过访存，保留 <code>src = empty</code></td>
 </tr>
 <tr>
-<td>第一阶段比较 <code>result = (x == data)</code> / <code>missed</code></td>
-<td>命中（bit 0 = 1）</td>
-<td>不相等且非空 → <strong>冲突</strong></td>
-<td>遇空槽（bit 2 = 1）</td>
-<td>遇空槽（bit 3 = 1）</td>
+<td><code>resultBits = toBitMask(x == data)</code> = <code>0b0001</code></td>
+<td><code>1</code>（首槽命中）</td>
+<td><code>0</code></td>
+<td><code>0</code>（<code>33 != 1</code>）</td>
+<td><code>0</code></td>
 </tr>
 <tr>
-<td>未决掩码 <code>unresolved = 0b1111 ^ (0b0001 | 0b1100)</code></td>
+<td><code>missed = toBitMask(data == allEmpty)</code> = <code>0b1010</code></td>
+<td><code>0</code></td>
+<td><code>1</code>（遇空未命中）</td>
+<td><code>0</code>（非空 → <strong>冲突</strong>）</td>
+<td><code>1</code>（越界未命中）</td>
+</tr>
+<tr>
+<td><code>unresolved = 0b1111 ^ (0b0001 | 0b1010)</code> = <code>0b0100</code></td>
 <td><code>0</code>（已决）</td>
-<td><code>1</code>（<code>0b0010</code>）</td>
 <td><code>0</code>（已决）</td>
+<td><strong><code>1</code>（唯一未决 lane）</strong></td>
 <td><code>0</code>（已决）</td>
 </tr>
 <tr>
-<td>第二阶段（仅处理 lane 1）</td>
-<td colspan="4">从 <code>indicesArray[1] = 5 + 1 = 6</code> 起，广播 <code>allValue = [17, 17, 17, 17]</code>，<code>load_unaligned(hashTable_ + 6)</code> 一次读入 <code>[17, 33, empty, empty]</code>；<code>line == allValue</code> 在第 0 槽命中，置位 <code>resultBits |= (1 &lt;&lt; 1)</code> → <code>0b0011</code></td>
+<td>第二阶段（仅处理 lane 2，lane 语义反转）</td>
+<td colspan="4">从 <code>indicesArray[2] = 5 + 1 = 6</code> 起，将单个键 <code>33</code> 广播到全部 4 条 lane 得到 <code>allValue = [33, 33, 33, 33]</code>；执行一次非对齐 256-bit 连续加载 <code>line = load_unaligned(hashTable_ + 6)</code> 读入 <code>[17, 33, empty, empty]</code>（<code>slot 6..9</code>）；<code>line == allValue</code> 生成掩码 <code>0b0010</code>（<code>slot 7 = 首槽 + 2</code> 命中），置位 <code>resultBits |= (1 &lt;&lt; 2)</code> → <code>0b0101</code></td>
 </tr>
 <tr>
-<td>最终 <code>fromBitMask&lt;int64_t&gt;(0b0011)</code></td>
-<td><code>true</code></td>
+<td>最终 <code>fromBitMask&lt;int64_t&gt;(0b0101)</code></td>
 <td><code>true</code></td>
 <td><code>false</code></td>
+<td><code>true</code></td>
 <td><code>false</code></td>
 </tr>
 </tbody>
 </table></div>
 
-<p>请重点留意两阶段切换瞬间的并行维度变化：第一阶段 <code>data</code> 中的 4 个元素分属 <code>1, 17, 2, 10001</code> 四个独立查询，每个查询只探 1 个首槽，如果 <code>unresolved == 0</code>（四条 lane 全部首槽命中、首槽遇空或越界），函数直接返回 <code>result</code>，根本不落盘、不进入循环。一旦有 lane 冲突，第二阶段把 <code>17</code> 这<strong>单个查询键</strong>复制到全部 4 个 lane，用一次连续 256 位非对齐加载同时检验 <code>slot 6..9</code> 四个相邻候选槽。只要冲突链很短，1 次连续加载就能解决冲突；即便遇到长冲突链，每次迭代也能以 4 槽步长推进。</p>
+<p>请紧盯两阶段交接瞬间的物理反转：第一阶段 <code>data</code> 中的 4 个元素分属 <code>1, 2, 33, 10001</code> 四个独立查询，每个查询只探 1 个首槽；只要 <code>unresolved == 0</code>（四条 lane 全部首槽命中、首槽遇空或越界），函数直接返回寄存器里的 <code>result</code>，既不落栈也不进循环。一旦出现冲突（上例中的 lane 2），第二阶段立即把 <code>33</code> 这<strong>单个查询键</strong>复制到全部 4 条 lane，用 1 条连续 256-bit 非对齐加载（而非再次触发高延迟 gather）同时检验 <code>slot 6..9</code> 四个相邻槽位。在 20%–40% 的低装载率下，绝大多数冲突 1 次连续加载就能解决；即使遇到更长的聚集链，每次迭代也能以 4 槽（32 字节）的步长高速推进。</p>
 
 <figure class="sf-figure">
   <div class="sf-diagram-scroll" role="region" tabindex="0" aria-label="图 2：两阶段 SIMD 探测从查询并行切换到候选槽并行">
@@ -440,9 +470,9 @@ article.post .simd-filter-article .tbl-wrap > table { display: table; width: 100
   <figcaption>图 2：两阶段并行模型的切换。上半部分是跨查询并行（4 个键各做一次 gather）；下半部分按 <code>unresolved</code> 逐个取出冲突键，转为单键对 4 个连续槽的向量比较。</figcaption>
 </figure>
 
-<h2 id="table-layout-and-invariants">3. 表布局与不变量</h2>
+<h2 id="table-layout-and-invariants">3. 表布局与不变量：装载率、乘法哈希、哨兵与 4 槽尾填充</h2>
 
-<p>两阶段探测之所以能写得如此紧凑（无删除标记、无取模除法、冲突循环先判命中再判空槽、直接跨逻辑表尾做 256 位加载），全部依赖构造函数建立的一组严格不变量。先看 <code>05d349e1e5ed</code> 的完整构造实现与核心字段：</p>
+<p>第二章的两阶段探测之所以能写得如此紧凑（无 tombstone、无取模除法、冲突循环先判命中再判空槽、直接跨逻辑表尾做 256-bit 加载），背后是一组由构造函数锁死的内存与数学不变量。下面按“问题场景 → 朴素解反例 → 字节/位算账 → 真实解法与边界”逐项拆解，源码对照如下：</p>
 
 <p class="detail-code-label">源码摘录：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L1386-L1396"><code>velox/type/Filter.h#L1386-L1396</code></a> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.cpp#L829-L878"><code>velox/type/Filter.cpp#L829-L878</code></a></p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="comment">// velox/type/Filter.h — BigintValuesUsingHashTable 核心常量与成员</span>
@@ -510,32 +540,38 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
 
 <h3 id="low-load-factor">3.1 低装载率公式与高频 miss 假设</h3>
 
-<p>逻辑槽数由 <code>size = 1u &lt;&lt; static_cast&lt;uint32_t&gt;(std::log2(values.size() * 5))</code> 决定。因为 <code>floor(log2(5n))</code> 向下取整，所以 <code>size</code> 严格落在 <code>(2.5n, 5n]</code> 区间（例如 <code>n = 4</code> 得到 16，<code>n = 10</code> 得到 32，<code>n = 1000</code> 得到 4096），实际装载率始终控制在 <strong>20%–40%</strong> 之间，并非固定 5 倍容量。</p>
+<p><strong>问题场景与朴素解反例</strong>：常规开放寻址哈希表（如 70%–85% 装载率）追求空间紧凑，但在 <code>IN-list</code> 扫描过滤器场景下，绝大多数输入行并不在集合中。算一笔冲突概率账：在 75% 装载率下，一个随机不命中的键在第一阶段 <code>maskGather</code> 直接撞到非空槽的概率高达 <strong>75%</strong>；一个 4-lane batch 里<strong>至少有一条 lane 冲突</strong>的概率飙升至 <code>1 - (1 - 0.75)⁴ = 99.6%</code>——也就是说，几乎每一个 batch 都会被迫落栈进入第二阶段串行循环，第一阶段跨查询并行彻底形同虚设。</p>
 
-<p>扫描过滤器的典型工作负载是高选择性淘汰（“The filter is expected to fail often”）：绝大多数输入行最终不命中。将装载率压到 0.4 以下，直接换来两项收益：其一，随机不命中的键有 60%–80% 的概率在第一阶段 <code>maskGather</code> 就直接撞到 <code>kEmptyMarker</code>，零冲突退出；其二，即便进入第二阶段，平均线性探测长度也极短，通常 1 次 4-lane 连续加载即可收敛。此外，<code>size</code> 严格大于 <code>n</code> 也保证了表中至少存在一个空槽，因此线性探测必然终止，不会陷入死循环。</p>
+<p><strong>算账对照与真实解法</strong>：Velox 用 <code>size = 1u &lt;&lt; static_cast&lt;uint32_t&gt;(std::log2(values.size() * 5))</code> 定容。由于 <code>floor(log2(5n))</code> 向下取整，逻辑槽数 <code>size</code> 严格落在 <code>(2.5n, 5n]</code> 区间（如 <code>n = 4 → 16</code>，<code>n = 10 → 32</code>，<code>n = 1000 → 4096</code>），实际装载率被压死在 <strong>20%–40%</strong>（而非固定 5 倍容量）。回到概率账：在 25% 装载率下，单 lane 范围内不命中首槽直接撞空槽的概率升至 <strong>75%</strong>，整批 4-lane 零冲突直接返回概率约为 <code>0.75⁴ ≈ 31.6%</code>（再叠加越界掩码，实际零冲突退回率远高于此）；即便进入第二阶段，线性探测的期望非空长度也极短，通常 1 次 4 槽连续加载即可终结。同时 <code>size &gt; n</code> 保证了表中永远至少存在一个空槽，线性探测必然终止。</p>
 
 <h3 id="unsigned-mul-hash">3.2 无符号乘法哈希与 2 的幂掩码</h3>
 
-<p>槽位映射采用单次乘法取低位：<code>(uint64_t(value) * M) &amp; sizeMask_</code>，其中 <code>M = 0xc6a4a7935bd1e995ULL</code> 是 MurmurHash64A 的经典 64 位奇数混合乘数。由于 <code>M</code> 是无符号 64 位常量，C++ 常规算术转换会在构造函数 <code>value * M</code> 与标量查询中将 <code>int64_t value</code> 提升为 <code>uint64_t</code> 执行模 2<sup>64</sup> 乘法；而在 SIMD 路径中，<code>xsimd::batch&lt;int64_t&gt;</code> 与标量相乘需要显式 <code>simd::reinterpretBatch&lt;uint64_t&gt;(x)</code> 以避免有符号溢出语义与诊断报错。</p>
+<p><strong>问题场景与朴素解反例</strong>：槽位计算如果使用质数取模 <code>value % prime</code>，x86 上一条 64 位整数除法指令（<code>idiv</code> / <code>div</code>）延迟高达 35–90 cycles 且 AVX2 根本没有向量整数除法指令；如果使用多轮混合的完整 MurmurHash3 / xxHash，每批 4 个键的哈希计算就会消耗十几条移位/乘法指令。</p>
 
-<p>只取乘积低 <code>log2(size)</code> 位的代价也很明确：因为乘法对模 2<sup>k</sup> 是同余的，如果输入键全部按 <code>size</code> 的倍数步进（例如步长 <code>0x10000</code>），它们的低位全为 0，乘法后低位依然全为 0，所有元素都会撞到同一个首槽（<code>FilterTest</code> 专门构造了这一最坏分布）。之所以不做右移混合（如 Fibonacci hashing 的高位提取），是出于 AVX2 上省指令的折中：只需一条按位与 <code>&amp; sizeMask_</code> 即可收尾。</p>
+<p><strong>算账对照与真实解法</strong>：Velox 采取单次 64 位无符号乘法接 2 的幂按位与：<code>(uint64_t(value) * M) &amp; sizeMask_</code>，其中 <code>M = 0xc6a4a7935bd1e995ULL</code> 是 MurmurHash64A 的奇数混合乘数。由于 <code>M</code> 为 <code>uint64_t</code>，C++ 常规算术转换会在构造函数和标量路径中将 <code>int64_t value</code> 提升为无符号模 2<sup>64</sup> 乘法；在 SIMD 路径中则显式调用 <code>simd::reinterpretBatch&lt;uint64_t&gt;(x)</code> 以避免有符号溢出语义与编译器诊断。</p>
 
-<h3 id="empty-marker-and-sorted-values">3.3 kEmptyMarker 哨兵与排序后的 values_</h3>
+<p><strong>硬边界</strong>：只取乘积低 <code>log2(size)</code> 位而非右移取高位（Fibonacci hashing）的代价非常明确——乘法对模 2<sup>k</sup> 保持同余。若输入键全部按 <code>size</code> 的倍数步进（例如追踪样例里的 <code>1, 17, 33</code> 模 16 同余 1，或 <code>FilterTest</code> 里故意构造的步长 <code>0x10000</code>），它们的低位完全相同，乘法后低位依然全部撞到同一个首槽！这是 Velox 为省去 AVX2 右移指令所做的刻意权衡，也是测试必须覆盖同余最坏分布的根本原因。</p>
 
-<p>哈希表直接平铺存放 64 位整数 <code>int64_t</code>，没有额外的占用位图，而是用固定魔数 <code>kEmptyMarker = 0xdeadbeefbadefeedL</code>（有符号值为 <code>-2401053089476968723</code>）标识空槽。如果建表输入的 <code>values</code> 恰好包含这个整数，构造函数不会把它写入 <code>hashTable_</code>，只置位 <code>containsEmptyMarker_ = true</code>：标量 <code>testInt64</code> 在函数入口优先判它返回 <code>true</code>，批量 <code>testValues</code> 则直接回退到基类逐元素测试 <code>Filter::testValues(x)</code>。</p>
+<h3 id="empty-marker-and-sorted-values">3.3 kEmptyMarker 哨兵撤离与排序后的 values_</h3>
 
-<p>构造函数最后一行 <code>std::sort(values_.begin(), values_.end())</code> 并不参与 <code>testInt64</code> 或 <code>testValues</code> 的点查，而是为行组/数据页统计信息剪枝方法 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.cpp#L880-L900"><code>testInt64Range(min, max, hasNull)</code></a> 服务：当 Parquet / ORC 给出某个 RowGroup 的 <code>[min, max]</code> 统计值时，该函数直接对有序的 <code>values_</code> 做一次 <code>std::lower_bound</code>，判断区间内是否存在至少一个合法目标值。</p>
+<p><strong>问题场景与朴素解反例</strong>：要区分“槽位为空”与“槽位存着某个合法 <code>int64_t</code>”，朴素方案是维护一张独立的占用位图 <code>occupied[]</code>，但那样第一阶段 <code>maskGather</code> 后就得做第二轮随机位图读取，访存次数翻倍。</p>
+
+<p><strong>真实解法与哨兵撤离机制</strong>：<code>hashTable_</code> 直接平铺存放 64 位 <code>int64_t</code>，挑选极低自然碰撞概率的 64 位魔数 <code>kEmptyMarker = 0xdeadbeefbadefeedL</code>（有符号值 <code>-2401053089476968723</code>）作为空槽哨兵。为保证全 64 位值域无损精确，建表时若用户 <code>values</code> 恰好包含 <code>kEmptyMarker</code>，构造函数会将其<strong>撤离（evacuate）出数组</strong>：不写入 <code>hashTable_</code>，仅置位 <code>containsEmptyMarker_ = true</code>。查询时标量 <code>testInt64</code> 入口优先判 <code>containsEmptyMarker_ &amp;&amp; value == kEmptyMarker</code> 返回 <code>true</code>，批量 <code>testValues</code> 则在 <code>containsEmptyMarker_ == true</code> 时直接回退到基类逐元素测试 <code>Filter::testValues(x)</code>。</p>
+
+<p>构造函数末行 <code>std::sort(values_.begin(), values_.end())</code> 并不服务于 <code>testInt64</code> / <code>testValues</code> 点查，而是为存储层 RowGroup / Page 级统计剪枝 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.cpp#L880-L900"><code>testInt64Range(min, max, hasNull)</code></a> 服务：当 Parquet / ORC 给出某页统计值 <code>[pageMin, pageMax]</code> 时，直接对有序 <code>values_</code> 执行一次 <code>O(log M)</code> 的 <code>std::lower_bound</code>，判断区间内是否存在至少一个合法目标值，整页无交集即可跳过 I/O 与解码。</p>
 
 <h3 id="tail-padding-invariant">3.4 表尾 4 个 padding 为什么复制末槽而非表头</h3>
 
-<p>构造函数的第 874–876 行在逻辑表尾 <code>sizeMask_ + 1</code> 之后多分配了 <code>kPaddingElements = 4</code> 个 <code>int64_t</code>，并把<strong>最后一个逻辑槽 <code>hashTable_[sizeMask_]</code></strong> 复制了 4 份。这处设计藏着两个关键证明：</p>
+<p><strong>问题场景与朴素解反例</strong>：第二阶段希望用 <code>xsimd::load_unaligned(hashTable_.data() + index)</code> 一次性读取 4 个连续槽位（32 字节），但如果 <code>index</code> 落在表尾（如 <code>sizeMask_ - 1</code>、<code>sizeMask_</code> 甚至 <code>sizeMask_ + 1</code>），朴素做法要么在循环里加边界裁剪分支（退化回标量逐槽读），要么只多留 <code>width - 1 = 3</code> 个空槽。</p>
+
+<p><strong>字节与越界算账 + 真实解法</strong>：构造函数第 874–876 行在逻辑表尾 <code>sizeMask_ + 1</code> 之后多分配 <code>kPaddingElements = 4</code> 个 <code>int64_t</code>（32 字节），并把<strong>最后一个逻辑槽 <code>hashTable_[sizeMask_]</code></strong> 复制了 4 份。这背后有两条严密证明：</p>
 
 <ol>
-<li><strong>为什么必须有 4 个 padding，而不是 <code>width - 1 = 3</code> 个？</strong>看第二阶段准备代码 <code>(indices + 1).store_aligned(indicesArray)</code>：第一阶段计算出的 <code>indices</code> 落在 <code>[0, sizeMask_]</code>，加 1 之后<strong>没有做回绕取模</strong>，因此 <code>index</code> 的初始值最大可达 <code>sizeMask_ + 1</code>（即当查询键首槽恰好命中最后一个逻辑槽 <code>sizeMask_</code> 并发生冲突时）。此时冲突循环的第一次 <code>xsimd::load_unaligned(hashTable_.data() + index)</code> 会从 <code>sizeMask_ + 1</code> 连续读取 4 个元素：<code>hashTable_[sizeMask_ + 1 .. sizeMask_ + 4]</code>，恰好把 4 个 padding 槽全部读满！如果只留 3 个 padding，这次加载会直接越界 8 字节。</li>
-<li><strong>为什么复制 <code>hashTable_[sizeMask_]</code>，而不是把表头 <code>hashTable_[0..3]</code> 复制到表尾，或者把 padding 留空（<code>kEmptyMarker</code>）？</strong>
+<li><strong>为什么必须是 4 个 padding，而不是 <code>width - 1 = 3</code> 个？</strong>看第二阶段准备代码 <code>(indices + 1).store_aligned(indicesArray)</code>：第一阶段算出的 <code>indices</code> 落在 <code>[0, sizeMask_]</code>，加 1 后<strong>故意不做取模回绕</strong>，因此 <code>index</code> 的初值最大可达 <code>sizeMask_ + 1</code>（当查询键首槽落在最后一个逻辑槽 <code>sizeMask_</code> 且发生冲突时）。此时冲突循环首轮 <code>load_unaligned(hashTable_.data() + (sizeMask_ + 1))</code> 会连续读取 <code>hashTable_[sizeMask_ + 1 .. sizeMask_ + 4]</code>，把 4 个 padding 槽吃满！如果只留 3 个 padding，这次加载直接堆越界读 8 字节。</li>
+<li><strong>为什么复制 <code>hashTable_[sizeMask_]</code>，而不是填 <code>kEmptyMarker</code> 或复制表头 <code>hashTable_[0..3]</code>？</strong>
   <ul>
-    <li><strong>绝不能留空（<code>kEmptyMarker</code>）</strong>：如果 <code>slot N-1</code> 被冲突链占满、真正目标值回绕存到了 <code>slot 0</code>，从 <code>N-2</code> 或 <code>N-1</code> 发起的 4-lane 加载一旦把 <code>kEmptyMarker</code> 读进向量，就会把未结束的探测链误判为“遇到空槽，未命中”。复制 <code>hashTable_[sizeMask_]</code> 则保证：只要 <code>slot N-1</code> 非空，全部 padding 槽都等于这个已知非空、且不等于当前查询键（否则早已命中）的旧值，既不会误命中，也不会伪造空槽终止符；随后 <code>index += line.size</code> 触发 <code>index &gt; sizeMask_</code>，显式重置 <code>index = 0</code>，无缝从表头继续扫描。反过来，若 <code>slot N-1</code> 本身就是 <code>kEmptyMarker</code>，复制到 padding 依然是 <code>kEmptyMarker</code>，探测链在逻辑表尾正确终止。</li>
-    <li><strong>不复制表头 <code>hashTable_[0..3]</code></strong>：代码用极简的一行循环统一了物理防越界与逻辑回绕两个步骤——虽然在 <code>index == sizeMask_ + 1</code> 时会多做一轮“空转”加载 4 份末槽副本再回绕到 0，但这避免了处理 <code>size &lt; 4</code> 或表头与表尾部分重叠时的额外回绕步长计算（回绕后只需统一置 <code>index = 0</code>，而不是 <code>index &amp;= sizeMask_</code>）。</li>
+    <li><strong>绝不能填 <code>kEmptyMarker</code></strong>：若 <code>slot N-1</code> 被冲突链占满、目标值回绕落在 <code>slot 0</code>，从 <code>N-2</code> 或 <code>N-1</code> 发起的 4-lane 加载一旦读进人为填充的 <code>kEmptyMarker</code>，就会把仍在延续的探测链误判为“遇空未命中”。复制 <code>hashTable_[sizeMask_]</code> 则满足双态自洽：只要 <code>slot N-1</code> 非空，全部 4 个 padding 槽都是这个已知非空、且不等于当前查询键（否则早已命中或会在合法位置命中）的旧值，既不伪造命中也不伪造空槽终止符；下一轮 <code>index += line.size</code> 触发 <code>index &gt; sizeMask_</code> 后显式置 <code>index = 0</code>，无缝从表头续扫。反之，若 <code>slot N-1</code> 本身为空，4 个 padding 也是 <code>kEmptyMarker</code>，探测链恰在逻辑表尾正确终止。</li>
+    <li><strong>不复制表头 <code>hashTable_[0..3]</code></strong>：一行复制循环把物理防越界与逻辑回绕彻底解耦——虽然在 <code>index == sizeMask_ + 1</code> 时会多跑一轮空转加载 4 份末槽副本再归零，但避免了小表（<code>size &lt; 4</code>）重叠和回绕偏移取模计算，回绕分支只需统一写 <code>if (index &gt; sizeMask_) index = 0;</code>。</li>
   </ul>
 </li>
 </ol>
@@ -547,9 +583,9 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
   <figcaption>图 3：表尾 4 个 padding 全部复制 <code>slot N-1</code>（即 <code>hashTable_[sizeMask_]</code>）。这样既保证从 <code>index = sizeMask_ + 1</code> 起做的 4-lane <code>load_unaligned</code> 不越界，又不会人为制造空槽截断跨表尾的冲突链；随后 <code>index &gt; sizeMask_</code> 显式回绕到 <code>0</code>。</figcaption>
 </figure>
 
-<h2 id="two-phase-simd-probe">4. 两阶段 SIMD 探测逐行拆解</h2>
+<h2 id="two-phase-simd-probe">4. 两阶段 SIMD 探测逐行拆解与哨兵混合批缺陷</h2>
 
-<p>先将 <code>05d349e1e5ed</code> 中作为语义基线的标量 <code>testInt64</code> 与核心 SIMD <code>testValues(xsimd::batch&lt;int64_t&gt;)</code> 并列给出，便于逐行核对两者的行为等价性与边界差异：</p>
+<p>将 <code>05d349e1e5ed</code> 中作为语义基线的标量 <code>testInt64</code> 与核心 SIMD <code>testValues(xsimd::batch&lt;int64_t&gt;)</code> 并列对照：标量版本每次迭代都包含“判空分支 + 判等分支 + 步进取模”，而在高冲突或高混合分布下这些分支极难预测；SIMD 版本把它们重写成无分支位掩码运算与两阶段切换。</p>
 
 <p class="detail-code-label">源码摘录：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L1257-L1336"><code>velox/type/Filter.h#L1257-L1336</code></a></p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="function"><span class="type">bool</span> <span class="title">testInt64</span><span class="params">(<span class="type">int64_t</span> value)</span> <span class="type">const</span> <span class="keyword">final</span> </span>{
@@ -635,75 +671,75 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
 
 <h3 id="stage-range-and-fallback">4.1 范围早退与哨兵回退（L1279–L1286）</h3>
 
-<p>入口先用两条有符号 64 位向量比较计算 <code>outOfRange = (x &lt; min_) | (x &gt; max_)</code>，结果类型为 <code>xsimd::batch_bool&lt;int64_t&gt;</code>（AVX2 下每个真 lane 64 位全 1、假 lane 全 0）。随后调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil.h#L442-L449"><code>simd::all(outOfRange)</code></a>——在 AVX2 上它内联展开为 <code>toBitMask(outOfRange) == allSetBitMask&lt;int64_t&gt;()</code>（即 <code>_mm256_movemask_pd(...) == 0xF</code>），一旦整批 4 个值全部落在 <code>[min_, max_]</code> 之外，直接返回全 <code>false</code>，省去乘法哈希和内存 gather。紧接着若 <code>containsEmptyMarker_</code> 为真，交回基类 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L494-L506"><code>Filter::genericTestValues</code></a> 逐个调用 <code>testInt64</code>。</p>
+<p><strong>算账对照</strong>：在执行较重的 64 位模拟乘法和 <code>vpgatherqq</code> 之前，入口先花 3 条单周期 ALU 指令（两次 <code>vpcmpgtq</code> + 一次 <code>vpor</code>）计算 <code>outOfRange = (x &lt; min_) | (x &gt; max_)</code>，结果类型为 <code>xsimd::batch_bool&lt;int64_t&gt;</code>（AVX2 下真 lane 64 位全 1、假 lane 全 0）。随后调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil.h#L442-L449"><code>simd::all(outOfRange)</code></a>——在 AVX2 上内联为 <code>_mm256_movemask_pd(...) == 0xF</code>。只要整批 4 个值全部落在 <code>[min_, max_]</code> 之外，直接返回全 <code>false</code>，零哈希乘法、零内存访存。若未早退且 <code>containsEmptyMarker_ == true</code>，交回基类 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L494-L506"><code>Filter::genericTestValues</code></a> 逐个调用 <code>testInt64</code>。</p>
 
 <h3 id="stage-first-gather">4.2 第一阶段：首槽 maskGather 与 unresolved 切分（L1287–L1304）</h3>
 
-<p>通过早退检查后，代码进入跨查询并行的第一阶段：</p>
+<p>回到追踪样例 <code>x = [1, 2, 33, 10001]</code>，通过范围早退后代码进入跨查询并行阶段：</p>
 
 <ol>
-<li><strong>并行计算首槽下标</strong>：将 <code>x</code> 按位重解释为无符号 <code>uint64_t</code> 向量，乘以 <code>M</code> 并按位与 <code>sizeMask_</code>，再重解释回 <code>int64_t</code> 向量 <code>indices</code>。</li>
-<li><strong>带掩码首槽 gather</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil.h#L279-L287"><code>simd::maskGather(allEmpty, ~outOfRange, hashTable_.data(), indices)</code></a> 的默认缩放系数 <code>kScale = sizeof(int64_t) = 8</code>，地址为 <code>base + indices[i] * 8</code>。对于 <code>~outOfRange</code> 为 <code>true</code>（未越界）的 lane，指令从 <code>hashTable_</code> 加载首槽；对于越界 lane，硬件跳过访存，直接保留源操作数 <code>src = allEmpty</code>（即 <code>kEmptyMarker</code>）。注意：<code>maskGather</code> 不会把禁用 lane 自动置 0，而是严格保留 <code>src</code>。</li>
-<li><strong>三态划分与快速返回</strong>：
+<li><strong>并行计算首槽下标</strong>：将 <code>x</code> 按位重解释为无符号 <code>uint64_t</code> 向量，乘以 <code>M</code> 并按位与 <code>sizeMask_ = 15</code>，再重解释回 <code>int64_t</code> 向量 <code>indices = [5, 10, 5, 5]</code>。</li>
+<li><strong>带掩码首槽 gather</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil.h#L279-L287"><code>simd::maskGather(allEmpty, ~outOfRange, hashTable_.data(), indices)</code></a> 的缩放系数默认为 <code>kScale = sizeof(int64_t) = 8</code>，目标地址为 <code>base + indices[j] * 8</code>。对于 <code>~outOfRange</code> 为 <code>true</code> 的 lane 0–2，硬件读取 <code>slot 5, 10, 5</code> 返回 <code>[1, empty, 1]</code>；对于越界的 lane 3，硬件屏蔽访存并<strong>严格保留源操作数 <code>src = allEmpty</code></strong>（绝非置 0），得到 <code>data = [1, empty, 1, empty]</code>。</li>
+<li><strong>三态位掩码划分与零冲突快返</strong>：
   <ul>
-    <li><code>result = (x == data)</code>，转为整数位图 <code>resultBits</code>：首槽命中的 lane 对应 bit 为 1。</li>
-    <li><code>missed = simd::toBitMask(data == allEmpty)</code>：首槽遇空或因越界保留 <code>allEmpty</code> 的 lane 对应 bit 为 1。</li>
-    <li><code>unresolved = allSetBitMask&lt;int64_t&gt;() ^ (resultBits | missed)</code>：既未命中又非空的 lane 即为发生哈希冲突的 lane。</li>
-    <li>若 <code>!unresolved</code>，说明全部 4 个查询在首槽就已定案，直接返回向量寄存器里的 <code>result</code>，无需落盘也无需 <code>fromBitMask</code> 转换。</li>
+    <li><code>result = (x == data)</code> → <code>resultBits = 0b0001</code>：首槽命中的 lane 对应 bit 为 1（lane 0）。</li>
+    <li><code>missed = simd::toBitMask(data == allEmpty)</code> → <code>0b1010</code>：首槽遇空（lane 1）或因越界保留 <code>allEmpty</code>（lane 3）的 lane 对应 bit 为 1。</li>
+    <li><code>unresolved = allSetBitMask&lt;int64_t&gt;() ^ (resultBits | missed)</code> → <code>0b1111 ^ 0b1011 = 0b0100</code>：既未命中又非空的 lane 即为冲突 lane（lane 2）。</li>
+    <li>若 <code>!unresolved</code>，全部 4 个查询已定案，直接返回向量寄存器 <code>result</code>，免去栈落盘、循环与 <code>fromBitMask</code> 转换。</li>
   </ul>
 </li>
 </ol>
 
 <h3 id="stage-collision-loop">4.3 第二阶段：对齐落盘、连续加载与回绕（L1305–L1335）</h3>
 
-<p>一旦 <code>unresolved != 0</code>，代码切换到“按 lane 串行、按槽 SIMD”的第二阶段：</p>
+<p>当 <code>unresolved != 0</code>（如追踪样例 <code>0b0100</code>），代码把 SIMD lane 从“每 lane 查 1 个键”切换为“4 条 lane 共同为 1 个键扫 4 个槽”：</p>
 
 <ol>
-<li><strong>对齐落盘而非广播</strong>：在栈上声明按 <code>xsimd::default_arch::alignment()</code>（AVX2 下 32 字节）对齐的 <code>indicesArray</code> 和 <code>valuesArray</code>，分别用 <code>(indices + 1).store_aligned(indicesArray)</code> 与 <code>x.store_aligned(valuesArray)</code> 把寄存器中的各 lane 元素一次性写到内存。注意这里执行的是对齐向量存储（<code>vmovdqa</code>），目的是按标量下标随机取出未决 lane 对应的 <code>(index, value)</code>，与把单个标量复制到所有 lane 的 <code>broadcast</code> 方向恰好相反。</li>
-<li><strong>逐个取出冲突 lane</strong>：循环调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/BitUtil.h#L153-L158"><code>bits::getAndClearLastSetBit(unresolved)</code></a>（实现为 <code>std::countr_zero(bits)</code> 配合 <code>bits &amp;= bits - 1</code>），以 O(冲突数) 的迭代次数提取最低置位 lane。</li>
-<li><strong>单键广播 + 连续加载</strong>：将当前键广播为 <code>allValue = xsimd::broadcast&lt;int64_t&gt;(value)</code>，在内层循环中反复执行 <code>auto line = xsimd::load_unaligned(hashTable_.data() + index)</code>，一次装入 <code>line.size</code>（AVX2 下 4 个）相邻槽位：
+<li><strong>对齐落盘而非广播</strong>：在栈上声明按 <code>xsimd::default_arch::alignment()</code>（AVX2 下 32 字节）对齐的 <code>indicesArray[4]</code> 和 <code>valuesArray[4]</code>，用两条 <code>vmovdqa</code>（<code>(indices + 1).store_aligned</code> 与 <code>x.store_aligned</code>）把各 lane 一次性写到 L1 栈槽。注意其方向与 <code>broadcast</code> 恰好相反：它把向量拆回标量，方便按 <code>lane</code> 下标随机取出 <code>(index, value)</code>（对 lane 2 取出 <code>index = 6, value = 33</code>）。</li>
+<li><strong>按置位迭代冲突 lane</strong>：外层循环调用 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/BitUtil.h#L153-L158"><code>bits::getAndClearLastSetBit(unresolved)</code></a>（编译为 <code>tzcnt</code> + <code>blsr</code>），迭代次数严格等于冲突 lane 数 <code>popcount(unresolved)</code>，零空转。</li>
+<li><strong>单键广播 + 连续 4 槽比对</strong>：广播 <code>allValue = [33, 33, 33, 33]</code>，内层循环每次执行 <code>auto line = xsimd::load_unaligned(hashTable_.data() + index)</code> 读入 4 个相邻槽（<code>[17, 33, empty, empty]</code>）：
   <ul>
-    <li>先检查 <code>simd::any(line == allValue)</code>：命中则置位 <code>resultBits |= 1 &lt;&lt; lane</code> 并 <code>break</code>。</li>
-    <li>再检查 <code>simd::any(line == allEmpty)</code>：遇空则清零 <code>resultBits &amp;= ~(1 &lt;&lt; lane)</code> 并 <code>break</code>（因为第一阶段未命中时该 bit 本就为 0，这一步等价于显式确保其为 0）。</li>
-    <li>若两者皆假，说明这 4 个槽全被其他冲突键占满，推进 <code>index += line.size</code>；一旦 <code>index &gt; sizeMask_</code>，立即置 <code>index = 0</code> 从逻辑表头续扫。</li>
+    <li>先判 <code>simd::any(line == allValue)</code>：lane 2 在 <code>slot 7</code> 命中，置位 <code>resultBits |= (1 &lt;&lt; 2)</code> → <code>0b0101</code> 并 <code>break</code>。</li>
+    <li>再判 <code>simd::any(line == allEmpty)</code>：遇空清零对应 bit 并 <code>break</code>（与第一阶段初始 0 保持幂等）。</li>
+    <li>若两者皆假，4 槽全被其他冲突键占满，推进 <code>index += line.size</code>；一旦 <code>index &gt; sizeMask_</code>，显式重置 <code>index = 0</code> 从表头续扫。</li>
   </ul>
 </li>
-<li><strong>先判命中再判空槽的合法性</strong>：如果 <code>line</code> 中同时包含目标值与空槽（例如 <code>[17, 33, empty, empty]</code>），空槽一定排在冲突链尾部，目标值一定排在空槽之前——这是因为表只增不删、没有 tombstone，线性插入不可能跳过空槽去放后面的元素，且表尾 padding 也不会凭空制造空槽。因此先判命中、再判空槽严格等价于标量逐槽扫描（前提是输入值本身不是 <code>kEmptyMarker</code>，见下节）。</li>
-<li><strong>位图还原</strong>：所有未决 lane 收敛后，通过 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L51-L74"><code>simd::fromBitMask&lt;int64_t&gt;(resultBits)</code></a> 查静态表 <code>fromBitMask64[resultBits]</code>（16 项预计算表，AVX2 下仅 1 次缓存内数组加载），将 4 位标量掩码还原为 <code>xsimd::batch_bool&lt;int64_t&gt;</code> 返回。</li>
+<li><strong>先判命中再判空槽的合法性</strong>：在追踪样例读出的 <code>[17, 33, empty, empty]</code> 中，目标值 <code>33</code> 与空槽同时出现在同一个 256-bit 向量里。因为表只增不删、无 tombstone，线性插入绝不会跳过空槽往后写，表尾 padding 也不会凭空制造空槽，所以同一探测链上所有合法元素必然位于空槽之前——先判命中、再判空槽严格等价于标量逐槽扫描（唯一前提是输入键本身不等于 <code>kEmptyMarker</code>，见 4.4 节）。</li>
+<li><strong>查表还原掩码</strong>：所有未决 lane 收敛后，通过 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L51-L74"><code>simd::fromBitMask&lt;int64_t&gt;(resultBits)</code></a> 索引 L1 静态表 <code>fromBitMask64[0b0101]</code>（16 项预计算表，1 次缓存加载），将 4 位标量位图还原为 <code>xsimd::batch_bool&lt;int64_t&gt;</code> 返回。</li>
 </ol>
 
 <h3 id="empty-marker-mixed-batch-boundary">4.4 05d349e1e 实查：混合 batch 含 kEmptyMarker 的边界缺陷</h3>
 
 <div class="detail-callout">
-<p><strong>源码核实结论（<code>05d349e1e5ed</code>，<code>Filter.h#L1278-L1336</code>）</strong>：当过滤集合<strong>不包含</strong> <code>kEmptyMarker</code>（即 <code>containsEmptyMarker_ == false</code>），而输入向量 <code>x</code> 是一个混合 batch——同时包含 <code>kEmptyMarker</code>（<code>-2401053089476968723</code>）与至少一个正常范围内的整数时，<code>testValues</code> 会对该 <code>kEmptyMarker</code> lane 返回<strong>假阳性 <code>true</code></strong>，与标量 <code>testInt64(kEmptyMarker) == false</code> 语义不一致。</p>
+<p><strong>源码核实结论（<code>05d349e1e5ed</code>，<code>Filter.h#L1278-L1336</code>）</strong>：当过滤集合<strong>不包含</strong> <code>kEmptyMarker</code>（即 <code>containsEmptyMarker_ == false</code>），而输入向量是哨兵对照批 <code>x_sentinel = [kEmptyMarker, 1, 17, 10000]</code> 这样的混合 batch 时，<code>testValues</code> 会对 <code>kEmptyMarker</code> lane 返回<strong>假阳性 <code>true</code></strong>，与标量 <code>testInt64(kEmptyMarker) == false</code> 语义不一致。</p>
 </div>
 
-<p>仔细追踪 <code>05d349e1e5ed</code> 代码，这一不一致实际上存在<strong>两条独立触发路径</strong>，不能简单归结为漏写一个 <code>&amp; ~outOfRange</code>：</p>
+<p>逐行核对 <code>05d349e1e5ed</code> 可发现，该缺陷存在<strong>两条独立触发路径</strong>，绝非只漏了一个 <code>&amp; ~outOfRange</code>：</p>
 
 <ol>
-<li><strong>路径 A（<code>kEmptyMarker</code> 越界时的混合 batch）</strong>：设集合为 <code>{1, 10, 100, 10000}</code>（<code>min_ = 1, max_ = 10000</code>），输入 batch 为 <code>{kEmptyMarker, 1, 10, 100}</code>。
+<li><strong>路径 A（<code>kEmptyMarker</code> 越界时的混合 batch）</strong>：沿用追踪集合 <code>{1, 17, 33, 10000}</code>（<code>min_ = 1, max_ = 10000</code>），输入 <code>x_sentinel = [kEmptyMarker, 1, 17, 10000]</code>。
   <ul>
-    <li>因为 lane 1–3 在范围内，<code>simd::all(outOfRange)</code> 为 <code>false</code>，不会触发整批早退。</li>
-    <li>lane 0 的 <code>~outOfRange</code> 为 <code>false</code>，<code>maskGather</code> 对 lane 0 不访存，直接保留 <code>src = allEmpty</code>（即 <code>kEmptyMarker</code>）。</li>
-    <li>L1296 直接计算 <code>auto result = x == data;</code>，<strong>没有与 <code>~outOfRange</code> 按位与</strong>。lane 0 比较 <code>kEmptyMarker == kEmptyMarker</code> 得到 <code>true</code>，<code>resultBits</code> 的 bit 0 被置 1！</li>
-    <li>同时 L1298 的 <code>missed</code> 对 lane 0 也为 1，因此 <code>unresolved</code> 的 bit 0 为 0。无论其他 lane 是否进入第二阶段，lane 0 的 bit 0 都保持为 1，最终错误返回 <code>true</code>。</li>
+    <li>因为 lane 1–3 在范围内，<code>simd::all(outOfRange)</code> 为 <code>false</code>，不走整批早退。</li>
+    <li>lane 0 的 <code>~outOfRange</code> 为 <code>false</code>，<code>maskGather</code> 跳过访存，保留 <code>src = allEmpty</code>（即 <code>kEmptyMarker</code>）。</li>
+    <li>L1296 直接算 <code>auto result = x == data;</code>，<strong>未与 <code>~outOfRange</code> 按位与</strong>。lane 0 比较 <code>kEmptyMarker == kEmptyMarker</code> 得到 <code>true</code>，<code>resultBits</code> 的 bit 0 被置 1！</li>
+    <li>同时 L1298 的 <code>missed</code> 对 lane 0 也为 1，导致 <code>unresolved</code> 的 bit 0 为 0。无论其他 lane 是否进第二阶段，lane 0 的 bit 0 均保持 1，最终错误返回 <code>true</code>。</li>
   </ul>
 </li>
-<li><strong>路径 B（<code>kEmptyMarker</code> 落在 <code>[min_, max_]</code> 范围内但不在集合中）</strong>：设集合为 <code>{INT64_MIN, 10000}</code>（<code>containsEmptyMarker_ == false</code>，但 <code>min_ &lt; kEmptyMarker &lt; max_</code>），输入包含 <code>kEmptyMarker</code>。此时即便把 L1296 改成 <code>(x == data) &amp; ~outOfRange</code> <strong>也无法修复</strong>：
+<li><strong>路径 B（<code>kEmptyMarker</code> 落在 <code>[min_, max_]</code> 范围内但不在集合中）</strong>：设集合为 <code>{INT64_MIN, 10000}</code>（<code>containsEmptyMarker_ == false</code>，但 <code>min_ &lt; kEmptyMarker &lt; max_</code>），输入含 <code>kEmptyMarker</code>。此时即便把 L1296 改成 <code>(x == data) &amp; ~outOfRange</code> <strong>依然无法修复</strong>：
   <ul>
-    <li>因为 <code>~outOfRange</code> 为 <code>true</code>，<code>maskGather</code> 会真实读取 <code>hashTable_[pos]</code>。如果首槽恰好为空槽（<code>kEmptyMarker</code>），<code>x == data</code> 仍然相等为 <code>true</code>。</li>
-    <li>即便首槽恰好被其他键占据而进入第二阶段，L1321 的 <code>if (simd::any(line == allValue))</code> 排在 L1325 的 <code>if (simd::any(line == allEmpty))</code> 之前——一旦探测链撞到空槽，<code>allValue</code> 本身就是 <code>allEmpty</code>，<code>line == allValue</code> 依然先命中并返回 <code>true</code>。</li>
+    <li>因为 <code>~outOfRange</code> 为 <code>true</code>，<code>maskGather</code> 真实读取 <code>hashTable_[pos]</code>；只要首槽是空槽（<code>kEmptyMarker</code>），<code>x == data</code> 照样相等返回 <code>true</code>。</li>
+    <li>即便首槽被其他键占满而进入第二阶段，L1321 的 <code>if (simd::any(line == allValue))</code> 排在 L1325 的 <code>if (simd::any(line == allEmpty))</code> 之前——探测链撞到空槽时 <code>allValue</code> 本身就是 <code>allEmpty</code>，仍会先触发命中分支并返回 <code>true</code>。</li>
   </ul>
 </li>
 </ol>
 
-<p>对照标量 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L1257-L1276"><code>testInt64</code></a>：它在 <code>containsEmptyMarker_ == false</code> 时，越界直接返回 <code>false</code>；在范围内扫描时先判 <code>if (l == kEmptyMarker) return false;</code> 再判 <code>if (l == value) return true;</code>，因此标量路径对两种情况都严格返回 <code>false</code>。若要让 SIMD 路径在所有输入下与标量等价，需要在第一阶段把 <code>x == allEmpty</code> 一并视为“必未命中”（例如将 <code>outOfRange</code> 扩展为 <code>outOfRange | (x == allEmpty)</code>，或对 <code>result</code> 合并 <code>&amp; ~outOfRange &amp; (x != allEmpty)</code> 并确保 <code>kEmptyMarker</code> lane 不进入冲突循环）。在 <code>05d349e1e5ed</code> 中该边界尚未修补，工程调用方和阅读源码时必须清楚这一前提，不能把 <code>containsEmptyMarker_</code> 回退理解为“已覆盖全部哨兵输入”。</p>
+<p>对照标量 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L1257-L1276"><code>testInt64</code></a>：它在 <code>containsEmptyMarker_ == false</code> 时越界即返 <code>false</code>，范围内先判 <code>if (l == kEmptyMarker) return false;</code> 再判 <code>if (l == value) return true;</code>，因此两种路径均严格返回 <code>false</code>。若要让 SIMD 与标量在全 64 位输入域严格等价，需在第一阶段把 <code>x == allEmpty</code> 一并并入屏蔽条件（例如令 <code>outOfRange = outOfRange | (x == allEmpty)</code>，且令 <code>result = (x == data) &amp; ~outOfRange</code>，确保哨兵 lane 既不置位命中也不进入冲突循环）。在 <code>05d349e1e5ed</code> 中该边界尚未修补，阅读源码或复用该模式时必须清楚这一前提。</p>
 
 <h2 id="xsimd-to-avx2-and-width-bounds">5. xsimd 到 AVX2 指令映射与多宽度 / 跨架构边界</h2>
 
 <h3 id="avx2-instruction-mapping">5.1 AVX2 指令映射、寄存器 lane 语义与微架构代价</h3>
 
-<p>Velox 通过 <code>xsimd</code> 与自有封装 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil.h"><code>velox/common/base/SimdUtil.h</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h"><code>SimdUtil-inl.h</code></a> 屏蔽不同指令集的语法差异。在 AVX2（256 位 <code>ymm</code> 寄存器、4 个 64 位 lane）目标下，<code>testValues</code> 核心操作对应的典型指令、lane 语义与微架构开销如下（实际指令序列以编译器生成结果为准）：</p>
+<p><strong>算账对照</strong>：不能把“4-lane SIMD”简单等同于“4 倍加速”。通过 <code>xsimd</code> 与 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil.h"><code>velox/common/base/SimdUtil.h</code></a> / <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h"><code>SimdUtil-inl.h</code></a> 落地到 AVX2（256-bit <code>ymm</code>、4 × 64-bit lane）后，逐条拆开看每一步的硬件微架构账单（实际指令序列以编译器生成为准）：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -719,52 +755,54 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
 <td><code>xsimd::broadcast&lt;int64_t&gt;(v)</code></td>
 <td><code>_mm256_set1_epi64x</code> / <code>vpbroadcastq ymm, m64/xmm</code></td>
 <td>将 64 位标量复制到全部 4 个 lane：<code>dst[j] = v (j=0..3)</code></td>
-<td>低延迟（1–3 cycles，跨 lane 广播），在循环外构造后常驻寄存器</td>
+<td>低延迟（1–3 cycles，跨 lane 广播），循环外构造后常驻寄存器</td>
 </tr>
 <tr>
 <td><code>x &lt; min</code> / <code>x &gt; max</code></td>
 <td><code>_mm256_cmpgt_epi64</code> / <code>vpcmpgtq ymm, ymm, ymm</code></td>
-<td>逐 lane 有符号 64 位比较；真则全 1（<code>0xFFFF...FFFF</code>），假则全 0；<code>&lt;</code> 通过交换操作数生成</td>
-<td>单周期吞吐极高（通常 1 cycle 延迟 / 0.5–1 CPI）</td>
+<td>逐 lane 有符号 64 位比较；真全 1（<code>0xFFFF...FFFF</code>），假全 0；<code>&lt;</code> 交换操作数</td>
+<td>1 cycle 延迟 / 0.5–1 CPI，代价极低</td>
 </tr>
 <tr>
 <td><code>reinterpretBatch&lt;uint64_t&gt;(x) * M</code></td>
-<td>指令序列（<code>vpmuludq</code> + <code>vpsrlq</code> + <code>vpsllq</code> + <code>vpaddq</code>）</td>
+<td>模拟序列（<code>vpmuludq</code> × 3 + <code>vpsrlq</code> + <code>vpsllq</code> + <code>vpaddq</code>）</td>
 <td>逐 lane 64×64 → 低 64 位无符号乘积</td>
-<td><strong>AVX2 无单条 64 位整数乘法指令</strong>（<code>vpmullq</code> 属于 AVX-512DQ），需拆成 3 次 32 位 <code>vpmuludq</code> 及移位累加，构成显著算术延迟链</td>
+<td><strong>AVX2 无单条 64 位整数乘法指令</strong>（<code>vpmullq</code> 属 AVX-512DQ），需拆为 3 次 32 位 <code>vpmuludq</code> 加移位累加，形成显著算术延迟链</td>
 </tr>
 <tr>
 <td><code>simd::maskGather(allEmpty, ~outOfRange, base, indices)</code></td>
 <td><code>_mm256_mask_i64gather_epi64</code> / <code>vpgatherqq ymm, [base + ymm*8], ymm</code></td>
-<td>检查每个 lane 掩码最高位（MSB，bit 63）：为 1 则读 <code>MEM[base + idx[j]*8]</code>，为 0 则保留 <code>src[j]</code></td>
-<td><strong>核心瓶颈指令</strong>：在微架构内部拆分为多条 load uop（典型 L1 命中延迟 ~12–20+ cycles），若 4 个槽分散在不同缓存行或跨 L2/L3，会直接打满 load port 并受限于内存延迟</td>
+<td>检查各 lane 掩码最高位（bit 63）：为 1 读 <code>MEM[base + idx[j]*8]</code>，为 0 保留 <code>src[j]</code></td>
+<td><strong>核心瓶颈指令</strong>：微架构内部拆为多条 load uop（L1 命中延迟典型 ~12–20+ cycles）；若 4 个槽跨 Cache Line 或跌穿 L1/L2，会直接打满 load port 并受限于访存延迟</td>
 </tr>
 <tr>
 <td><code>x == data</code> / <code>line == allValue</code></td>
 <td><code>_mm256_cmpeq_epi64</code> / <code>vpcmpeqq ymm, ymm, ymm</code></td>
 <td>逐 lane 64 位相等比较，真全 1、假全 0</td>
-<td>单周期低延迟 ALU 指令，成本远低于 gather</td>
+<td>单周期低延迟 ALU 指令，远低于 gather 成本</td>
 </tr>
 <tr>
 <td><code>simd::toBitMask(mask)</code></td>
 <td><code>_mm256_movemask_pd(reinterpret_cast&lt;__m256d&gt;(m))</code> / <code>vmovmskpd r32, ymm</code></td>
 <td>提取 4 个 64 位 lane 的最高位（bit 63）压缩到通用寄存器低 4 位（bit 0..3）</td>
-<td>跨越向量域到标量整数域（典型 2–3 cycles 延迟）；用 <code>_pd</code> 是因为 AVX2 没有专门的 64 位整数 movemask，且 <code>vpcmpeqq</code> 的全 1/全 0 位型最高位恰好对应布尔值</td>
+<td>跨向量域到标量整数域（典型 2–3 cycles 延迟）；借用 <code>_pd</code> 是因为 AVX2 无专用 64 位整数 movemask</td>
 </tr>
 <tr>
 <td><code>store_aligned</code> / <code>load_unaligned</code></td>
 <td><code>_mm256_store_si256</code> (<code>vmovdqa</code>) / <code>_mm256_loadu_si256</code> (<code>vmovdqu</code>)</td>
-<td>连续写/读 256 位（4 个相邻 <code>int64_t</code>）；<code>loadu</code> 取消 32 字节对齐前提，但不取消有效内存范围约束</td>
-<td>现代 x86 上若未跨 64 字节 cache line，<code>vmovdqu</code> 与 <code>vmovdqa</code> 同速；跨 cache line 时存在 split-load 额外延迟</td>
+<td>连续写/读 256 位（4 个相邻 <code>int64_t</code>）；<code>loadu</code> 取消 32 字节对齐前提，不取消合法内存边界约束</td>
+<td>现代 x86 上不跨 64 字节 Cache Line 时 <code>vmovdqu</code> 与 <code>vmovdqa</code> 同速；跨线时产生 split-load 额外延迟</td>
 </tr>
 </tbody>
 </table></div>
 
-<p>这里顺便澄清两条常见的 x86 误解：第一，<code>vpgatherqq</code> 并不是“1 个周期同时取 4 个随机地址的魔法”，它的价值在于把 4 次独立的地址生成、掩码合并与后续向量比较放进更短的指令流，并用乱序执行隐藏部分 L1/L2 延迟；一旦哈希表尺寸超过 L1d/L2，随机访存带宽与缓存未命中延迟仍会主导整体耗时。第二，早年资料常推荐用 <code>_mm256_lddqu_si256</code>（<code>vlddqu</code>）替代 <code>_mm256_loadu_si256</code>（<code>vmovdqu</code>）来加速跨缓存行非对齐加载——这其实是 Pentium 4 / Core 2 时代针对 128 位 <code>lddqu</code> 的历史特性，在 Sandy Bridge 及之后的现代 AVX/AVX2 微架构中，<code>vlddqu</code> 与 <code>vmovdqu</code> 的微操作与性能几乎完全等价，不应再将其当作通用优化规则。</p>
+<p>两条常见 x86 误解值得当场澄清：第一，<code>vpgatherqq</code> 并非“1 周期并行取 4 个随机地址的魔法”，它的真正价值在于用更短的指令流完成 4 路地址生成与掩码合并，并借助乱序窗口发起多路并发内存访问（MLP）；一旦表尺寸超过 L1d/L2，随机访存延迟仍将主导总耗时。第二，早期资料常建议用 <code>_mm256_lddqu_si256</code>（<code>vlddqu</code>）替代 <code>_mm256_loadu_si256</code>（<code>vmovdqu</code>）加速跨线加载——那属于 Pentium 4 / Core 2 时代 128 位 <code>lddqu</code> 的历史特性，在 Sandy Bridge 及之后的现代微架构中二者微操作与开销几乎等价。</p>
 
 <h3 id="int32-and-int16-overloads">5.2 int32 拆半扩展与 int16 标量回退</h3>
 
-<p>虽然哈希表内部固定存储 64 位 <code>int64_t</code>，但扫描侧可能传入 32 位 <code>INTEGER</code> 或 16 位 <code>SMALLINT</code> 列。<code>05d349e1e5ed</code> 中另外两个重载（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L1338-L1350"><code>velox/type/Filter.h#L1338-L1350</code></a>）采取了截然不同的实现策略：</p>
+<p><strong>问题场景</strong>：哈希表固定存 64 位 <code>int64_t</code>，但扫描列可能是 32 位 <code>INTEGER</code>（AVX2 下 8 lane）或 16 位 <code>SMALLINT</code>（AVX2 下 16 lane）。要不要为 <code>int32</code> / <code>int16</code> 各建一套专用窄哈希表？</p>
+
+<p><strong>真实解法与边界</strong>：<code>05d349e1e5ed</code> 中的两个重载（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L1338-L1350"><code>velox/type/Filter.h#L1338-L1350</code></a>）采取了务实分层，而非复制三套哈希表维护成本：</p>
 
 <p class="detail-code-label">源码摘录：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.h#L1338-L1350"><code>velox/type/Filter.h#L1338-L1350</code></a></p>
 <pre class="cpp-highlight"><code class="language-cpp"><span class="function">xsimd::batch_bool&lt;<span class="type">int32_t</span>&gt; <span class="title">testValues</span><span class="params">(xsimd::batch&lt;<span class="type">int32_t</span>&gt; x)</span> <span class="type">const</span> <span class="keyword">final</span> </span>{
@@ -782,30 +820,30 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
 }</code></pre>
 
 <ul>
-<li><strong><code>int32_t</code>（AVX2 下 8 lane）</strong>：通过 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L1186-L1194"><code>simd::getHalf&lt;int64_t, 0/1&gt;(x)</code></a>（AVX2 映射到 <code>_mm256_cvtepi32_epi64(_mm256_extracti128_si256(x, kSecond))</code>，即 <code>vextracti128</code> + <code>vpmovsxdq</code>）把 8 个 <code>int32_t</code> 拆成低 4 个、高 4 个两批，各自符号扩展为 <code>xsimd::batch&lt;int64_t&gt;</code>，调用两次 64 位主路径，再把两个 4 位掩码拼成 8 位掩码并通过 <code>fromBitMask32</code> 查表还原为 <code>batch_bool&lt;int32_t&gt;</code>。</li>
-<li><strong><code>int16_t</code>（AVX2 下 16 lane）</strong>：直接委托给基类的 <code>genericTestValues</code>——把整批 16 个 <code>int16_t</code> 落盘到对齐栈数组，逐元素调标量 <code>testInt64</code>，最后重新加载成 <code>batch_bool</code>。也就是说，<strong>拥有 <code>testValues(batch&lt;T&gt;)</code> 签名并不代表内部必然执行向量指令</strong>。实际中 16 位整数的值域跨度最大只有 65535，大概率在工厂阶段就会被 <code>BigintRange</code> 或 <code>BigintValuesUsingBitmask</code> 拦截，极少真正落到哈希表实现。</li>
+<li><strong><code>int32_t</code>（8 lane → 2 × 4 lane）</strong>：通过 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L1186-L1194"><code>simd::getHalf&lt;int64_t, 0/1&gt;(x)</code></a>（AVX2 映射到 <code>vextracti128</code> + <code>vpmovsxdq</code>）把 8 个 <code>int32_t</code> 拆成低 4、高 4 两批符号扩展为 <code>int64_t</code>，复用两次 64 位主路径，再把两个 4 位掩码拼成 8 位掩码经 <code>fromBitMask32</code> 查表还原。</li>
+<li><strong><code>int16_t</code>（16 lane → 标量回退）</strong>：直接委托基类 <code>genericTestValues</code> 落盘逐个调标量 <code>testInt64</code>。注意：<strong>拥有 <code>testValues(batch&lt;T&gt;)</code> 签名不等于内部必走向量指令</strong>；16 位整数值域跨度上限 65,535，通常在工厂阶段已被 <code>BigintRange</code> 或 <code>BigintValuesUsingBitmask</code> 拦截，极少真正落到哈希表。</li>
 </ul>
 
 <h3 id="cross-arch-and-avx512-constraint">5.3 跨架构行为与 kPaddingElements = 4 对 AVX-512 的真实约束</h3>
 
-<p><code>xsimd</code> 提供的是<strong>编译期</strong>架构抽象（取决于构建标志对应的 <code>xsimd::default_arch</code>），并不会在运行时自动为不同 CPU 动态分派多套 SIMD 代码。阅读 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h"><code>SimdUtil-inl.h</code></a> 可以看清各架构的实际落点：</p>
+<p><code>xsimd</code> 是<strong>编译期</strong>静态派发（由构建目标 <code>xsimd::default_arch</code> 决定），不会在运行时按 CPUID 动态切换多份 SIMD 代码。核对 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h"><code>SimdUtil-inl.h</code></a>，三大架构的真实宽度与硬件能力差异如下：</p>
 
 <ul>
-<li><strong>x86 SSE2（128 位，2 × <code>int64_t</code>）</strong>：<code>toBitMask</code> 使用 <code>_mm_movemask_pd</code>，但 SSE2 没有硬件 gather，<code>maskGather</code> 走 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L903-L912"><code>genericMaskGather</code></a> 将下标落盘后逐元素加载。</li>
-<li><strong>ARM NEON（128 位，2 × <code>int64_t</code>）</strong>：<code>toBitMask</code> 用 <code>vandq_u64</code> 与 <code>vaddvq_u64</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L207-L213"><code>SimdUtil-inl.h#L207-L213</code></a>）折叠出 2 位掩码；<code>maskGather</code> 同样走 <code>genericMaskGather</code> 标量循环（SVE 路径亦如此）。</li>
-<li><strong>AVX-512（512 位，8 × <code>int64_t</code>）的硬性越界约束</strong>：请回到第 3 章的构造函数 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.cpp#L838"><code>velox/type/Filter.cpp#L838</code></a>——<code>constexpr int32_t kPaddingElements = 4;</code> 是<strong>写死的常量 4</strong>，而不是 <code>xsimd::batch&lt;int64_t&gt;::size</code>（尽管 <code>SimdUtil.h#L41</code> 已定义了通用的 <code>kPadding = std::max(32, batchByteSize())</code>）。如果 <code>xsimd::default_arch</code> 切换为 512 位 AVX-512，<code>xsimd::batch&lt;int64_t&gt;::size</code> 变为 <strong>8</strong>，而 <code>hashTable_.size()</code> 仍只有 <code>size + 4</code>：
+<li><strong>x86 SSE2（128 位，2 × <code>int64_t</code> lane）</strong>：<code>toBitMask</code> 用 <code>_mm_movemask_pd</code>，但 SSE2 无硬件 gather，<code>maskGather</code> 退化为 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L903-L912"><code>genericMaskGather</code></a> 落盘逐元素加载；第二阶段每次连续比对 2 个相邻槽位。</li>
+<li><strong>ARM NEON（128 位，2 × <code>int64_t</code> lane）</strong>：<code>toBitMask</code> 通过 <code>vandq_u64</code> + <code>vaddvq_u64</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L207-L213"><code>SimdUtil-inl.h#L207-L213</code></a>）折叠出 2 位掩码；<code>maskGather</code> 同样走 <code>genericMaskGather</code> 标量循环（SVE 路径亦如此）。</li>
+<li><strong>AVX-512（512 位，8 × <code>int64_t</code> lane）的硬性越界约束</strong>：回到第 3 章构造函数 <a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/Filter.cpp#L838"><code>velox/type/Filter.cpp#L838</code></a>——<code>constexpr int32_t kPaddingElements = 4;</code> 是<strong>写死的常量 4</strong>，而不是 <code>xsimd::batch&lt;int64_t&gt;::size</code>（尽管 <code>SimdUtil.h#L41</code> 已定义通用常量 <code>kPadding = std::max(32, batchByteSize())</code>）。若 <code>xsimd::default_arch</code> 切到 512 位 AVX-512，<code>xsimd::batch&lt;int64_t&gt;::size</code> 变为 <strong>8</strong>，而 <code>hashTable_.size()</code> 仍为 <code>size + 4</code>：
   <ul>
-    <li>当冲突发生在 <code>sizeMask_ - 3</code> 到 <code>sizeMask_</code> 任意槽位（对应 <code>indices + 1</code> 落在 <code>sizeMask_ - 2</code> 到 <code>sizeMask_ + 1</code>）时，第二阶段的 <code>xsimd::load_unaligned(hashTable_.data() + index)</code> 会一次性读取 <strong>8 个 <code>int64_t</code>（64 字节）</strong>；最坏在 <code>index = sizeMask_ + 1</code> 处会读到 <code>hashTable_[sizeMask_ + 8]</code>，直接<strong>堆越界读出 4 个元素（32 字节）</strong>。</li>
-    <li>此外，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L51-L74"><code>FromBitMask</code></a> 查找表带有 <code>static_assert(N &lt;= 8)</code>：AVX-512 下 <code>int64_t</code> 的 8 lane 虽在 256 项表上限内，但 <code>fromBitMask32</code>（<code>int32_t</code> 为 16 lane）在编译期即会触发断言失败。因此，当前的 <code>BigintValuesUsingHashTable</code> 与 <code>SimdUtil</code> 实际围绕 256 位 AVX2 宽度设计，不能不经修改就直接推广到 512 位向量目标。</li>
+    <li>当冲突发生在 <code>sizeMask_ - 3 .. sizeMask_</code> 任意槽位（对应 <code>indices + 1</code> 落在 <code>sizeMask_ - 2 .. sizeMask_ + 1</code>）时，第二阶段 <code>load_unaligned(hashTable_.data() + index)</code> 会一次性读取 <strong>8 个 <code>int64_t</code>（64 字节）</strong>，最坏在 <code>index = sizeMask_ + 1</code> 处读到 <code>hashTable_[sizeMask_ + 8]</code>，直接<strong>堆越界读出 4 个元素（32 字节）</strong>。</li>
+    <li>此外，<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/common/base/SimdUtil-inl.h#L51-L74"><code>FromBitMask</code></a> 查找表含 <code>static_assert(N &lt;= 8)</code>：AVX-512 下 <code>int64_t</code> 的 8 lane 尚在 256 项表上限内，但 <code>fromBitMask32</code>（<code>int32_t</code> 为 16 lane）在编译期即断言失败。因此当前实现本质上围绕 256 位 AVX2 契约构建，不能未经改造直接启用 512 位向量目标。</li>
   </ul>
 </li>
 </ul>
 
-<h2 id="design-tradeoffs-and-validation">6. 设计取舍与基准验证框架</h2>
+<h2 id="design-tradeoffs-and-validation">6. 设计取舍、缓存层级拐点与基准验证框架</h2>
 
 <h3 id="representation-tradeoffs">6.1 Bitmask vs HashTable vs BloomFilter 的表示边界</h3>
 
-<p>把工厂分流阈值与底层批量实现放在一起对比，就能看出 Velox 在空间占用、访存局部性与向量化收益之间的权衡：</p>
+<p>把工厂阈值、内存账与批量探测路径并排对比，就能看清 Velox 在空间占用、访存局部性与向量化收益之间的工程权衡：</p>
 
 <div class="tbl-wrap"><table>
 <thead>
@@ -819,9 +857,9 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
 <tbody>
 <tr>
 <td>空间开销</td>
-<td><code>(max - min + 1) / 8</code> 字节，仅取决于值域跨度</td>
+<td><code>(max - min + 1) / 8</code> 字节，线性取决于值域跨度</td>
 <td><code>(size + 4) * 8</code> 字节，约 <code>20n–40n</code> 字节，与值域跨度无关</td>
-<td>按约 1% 假阳性率配置 <code>SplitBlockBloomFilter</code> 块数，通常远小于存完整 64 位键的哈希表</td>
+<td>按约 1% 假阳性率配置 <code>SplitBlockBloomFilter</code> 块数，远小于存完整 64 位键的哈希表</td>
 </tr>
 <tr>
 <td>查询语义</td>
@@ -837,57 +875,57 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
 </tr>
 <tr>
 <td>优势区间</td>
-<td>小跨度（<code>&lt; 2048</code>，位图 ≤ 256 字节，完全常驻 L1）或高密度集合</td>
-<td>大跨度稀疏 <code>IN-list</code>（如 64 位 UUID/ID 列表、带极大离群值的整数集）</td>
-<td>Build 侧基数很大（数万到数百万键）的 Join 动态过滤下推</td>
+<td>小跨度（<code>&lt; 2048</code>，位图 ≤ 256 B，稳居 L1d）或高密度集合</td>
+<td>大跨度稀疏 <code>IN-list</code>（64 位 ID 列表、带离群值整数集）</td>
+<td>Build 侧基数极大（数万到数百万键）的 Join 动态过滤下推</td>
 </tr>
 </tbody>
 </table></div>
 
-<p>值得留意的一个实现现状是：在 <code>05d349e1e5ed</code> 中，<code>BigintValuesUsingBitmask</code> 仅用 <code>std::vector&lt;bool&gt;</code> 实现标量 <code>testInt64</code>，并没有像 <code>BigintValuesUsingHashTable</code> 那样重写 SIMD <code>testValues</code>（虽然 <code>SimdUtil.h</code> 已提供 <code>gather8Bits</code> 等工具）。对于跨度极小的集合（如 256 字节位图稳居 L1d），标量位提取的绝对开销本就很低；但当 <code>values.size()</code> 较大且 <code>range</code> 接近阈值上限 <code>values.size() * 256</code> 时，位图体积可能达到数 KiB 至数十 KiB，与哈希表之间的实际拐点需要通过实测而非公式静态假定。</p>
+<p>值得留意的一个实现现状是：在 <code>05d349e1e5ed</code> 中，<code>BigintValuesUsingBitmask</code> 仍用 <code>std::vector&lt;bool&gt;</code> 走标量 <code>testInt64</code>，尚未像 <code>BigintValuesUsingHashTable</code> 那样重写 SIMD <code>testValues</code>（尽管 <code>SimdUtil.h</code> 已提供 <code>gather8Bits</code> 等原语）。对于 256 字节稳居 L1d 的极小位图，标量位提取绝对开销很低；但当 <code>n</code> 较大且 <code>range</code> 逼近 <code>256 * n</code> 上限时，位图可达数 KiB 至数十 KiB，其与哈希表的实际性能拐点必须依赖实测，不能只凭空间公式假定。</p>
 
 <h3 id="cache-and-hitrate-inflection">6.2 Cache 驻留与命中率 / 冲突率拐点</h3>
 
-<p>因为每个逻辑槽占 8 字节，<code>BigintValuesUsingHashTable</code> 的工作集大小可以直接由 <code>n = values.size()</code> 估算：</p>
+<p>每逻辑槽 8 字节，<code>BigintValuesUsingHashTable</code> 的工作集体积可直接按集合基数 <code>n = values.size()</code> 映射到各级硬件缓存边界：</p>
 
 <ul>
-<li><strong>L1d 驻留区间（典型 32–48 KiB）</strong>：<code>n = 1,000</code> 时，<code>size = 1 &lt;&lt; floor(log2(5000)) = 4096</code>，<code>hashTable_</code> 仅占 <code>(4096 + 4) * 8 ≈ 32 KiB</code>，恰好压在单核 L1d 容量边缘。在此区间内，<code>vpgatherqq</code> 几乎全部命中 L1d，低装载率又让大部分 miss 在第一阶段结束，两阶段 SIMD 往往最容易兑现净收益。</li>
-<li><strong>L2 驻留区间（典型 256 KiB–1 MiB）</strong>：<code>n = 10,000</code> 时，<code>size = 32,768</code>，表体积膨胀到 <strong>256 KiB</strong>。每次随机 <code>maskGather</code> 都会频繁穿透 L1d 访问 L2，每条 lane 约 10–15 周期的 L2 延迟叠加乱序窗口压力，指令数的减少开始让位于访存延迟。</li>
-<li><strong>L3 / 内存区间（&gt; 数 MiB）</strong>：<code>n = 100,000</code> 时，<code>size = 262,144</code>，表体积达到 <strong>2 MiB</strong> 以上。此时瓶颈完全转为 LLC/DRAM 随机访存延迟，4 路并行 <code>vpgatherqq</code> 的主要作用变成了向内存子系统并发发射更多独立缺失请求（MLP），而不应将其收益误读为“寄存器 4 倍宽所以快 4 倍”。</li>
+<li><strong>L1d 驻留区间（典型 32–48 KiB）</strong>：<code>n = 1,000</code> 时，<code>size = 1 &lt;&lt; floor(log2(5000)) = 4096</code>，表占 <code>(4096 + 4) * 8 ≈ 32 KiB</code>，刚好贴近单核 L1d 上沿。此时 <code>vpgatherqq</code> 几乎全部命中 L1d，低装载率又让大部分不命中在第一阶段退出，两阶段 SIMD 最容易兑现稳定净收益。</li>
+<li><strong>L2 驻留区间（典型 256 KiB–1 MiB）</strong>：<code>n = 10,000</code> 时，<code>size = 32,768</code>，表体积增至 <strong>256 KiB</strong>。随机 <code>maskGather</code> 频繁穿透 L1d 落向 L2（单次 ~10–15 cycles），指令条数节省开始让位于访存延迟。</li>
+<li><strong>L3 / DRAM 区间（&gt; 数 MiB）</strong>：<code>n = 100,000</code> 时，<code>size = 262,144</code>，表体积达到 <strong>2 MiB</strong> 以上。此时瓶颈完全切到 LLC/DRAM 随机访存延迟（40–200+ cycles），4 路 <code>vpgatherqq</code> 的主要价值转为向内存子系统并发发射独立缺失请求（MLP），切不可将其误读为“寄存器宽 4 倍故速度恒为 4 倍”。</li>
 </ul>
 
-<p>输入数据分布同样会剧烈改变两条路径的占比：</p>
+<p>输入数据分布同样会剧烈改变快慢路径占比：</p>
 
 <ul>
-<li><strong>高越界率</strong>：整批落入 <code>simd::all(outOfRange)</code> 早退分支，连哈希乘法和 gather 都跳过，吞吐最高。</li>
+<li><strong>高越界率</strong>：整批直接命中小开销的 <code>simd::all(outOfRange)</code> 早退分支，跳过乘法哈希与 gather，吞吐最高。</li>
 <li><strong>高范围内 miss 率（低冲突）</strong>：第一阶段 <code>maskGather</code> 大概率直接取回 <code>kEmptyMarker</code>，<code>unresolved == 0</code> 提前返回，完全不触发栈落盘与第二阶段循环。</li>
-<li><strong>高冲突率 / 长探测链</strong>：第二阶段按 lane 串行循环（<code>while (unresolved)</code>）会把冲突键摊平执行，但单键连续 <code>load_unaligned</code> 每次推进 4 槽，且天然契合硬件空间局部性与顺序预取；不过若建表键与 <code>size</code> 同余（如全为 <code>0x10000</code> 倍数），单条冲突链过长仍会导致退化。</li>
+<li><strong>高冲突率 / 长探测链</strong>：第二阶段按 lane 串行循环摊平冲突键，单键连续 <code>load_unaligned</code> 每次推进 4 槽（32 B），天然契合硬件空间局部性与顺序预取；但如果建表键与 <code>size</code> 同余（如全为 <code>0x10000</code> 倍数），过长聚集链仍会引发明显退化。</li>
 </ul>
 
 <h3 id="test-and-benchmark-framework">6.3 FilterTest / FilterBenchmark 覆盖维度与审视</h3>
 
-<p>Velox 在单元测试与微基准中为该路径提供了直接的验证入口（以下为源码核对结果，未在本地编译运行）：</p>
+<p>Velox 在单元测试与微基准中为该路径提供了直接验证入口（以下为源码核对结果，未在本地编译运行）：</p>
 
 <ul>
 <li><strong>正确性测试</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/tests/FilterTest.cpp#L455-L656"><code>velox/type/tests/FilterTest.cpp#L455-L656</code></a> 包含：
   <ul>
     <li><code>bigintValuesUsingHashTable</code> / <code>negatedBigintValuesUsingHashTable</code>：验证点查、<code>testNull()</code>、<code>testInt64Range()</code>、<code>clone()</code> 及 <code>max - min</code> 溢出场景。</li>
-    <li><code>bigintValuesUsingHashTableSimd</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/tests/FilterTest.cpp#L580-L619"><code>#L580-L619</code></a>）与 <code>negatedBigintValuesUsingHashTableSimd</code>：依次覆盖（1）全部 1000 个键按 <code>i * 0x10000</code> 撞到同一首槽的极端长冲突链；（2）<code>i * 1209</code> 均匀分布与混合命中/未命中 lane；（3）<code>int32_t</code>（及负向下的 <code>int16_t</code>）重载；（4）集合 <code>{0, 1, 19, 10000}</code>（<code>19</code> 占满 <code>slot 15 = sizeMask_</code>）下查询全 <code>3</code>（同样哈希到 <code>slot 15</code>），专门验证 <code>indices + 1 == sizeMask_ + 1</code> 跨越 <code>kPaddingElements</code> 后回绕到 0 的正确性。</li>
+    <li><code>bigintValuesUsingHashTableSimd</code>（<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/tests/FilterTest.cpp#L580-L619"><code>#L580-L619</code></a>）与 <code>negatedBigintValuesUsingHashTableSimd</code>：依次覆盖（1）全部 1,000 个键按 <code>i * 0x10000</code> 撞到同一首槽的极端长冲突链；（2）<code>i * 1209</code> 均匀分布与混合命中/未命中 lane；（3）<code>int32_t</code>（及负向下的 <code>int16_t</code>）重载；（4）集合 <code>{0, 1, 19, 10000}</code>（<code>19</code> 占满 <code>slot 15 = sizeMask_</code>）下查询全 <code>3</code>（同样哈希到 <code>slot 15</code>），专门验证 <code>indices + 1 == sizeMask_ + 1</code> 跨越 <code>kPaddingElements</code> 后回绕到 0 的正确性。</li>
   </ul>
 </li>
 <li><strong>微基准</strong>：<a target="_blank" rel="noopener" href="https://github.com/facebookincubator/velox/blob/05d349e1e5ed0bd5017b9ea59d3b2193fb0cf0ae/velox/type/tests/FilterBenchmark.cpp#L30-L88"><code>velox/type/tests/FilterBenchmark.cpp#L30-L88</code></a> 构造了 <code>kFilterValues = 1000</code>（值为 <code>i * 1000</code>，<code>[0, 999000]</code>，表约 32 KiB）与 <code>kNumValues = 1,000,000</code> 条查询，对比 <code>run1x64</code>（标量 <code>testInt64</code>）与 <code>run4x64</code>（SIMD <code>testValues</code>）：
   <ul>
     <li><code>denseValues</code> 取自 <code>(rand32() % 3000) * 1000</code>：约 1/3 落在 <code>[0, 999000]</code> 且 100% 命中，约 2/3 大于 <code>max_</code> 直接越界。</li>
-    <li><code>sparseValues</code> 取自 <code>(rand32() % 100000) * 1000</code>：约 1% 命中，99% 越界（绝大多数 4-lane batch 都会直接走 <code>simd::all(outOfRange)</code> 早退）。</li>
+    <li><code>sparseValues</code> 取自 <code>(rand32() % 100000) * 1000</code>：约 1% 命中，99% 越界（绝大多数 4-lane batch 直接走 <code>simd::all(outOfRange)</code> 早退）。</li>
   </ul>
 </li>
 </ul>
 
-<p>解读或扩展这套验证框架时，要看清现有测试与基准尚未覆盖的盲区：<code>FilterBenchmark</code> 的两组输入几乎没有<strong>范围内不命中</strong>（例如 <code>(rand32() % 1000) * 1000 + 1</code>，必须完成哈希计算和 <code>maskGather</code> 才能遇空退出）以及<strong>超 L1/L2 大集合</strong>、<strong>高冲突链</strong>分布；因此不能拿 <code>sparseValues</code> 的对比数字代表随机点查的真实加速比。修改或维护这条路径时，建议补齐以下测试与测量矩阵：</p>
+<p>按严谨的基准度量标准审视，现有 <code>FilterBenchmark</code> 存在两处明显盲区：其两组输入几乎没有<strong>范围内不命中</strong>（如 <code>(rand32() % 1000) * 1000 + 1</code>，必须完成哈希与 <code>maskGather</code> 才能遇空退出），也未覆盖<strong>超 L1/L2 大集合</strong>与<strong>高冲突链</strong>；因此切忌把 <code>sparseValues</code>（本质主要测范围早退）的微基准加速比外推为端到端扫描或随机点查的通用加速比。维护或改造这条路径时，建议补齐以下验证矩阵：</p>
 
 <ol>
-<li><strong>正确性补全</strong>：集合不含 <code>kEmptyMarker</code> 但混合 batch 含 <code>kEmptyMarker</code>（覆盖越界与范围内两条路径）；集合含 <code>kEmptyMarker</code>；<code>INT64_MIN</code> / <code>INT64_MAX</code> 极值；以及非 AVX2 目标（SSE2 / NEON / 未来 AVX-512）下的 <code>kPaddingElements</code> 与 <code>batch::size</code> 对齐契约。</li>
-<li><strong>性能实验维度</strong>：固定硬件型号、编译器与目标 ISA，分别拆开测量建表耗时与查询耗时，交叉扫描集合基数（<code>10² / 10³ / 10⁴ / 10⁵</code> 对应 L1/L2/L3）、数据分布（高越界、高范围内 miss、高命中、高冲突）与过滤选择率对下游 <code>processFixedFilter</code> + <code>simd::filter</code> 端到端吞吐的影响。</li>
+<li><strong>正确性补全</strong>：集合不含 <code>kEmptyMarker</code> 但混合 batch 含 <code>kEmptyMarker</code>（覆盖 4.4 节路径 A 与路径 B）；集合含 <code>kEmptyMarker</code>；<code>INT64_MIN</code> / <code>INT64_MAX</code> 极值；以及非 AVX2 目标（SSE2 / NEON / 未来 AVX-512）下的 <code>kPaddingElements</code> 与 <code>batch::size</code> 对齐契约。</li>
+<li><strong>性能实验维度</strong>：固定硬件型号、核心频率、编译器与目标 ISA，分别拆开测量建表耗时与查询耗时（报告 p50/p95/p99 尾延迟与每元素 cycles），交叉扫描集合基数（<code>10² / 10³ / 10⁴ / 10⁵</code> 对应 L1/L2/L3）、数据分布（高越界、高范围内 miss、高命中、高冲突）与过滤选择率对下游 <code>processFixedFilter</code> + <code>simd::filter</code> 端到端扫描吞吐的影响。</li>
 </ol>
 
 <h3 id="further-reading">6.4 站内延伸阅读与参考资料</h3>
@@ -937,7 +975,7 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
     </div>
 
     <div id="toc-footer" style="display: none">
-      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#entry-and-role"><span class="toc-number">1.</span> <span class="toc-text">1. 定位与调用入口</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#filter-family-role"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 在 common::Filter 家族中的位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#factory-selection"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 工厂 createBigintValuesFilter 的表示选择</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-hot-loop"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 扫描热循环入口与 testNull 的边界分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#four-lane-end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 端到端 4-lane 演练</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#table-layout-and-invariants"><span class="toc-number">3.</span> <span class="toc-text">3. 表布局与不变量</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#low-load-factor"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 低装载率公式与高频 miss 假设</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#unsigned-mul-hash"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 无符号乘法哈希与 2 的幂掩码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-and-sorted-values"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 kEmptyMarker 哨兵与排序后的 values_</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tail-padding-invariant"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 表尾 4 个 padding 为什么复制末槽而非表头</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#two-phase-simd-probe"><span class="toc-number">4.</span> <span class="toc-text">4. 两阶段 SIMD 探测逐行拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-range-and-fallback"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 范围早退与哨兵回退（L1279–L1286）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-first-gather"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 第一阶段：首槽 maskGather 与 unresolved 切分（L1287–L1304）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-collision-loop"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 第二阶段：对齐落盘、连续加载与回绕（L1305–L1335）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-mixed-batch-boundary"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 05d349e1e 实查：混合 batch 含 kEmptyMarker 的边界缺陷</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#xsimd-to-avx2-and-width-bounds"><span class="toc-number">5.</span> <span class="toc-text">5. xsimd 到 AVX2 指令映射与多宽度 &#x2F; 跨架构边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#avx2-instruction-mapping"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 AVX2 指令映射、寄存器 lane 语义与微架构代价</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#int32-and-int16-overloads"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 int32 拆半扩展与 int16 标量回退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cross-arch-and-avx512-constraint"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 跨架构行为与 kPaddingElements &#x3D; 4 对 AVX-512 的真实约束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs-and-validation"><span class="toc-number">6.</span> <span class="toc-text">6. 设计取舍与基准验证框架</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#representation-tradeoffs"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 Bitmask vs HashTable vs BloomFilter 的表示边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cache-and-hitrate-inflection"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Cache 驻留与命中率 &#x2F; 冲突率拐点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#test-and-benchmark-framework"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 FilterTest &#x2F; FilterBenchmark 覆盖维度与审视</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#further-reading"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 站内延伸阅读与参考资料</span></a></li></ol></li></ol>
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#entry-and-role"><span class="toc-number">1.</span> <span class="toc-text">1. 定位与调用入口：先选表示，再去虚化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#filter-family-role"><span class="toc-number">1.1.</span> <span class="toc-text">1.1 在 common::Filter 家族中的位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#factory-selection"><span class="toc-number">1.2.</span> <span class="toc-text">1.2 工厂 createBigintValuesFilter 的表示选择</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#scan-hot-loop"><span class="toc-number">1.3.</span> <span class="toc-text">1.3 扫描热循环入口、ScanSpec 集成与 testNull 边界分离</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#four-lane-end-to-end"><span class="toc-number">2.</span> <span class="toc-text">2. 沙漏顶端：贯穿全文的 4-lane 追踪样例</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#table-layout-and-invariants"><span class="toc-number">3.</span> <span class="toc-text">3. 表布局与不变量：装载率、乘法哈希、哨兵与 4 槽尾填充</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#low-load-factor"><span class="toc-number">3.1.</span> <span class="toc-text">3.1 低装载率公式与高频 miss 假设</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#unsigned-mul-hash"><span class="toc-number">3.2.</span> <span class="toc-text">3.2 无符号乘法哈希与 2 的幂掩码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-and-sorted-values"><span class="toc-number">3.3.</span> <span class="toc-text">3.3 kEmptyMarker 哨兵撤离与排序后的 values_</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#tail-padding-invariant"><span class="toc-number">3.4.</span> <span class="toc-text">3.4 表尾 4 个 padding 为什么复制末槽而非表头</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#two-phase-simd-probe"><span class="toc-number">4.</span> <span class="toc-text">4. 两阶段 SIMD 探测逐行拆解与哨兵混合批缺陷</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-range-and-fallback"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 范围早退与哨兵回退（L1279–L1286）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-first-gather"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 第一阶段：首槽 maskGather 与 unresolved 切分（L1287–L1304）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#stage-collision-loop"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 第二阶段：对齐落盘、连续加载与回绕（L1305–L1335）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#empty-marker-mixed-batch-boundary"><span class="toc-number">4.4.</span> <span class="toc-text">4.4 05d349e1e 实查：混合 batch 含 kEmptyMarker 的边界缺陷</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#xsimd-to-avx2-and-width-bounds"><span class="toc-number">5.</span> <span class="toc-text">5. xsimd 到 AVX2 指令映射与多宽度 &#x2F; 跨架构边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#avx2-instruction-mapping"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 AVX2 指令映射、寄存器 lane 语义与微架构代价</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#int32-and-int16-overloads"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 int32 拆半扩展与 int16 标量回退</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cross-arch-and-avx512-constraint"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 跨架构行为与 kPaddingElements &#x3D; 4 对 AVX-512 的真实约束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#design-tradeoffs-and-validation"><span class="toc-number">6.</span> <span class="toc-text">6. 设计取舍、缓存层级拐点与基准验证框架</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#representation-tradeoffs"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 Bitmask vs HashTable vs BloomFilter 的表示边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cache-and-hitrate-inflection"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 Cache 驻留与命中率 &#x2F; 冲突率拐点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#test-and-benchmark-framework"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 FilterTest &#x2F; FilterBenchmark 覆盖维度与审视</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#further-reading"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 站内延伸阅读与参考资料</span></a></li></ol></li></ol>
     </div>
 
     <div id="share-footer" style="display: none">
@@ -976,7 +1014,7 @@ BigintValuesUsingHashTable::<span class="built_in">BigintValuesUsingHashTable</s
     Copyright &copy;
     
     
-    2017-2026
+    2017-2027
     duanmeng
   </div>
   <div class="footer-right">
