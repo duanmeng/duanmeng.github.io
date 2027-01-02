@@ -1,0 +1,2176 @@
+<!DOCTYPE html>
+<html lang=en>
+<head>
+    <!-- so meta -->
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="HandheldFriendly" content="True">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+    <meta name="description" content="body:has(.aurora-translation) #header-post #toc .toc-level-2::before, body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; } .aurora-translation {   --paper: #FAF9F6;   --p">
+<meta property="og:type" content="article">
+<meta property="og:title" content="[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）">
+<meta property="og:url" content="https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/index.html">
+<meta property="og:site_name" content="Macduan Notes">
+<meta property="og:description" content="body:has(.aurora-translation) #header-post #toc .toc-level-2::before, body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; } .aurora-translation {   --paper: #FAF9F6;   --p">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig1-mysql-vs-aurora-io.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig2-storage-node-and-az-quorum.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig3-aurora-cluster-birdseye-and-zdp.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig4-lsn-consistency-and-recovery.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/amazon-aurora/fig5-quorum-sets-epoch-and-hybrid-segments.svg">
+<meta property="article:published_time" content="2027-01-02T13:00:00.000Z">
+<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
+<meta property="article:author" content="duanmeng">
+<meta property="article:tag" content="Distributed">
+<meta property="article:tag" content="Database">
+<meta property="article:tag" content="CloudNative">
+<meta property="article:tag" content="Storage">
+<meta property="article:tag" content="Quorum">
+<meta property="article:tag" content="Consensus">
+<meta property="article:tag" content="Paper">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://duanmeng.github.io/images/amazon-aurora/fig1-mysql-vs-aurora-io.svg">
+    
+    
+      
+        
+          <link rel="shortcut icon" href="/images/favicon.ico">
+        
+      
+      
+        
+          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+        
+      
+      
+        
+          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+        
+      
+    
+    <!-- title -->
+    <title>[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）</title>
+    <!-- styles -->
+    
+<link rel="stylesheet" href="/css/style.css">
+
+    <!-- persian styles -->
+    
+    <!-- rss -->
+    
+    
+	<!-- mathjax -->
+	
+<meta name="generator" content="Hexo 6.3.0"></head>
+
+<body class="max-width mx-auto px3 ltr theme-whiteboard">
+    
+      <div id="header-post">
+  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
+  <span id="menu">
+    
+    <span id="actions">
+      <ul>
+        
+        <li><a class="icon" aria-label="Previous post" href="/2027/01/02/llm-pretraining-data-pipeline-old-dog/"><i class="fas fa-chevron-left" aria-hidden="true" onmouseover="$('#i-prev').toggle();" onmouseout="$('#i-prev').toggle();"></i></a></li>
+        
+        
+        <li><a class="icon" aria-label="Next post" href="/2027/01/02/velox-paimon-connector/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
+        
+        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
+        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
+      </ul>
+      <span id="i-prev" class="info" style="display:none;">Previous post</span>
+      <span id="i-next" class="info" style="display:none;">Next post</span>
+      <span id="i-top" class="info" style="display:none;">Back to top</span>
+      <span id="i-share" class="info" style="display:none;">Share post</span>
+    </span>
+    <br/>
+    <div id="share" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&text=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&is_video=false&description=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）&body=Check out this article: https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&name=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）&description=&lt;style&gt;
+body:has(.aurora-translation) #header-post #toc .toc-level-2::before,
+body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; }
+.aurora-translation {
+  --paper: #FAF9F6;
+  --paper-2: #F2F1ED;
+  --border: #E5E2DC;
+  --ink: #1f2328;
+  --muted: #5c5850;
+  --accent: #b84a1b;
+  --link: #1c4fa0;
+  font-size: 16px;
+  line-height: 1.9;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+.aurora-translation h2 {
+  margin-top: 2.85rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 84px;
+}
+.aurora-translation h3 {
+  margin-top: 2.05rem;
+  scroll-margin-top: 84px;
+}
+.aurora-translation h4 {
+  margin-top: 1.5rem;
+  scroll-margin-top: 84px;
+}
+.aurora-translation p { margin: 1rem 0; }
+.aurora-translation ul,
+.aurora-translation ol { margin: .8rem 0 1.15rem; padding-left: 1.5rem; }
+.aurora-translation li { margin: .35rem 0; }
+.aurora-translation :not(pre) &gt; code {
+  background: var(--paper-2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: .88em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.aurora-translation .aurora-intro-box,
+.aurora-translation .aurora-note {
+  margin: 1.35rem 0 1.7rem;
+  padding: 1.05rem 1.25rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-left: 3px solid #58758A;
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-intro-box p,
+.aurora-translation .aurora-note p { margin: .45rem 0; }
+.aurora-translation .aurora-callout {
+  margin: 1.35rem 0 1.7rem;
+  padding: 1rem 1.25rem;
+  background: var(--paper-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-callout p { margin: .4rem 0; }
+.aurora-translation .paper-source {
+  margin: 1.15rem 0 1.6rem;
+  padding: .95rem 1.2rem;
+  background: var(--paper-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--link);
+  border-radius: 4px;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: #36342f;
+}
+.aurora-translation .paper-source p { margin: .3rem 0; }
+.aurora-translation .aurora-abstract {
+  margin: 1.25rem 0 1.6rem;
+  padding: 1rem 1.25rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-abstract p { margin: .4rem 0; }
+.aurora-translation .aurora-toc {
+  margin: 1.6rem 0 2.2rem;
+  padding: 1.1rem 1.3rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .aurora-toc-title {
+  margin: 0 0 .7rem;
+  font-weight: 700;
+  color: #2b4458;
+  font-size: 15.5px;
+}
+.aurora-translation .aurora-toc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 2rem;
+}
+.aurora-translation .aurora-toc-col h4 {
+  margin: 0 0 .45rem;
+  font-size: 14.5px;
+  color: #1f2328;
+}
+.aurora-translation .aurora-toc-col ol {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.8;
+  font-size: 14.2px;
+}
+.aurora-translation .aurora-toc-col li { margin: .2rem 0; }
+.aurora-translation .aurora-toc-footer {
+  margin-top: .85rem;
+  padding-top: .65rem;
+  border-top: 1px dashed var(--border);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.aurora-translation .doc-table {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+}
+article.post .aurora-translation .doc-table &gt; table,
+.aurora-translation .doc-table &gt; table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  max-width: none;
+  min-width: 680px;
+  font-size: 14px;
+  line-height: 1.72;
+  background: #ffffff;
+}
+.aurora-translation th {
+  background: var(--paper-2);
+  color: #2b4458;
+  text-align: left;
+  font-weight: 600;
+}
+.aurora-translation th,
+.aurora-translation td {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+.aurora-translation tbody tr:nth-child(even) { background: var(--paper); }
+.aurora-translation .blog-diagram,
+.aurora-translation .aurora-figure {
+  margin: 1.9rem 0;
+}
+.aurora-translation .blog-diagram-scroll {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .blog-diagram img,
+.aurora-translation .aurora-figure img {
+  display: block;
+  width: 100%;
+  min-width: 880px;
+  max-width: none;
+  height: auto;
+  margin: 0;
+}
+.aurora-translation .blog-diagram-scroll:focus-visible {
+  outline: 1px solid #58758A;
+  outline-offset: 4px;
+}
+.aurora-translation figcaption {
+  font-size: 13.2px;
+  color: var(--muted);
+  margin-top: .65rem;
+  line-height: 1.72;
+}
+.aurora-translation .aurora-refs {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #3f3c36;
+  padding-left: 0;
+  list-style: none;
+}
+.aurora-translation .aurora-refs li {
+  margin: .45rem 0;
+  padding-left: 2.3rem;
+  text-indent: -2.3rem;
+}
+.aurora-translation .commentary-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  margin: 1.2rem 0 1.6rem;
+}
+@media (max-width: 760px) {
+  .aurora-translation { font-size: 15px; }
+  .aurora-translation .aurora-toc-grid { grid-template-columns: 1fr; }
+  .aurora-translation .blog-diagram img,
+  .aurora-translation .aurora-figure img { min-width: 0; }
+  article.post .aurora-translation .doc-table &gt; table,
+  .aurora-translation .doc-table &gt; table { min-width: 0; font-size: 13px; }
+}
+@media print {
+  .aurora-translation .blog-diagram img,
+  .aurora-translation .aurora-figure img,
+  article.post .aurora-translation .doc-table &gt; table,
+  .aurora-translation .doc-table &gt; table { min-width: 0; }
+}
+.aurora-translation .tbl-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+}
+article.post .aurora-translation .tbl-wrap &gt; table,
+.aurora-translation .tbl-wrap &gt; table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  max-width: none;
+  min-width: 640px;
+  font-size: 14px;
+  line-height: 1.72;
+  background: #ffffff;
+}
+.aurora-translation .aurora-diagram-scroll {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .translator-note {
+  margin: 1.15rem 0 1.45rem;
+  padding: .85rem 1.15rem;
+  background: var(--paper-2);
+  border-left: 3px solid #58758A;
+  border-radius: 4px;
+  font-size: 14.5px;
+  line-height: 1.8;
+  color: #3a3732;
+}
+&lt;/style&gt;
+
+&lt;div class=&#34;post-body aurora-translation&#34;&gt;
+
+&lt;div class=&#34;aurora-intro-box&#34;&gt;
+&lt;p&gt;&lt;strong&gt;译者导读：贯穿两篇 SIGMOD 经典论文的同一道物理命题&lt;/strong&gt;&lt;/p&gt;
+&lt;p&gt;把 Amazon Aurora 连续发表在 SIGMOD 2017 与 SIGMOD 2018 的两篇论文放在一起通读，最容易看清云原生关系型数据库的底层转折点。两篇文章讨论的并不是两套彼此孤立的技巧，而是同一道物理约束的正反两面：当 OLTP 数据库在公有云上将计算与存储解耦、并将数据多副本分散到多可用区（AZ）的共享存储集群后，系统主瓶颈不再是单机 CPU 或本地磁盘，而是&lt;strong&gt;计算层与存储层之间的网络 I/O（包速率 PPS、带宽、写放大）以及大规模分布式节点上的长尾抖动&lt;/strong&gt;。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第一篇（SIGMOD &#39;17）正面击穿写入放大与相关性故障&lt;/strong&gt;：传统镜像主备 MySQL 不仅在网络上重复传输重做日志、二进制日志、脏数据页、双写缓冲区与元数据文件，还被迫串联多跳同步写入（等效于脆弱的 &lt;code&gt;4/4&lt;/code&gt; 写仲裁）。Aurora 提出 &lt;em&gt;The Log is the Database&lt;/em&gt;（日志即数据库），把重做日志应用、数据页物化、垃圾回收与 S3 持续备份整体下推到多租户分布式存储服务，网络上只传增量重做日志；在容错模型上，面向机队级的背景故障噪声叠加单可用区整体宕机（&lt;code&gt;AZ+1&lt;/code&gt; 故障），将卷切分为 10GB 分段并跨 3 个 AZ 复制 6 份（&lt;code&gt;V=6, Vw=4, Vr=3&lt;/code&gt;），把 10GB 分段修复窗口压短到 10 秒级。在 &lt;code&gt;r3.8xlarge&lt;/code&gt; 的 30 分钟 SysBench 写负载实测中，Aurora 将计算节点每事务网络 I/O 从 &lt;code&gt;7.4&lt;/code&gt; 降至 &lt;code&gt;0.95&lt;/code&gt;，吞吐达到镜像 MySQL 的 &lt;code&gt;35&lt;/code&gt; 倍（&lt;code&gt;2737.8 万&lt;/code&gt; 对 &lt;code&gt;78 万&lt;/code&gt; 事务）。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第二篇（SIGMOD &#39;18）进一步回答“为何分布式仲裁存储不必付出共识协议的代价”&lt;/strong&gt;：多数基于仲裁集的分布式存储习惯引入两阶段提交（2PC）、Paxos 或 Raft 来处理提交、读取与成员变更，代价是多轮网络往返、写路径停顿和成员变更时的 I/O 冻结。Aurora 利用“单写节点分配全局单调递增 LSN”这一核心不变量，在正常路径上仅靠本地可观测状态推进一致性点（&lt;code&gt;SCL -&amp;gt; PGCL -&amp;gt; VCL -&amp;gt; VDL&lt;/code&gt;）与异步提交线程（&lt;code&gt;SCN &amp;lt;= VCL&lt;/code&gt;），并在读取端结合记账路由与低延迟对冲读绕开仲裁读、在只读副本端以微事务（MTR）原子应用和保护组最小读点 LSN（&lt;code&gt;PGMRPL&lt;/code&gt;）维持结构一致性与快照隔离。崩溃恢复时再用卷世代号（Volume Epoch）直接“换门锁”隔离旧主节点而不必等待租约过期；成员变更时借助布尔仲裁集组合与成员世代号（Membership Epoch）实现无阻塞、可逆的平滑过渡；最后更用 &lt;code&gt;3 全量分段 + 3 尾部分段&lt;/code&gt; 的异构仲裁集，在不牺牲 &lt;code&gt;AZ+1&lt;/code&gt; 容错的前提下，把 6 副本的存储空间成本拉回接近 3 副本。&lt;/p&gt;
+&lt;p&gt;为保留两篇论文的全部工程细节与论证脉络，本文对两篇原文做&lt;strong&gt;全文逐段忠实汉化&lt;/strong&gt;，重绘了 5 张高精度架构与协议矢量图，并在文末附上基于“深模块与接缝”四把标尺的架构评注，拆解 Aurora 的设计杠杆与客观演进边界。&lt;/p&gt;
+&lt;/div&gt;
+
+&lt;div class=&#34;doc-table&#34; tabindex=&#34;0&#34; role=&#34;region&#34; aria-label=&#34;Amazon Aurora SIGMOD 2017 与 2018 双篇论文元信息对照&#34;&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;篇目&lt;/th&gt;
+&lt;th&gt;论文题目与作者&lt;/th&gt;
+&lt;th&gt;会议与 DOI&lt;/th&gt;
+&lt;th&gt;核心议题与关键机制&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;&lt;strong&gt;第一篇&lt;/strong&gt;&lt;/td&gt;
+&lt;td&gt;&lt;em&gt;Amazon Aurora: Design Considerations for High Throughput Cloud-Native Relational Databases&lt;/em&gt;&lt;br&gt;Alexandre Verbitski, Anurag Gupta, Debanjan Saha, Murali Brahmadesam, Kamal Gupta, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvili, Xiaofeng Bao (AWS)&lt;/td&gt;
+&lt;td&gt;SIGMOD &#39;17, pp. 1041–1052&lt;br&gt;&lt;a href=&#34;https://doi.org/10.1145/3035918.3056101&#34;&gt;10.1145/3035918.3056101&lt;/a&gt;&lt;/td&gt;
+&lt;td&gt;云原生存储计算分离、&lt;code&gt;AZ+1&lt;/code&gt; 容错与 &lt;code&gt;V=6/Vw=4/Vr=3&lt;/code&gt; 仲裁、10GB 分段与保护组、日志即数据库、异步一致性点（&lt;code&gt;VCL/CPL/VDL/SCL/PGMRPL&lt;/code&gt;）、SysBench/TPC-C 与生产客户基准、零停机热补丁（ZDP）与在线 DDL&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;&lt;strong&gt;第二篇&lt;/strong&gt;&lt;/td&gt;
+&lt;td&gt;&lt;em&gt;Amazon Aurora: On Avoiding Distributed Consensus for I/Os, Commits, and Membership Changes&lt;/em&gt;&lt;br&gt;Alexandre Verbitski, Anurag Gupta, Debanjan Saha, James Corey, Kamal Gupta, Murali Brahmadesam, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvilli, Xiaofeng Bao (AWS)&lt;/td&gt;
+&lt;td&gt;SIGMOD &#39;18, pp. 789–796&lt;br&gt;&lt;a href=&#34;https://doi.org/10.1145/3183713.3196937&#34;&gt;10.1145/3183713.3196937&lt;/a&gt;&lt;/td&gt;
+&lt;td&gt;三重反向链表与无抖动攒批、无共识推进 &lt;code&gt;SCL/PGCL/VCL&lt;/code&gt; 与独立提交线程、崩溃参差尾部截断与卷世代号换锁、免仲裁单分段读与对冲读、只读副本三项不变量与快照锚点、布尔仲裁集无阻塞可逆成员变更、&lt;code&gt;3 全量 + 3 尾部&lt;/code&gt;异构降本&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&t=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+    <div id="toc">
+      <ol class="toc"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">第一篇：日志即数据库与高吞吐架构（SIGMOD &#39;17）</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">2.</span> <span class="toc-text">第二篇：规避分布式共识的读写、提交与成员变更（SIGMOD &#39;18）</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part1-sigmod17"><span class="toc-number"></span> <span class="toc-text">第一篇：[译] Amazon Aurora：高吞吐云原生关系型数据库的设计考量（SIGMOD 2017）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-abstract"><span class="toc-number"></span> <span class="toc-text">摘要与关键词</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec1"><span class="toc-number"></span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec2"><span class="toc-number"></span> <span class="toc-text">2. 云规模下的持久性</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-1"><span class="toc-number">1.</span> <span class="toc-text">2.1 复制与相关性故障</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-2"><span class="toc-number">2.</span> <span class="toc-text">2.2 分段存储</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-3"><span class="toc-number">3.</span> <span class="toc-text">2.3 弹性带来的运维优势</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec3"><span class="toc-number"></span> <span class="toc-text">3. 日志即数据库</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-1"><span class="toc-number">1.</span> <span class="toc-text">3.1 写放大的重负</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-2"><span class="toc-number">2.</span> <span class="toc-text">3.2 将 Redo 处理卸载至存储层</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-3"><span class="toc-number">3.</span> <span class="toc-text">3.3 存储服务的设计要点</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec4"><span class="toc-number"></span> <span class="toc-text">4. 日志滚滚向前</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-1"><span class="toc-number">1.</span> <span class="toc-text">4.1 方案概览：异步处理</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-2"><span class="toc-number">2.</span> <span class="toc-text">4.2 常规运行</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-1"><span class="toc-number">2.1.</span> <span class="toc-text">4.2.1 写入</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-2"><span class="toc-number">2.2.</span> <span class="toc-text">4.2.2 提交</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-3"><span class="toc-number">2.3.</span> <span class="toc-text">4.2.3 读取</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-4"><span class="toc-number">2.4.</span> <span class="toc-text">4.2.4 只读副本</span></a></li></ol></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-3"><span class="toc-number">3.</span> <span class="toc-text">4.3 崩溃恢复</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec5"><span class="toc-number"></span> <span class="toc-text">5. 全局架构拼图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec6"><span class="toc-number"></span> <span class="toc-text">6. 性能评测结果</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec6-1"><span class="toc-number">1.</span> <span class="toc-text">6.1 标准基准测试</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-1"><span class="toc-number">1.1.</span> <span class="toc-text">6.1.1 随实例规格线性扩展</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-2"><span class="toc-number">1.2.</span> <span class="toc-text">6.1.2 不同数据规模下的吞吐量</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-3"><span class="toc-number">1.3.</span> <span class="toc-text">6.1.3 随用户连接数扩展</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-4"><span class="toc-number">1.4.</span> <span class="toc-text">6.1.4 只读副本扩展与延迟</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-5"><span class="toc-number">1.5.</span> <span class="toc-text">6.1.5 热点行争用场景下的吞吐量</span></a></li></ol></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec6-2"><span class="toc-number">2.</span> <span class="toc-text">6.2 真实客户生产负载</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-1"><span class="toc-number">2.1.</span> <span class="toc-text">6.2.1 应用响应时间</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-2"><span class="toc-number">2.2.</span> <span class="toc-text">6.2.2 语句延迟</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-3"><span class="toc-number">2.3.</span> <span class="toc-text">6.2.3 多只读副本场景下的复制延迟</span></a></li></ol></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec7"><span class="toc-number"></span> <span class="toc-text">7. 生产运营经验与教训</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-1"><span class="toc-number">1.</span> <span class="toc-text">7.1 多租户与数据库整合</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-2"><span class="toc-number">2.</span> <span class="toc-text">7.2 高并发弹性伸缩负载</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-3"><span class="toc-number">3.</span> <span class="toc-text">7.3 Schema 在线演化</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-4"><span class="toc-number">4.</span> <span class="toc-text">7.4 高可用与零停机热补丁（ZDP）</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec8"><span class="toc-number"></span> <span class="toc-text">8. 相关工作</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec9"><span class="toc-number"></span> <span class="toc-text">9. 结论</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec10"><span class="toc-number"></span> <span class="toc-text">10. 致谢</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec11"><span class="toc-number"></span> <span class="toc-text">11. 参考文献</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part2-sigmod18"><span class="toc-number"></span> <span class="toc-text">第二篇：[译] Amazon Aurora：如何在 I&#x2F;O、事务提交与成员变更中规避分布式共识（SIGMOD 2018）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec1"><span class="toc-number"></span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec2"><span class="toc-number"></span> <span class="toc-text">2. 让写入高效执行</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-1"><span class="toc-number">1.</span> <span class="toc-text">2.1 Aurora 系统架构</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-2"><span class="toc-number">2.</span> <span class="toc-text">2.2 Aurora 中的写入</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-3"><span class="toc-number">3.</span> <span class="toc-text">2.3 存储一致性点与事务提交</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-4"><span class="toc-number">4.</span> <span class="toc-text">2.4 Aurora 中的崩溃恢复</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec3"><span class="toc-number"></span> <span class="toc-text">3. 让读取高效执行</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-1"><span class="toc-number">1.</span> <span class="toc-text">3.1 规避仲裁读</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-2"><span class="toc-number">2.</span> <span class="toc-text">3.2 利用只读副本扩展读吞吐</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-3"><span class="toc-number">3.</span> <span class="toc-text">3.3 Aurora 只读副本中的结构一致性</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-4"><span class="toc-number">4.</span> <span class="toc-text">3.4 Aurora 只读副本中的快照隔离与读视图锚点</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec4"><span class="toc-number"></span> <span class="toc-text">4. 故障处理与仲裁成员变更</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec4-1"><span class="toc-number">1.</span> <span class="toc-text">4.1 基于仲裁集变更成员</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec4-2"><span class="toc-number">2.</span> <span class="toc-text">4.2 利用异构仲裁集降低成本</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec5"><span class="toc-number"></span> <span class="toc-text">5. 相关工作</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec6"><span class="toc-number"></span> <span class="toc-text">6. 结论</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-ack"><span class="toc-number">1.</span> <span class="toc-text">致谢</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-refs"><span class="toc-number">2.</span> <span class="toc-text">参考文献</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part3-commentary"><span class="toc-number"></span> <span class="toc-text">译后评注：深模块与接缝四把标尺下的 Aurora 架构得失与演进边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#c-depth"><span class="toc-number"></span> <span class="toc-text">1. 深度与杠杆（Depth &amp; Leverage）：把整套分布式容错压缩进“重做日志 + 读点”窄接口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-seam"><span class="toc-number"></span> <span class="toc-text">2. 真实接缝（Real Seam）：双适配器验证的存算解耦位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-deletion"><span class="toc-number"></span> <span class="toc-text">3. 删除测试（The Deletion Test）：抽掉任意一项核心不变量会发生什么？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-locality"><span class="toc-number"></span> <span class="toc-text">4. 局部性与诚实的演进边界（Locality &amp; Honest Limitations）</span></a>
+    </div>
+  </span>
+</div>
+
+      
+        <nav class="post-side-nav" aria-label="Site navigation">
+  <ul>
+    
+      <li><a href="/">Home</a></li>
+    
+      <li><a href="/categories/technology">Technology</a></li>
+    
+      <li><a href="/categories/life">Life</a></li>
+    
+      <li><a href="/archives/">Archives</a></li>
+    
+      <li><a href="/tags/">Tags</a></li>
+    
+      <li><a href="/about">About</a></li>
+    
+  </ul>
+</nav>
+
+      
+    
+    <div class="content index py4">
+        
+          <header class="post-site-header">
+  <a class="site-name" href="/">Macduan Notes</a>
+  <nav aria-label="Menu">
+    <ul>
+      
+        <li><a href="/">Home</a></li>
+      
+        <li><a href="/categories/technology">Technology</a></li>
+      
+        <li><a href="/categories/life">Life</a></li>
+      
+        <li><a href="/archives/">Archives</a></li>
+      
+        <li><a href="/tags/">Tags</a></li>
+      
+        <li><a href="/about">About</a></li>
+      
+    </ul>
+  </nav>
+</header>
+
+        
+        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  <header>
+    
+    <h1 class="posttitle" itemprop="name headline">
+        [译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）
+    </h1>
+
+
+
+    <div class="meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      
+    <div class="postdate">
+      
+        <time datetime="2027-01-02T13:00:00.000Z" itemprop="datePublished">2027-01-02</time>
+        
+      
+    </div>
+
+
+      
+    <div class="article-category">
+        <i class="fas fa-archive"></i>
+        <a class="category-link" href="/categories/technology/">technology</a>
+    </div>
+
+
+      
+    <div class="article-tag">
+        <i class="fas fa-tag"></i>
+        <a class="tag-link-link" href="/tags/CloudNative/" rel="tag">CloudNative</a>, <a class="tag-link-link" href="/tags/Consensus/" rel="tag">Consensus</a>, <a class="tag-link-link" href="/tags/Database/" rel="tag">Database</a>, <a class="tag-link-link" href="/tags/Distributed/" rel="tag">Distributed</a>, <a class="tag-link-link" href="/tags/Paper/" rel="tag">Paper</a>, <a class="tag-link-link" href="/tags/Quorum/" rel="tag">Quorum</a>, <a class="tag-link-link" href="/tags/Storage/" rel="tag">Storage</a>
+    </div>
+
+
+    </div>
+  </header>
+  
+
+  <div class="content" itemprop="articleBody">
+    
+<style>
+body:has(.aurora-translation) #header-post #toc .toc-level-2::before,
+body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; }
+.aurora-translation {
+  --paper: #FAF9F6;
+  --paper-2: #F2F1ED;
+  --border: #E5E2DC;
+  --ink: #1f2328;
+  --muted: #5c5850;
+  --accent: #b84a1b;
+  --link: #1c4fa0;
+  font-size: 16px;
+  line-height: 1.9;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+.aurora-translation h2 {
+  margin-top: 2.85rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 84px;
+}
+.aurora-translation h3 {
+  margin-top: 2.05rem;
+  scroll-margin-top: 84px;
+}
+.aurora-translation h4 {
+  margin-top: 1.5rem;
+  scroll-margin-top: 84px;
+}
+.aurora-translation p { margin: 1rem 0; }
+.aurora-translation ul,
+.aurora-translation ol { margin: .8rem 0 1.15rem; padding-left: 1.5rem; }
+.aurora-translation li { margin: .35rem 0; }
+.aurora-translation :not(pre) > code {
+  background: var(--paper-2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: .88em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.aurora-translation .aurora-intro-box,
+.aurora-translation .aurora-note {
+  margin: 1.35rem 0 1.7rem;
+  padding: 1.05rem 1.25rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-left: 3px solid #58758A;
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-intro-box p,
+.aurora-translation .aurora-note p { margin: .45rem 0; }
+.aurora-translation .aurora-callout {
+  margin: 1.35rem 0 1.7rem;
+  padding: 1rem 1.25rem;
+  background: var(--paper-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-callout p { margin: .4rem 0; }
+.aurora-translation .paper-source {
+  margin: 1.15rem 0 1.6rem;
+  padding: .95rem 1.2rem;
+  background: var(--paper-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--link);
+  border-radius: 4px;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: #36342f;
+}
+.aurora-translation .paper-source p { margin: .3rem 0; }
+.aurora-translation .aurora-abstract {
+  margin: 1.25rem 0 1.6rem;
+  padding: 1rem 1.25rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-abstract p { margin: .4rem 0; }
+.aurora-translation .aurora-toc {
+  margin: 1.6rem 0 2.2rem;
+  padding: 1.1rem 1.3rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .aurora-toc-title {
+  margin: 0 0 .7rem;
+  font-weight: 700;
+  color: #2b4458;
+  font-size: 15.5px;
+}
+.aurora-translation .aurora-toc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 2rem;
+}
+.aurora-translation .aurora-toc-col h4 {
+  margin: 0 0 .45rem;
+  font-size: 14.5px;
+  color: #1f2328;
+}
+.aurora-translation .aurora-toc-col ol {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.8;
+  font-size: 14.2px;
+}
+.aurora-translation .aurora-toc-col li { margin: .2rem 0; }
+.aurora-translation .aurora-toc-footer {
+  margin-top: .85rem;
+  padding-top: .65rem;
+  border-top: 1px dashed var(--border);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.aurora-translation .doc-table {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+}
+article.post .aurora-translation .doc-table > table,
+.aurora-translation .doc-table > table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  max-width: none;
+  min-width: 680px;
+  font-size: 14px;
+  line-height: 1.72;
+  background: #ffffff;
+}
+.aurora-translation th {
+  background: var(--paper-2);
+  color: #2b4458;
+  text-align: left;
+  font-weight: 600;
+}
+.aurora-translation th,
+.aurora-translation td {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+.aurora-translation tbody tr:nth-child(even) { background: var(--paper); }
+.aurora-translation .blog-diagram,
+.aurora-translation .aurora-figure {
+  margin: 1.9rem 0;
+}
+.aurora-translation .blog-diagram-scroll {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .blog-diagram img,
+.aurora-translation .aurora-figure img {
+  display: block;
+  width: 100%;
+  min-width: 880px;
+  max-width: none;
+  height: auto;
+  margin: 0;
+}
+.aurora-translation .blog-diagram-scroll:focus-visible {
+  outline: 1px solid #58758A;
+  outline-offset: 4px;
+}
+.aurora-translation figcaption {
+  font-size: 13.2px;
+  color: var(--muted);
+  margin-top: .65rem;
+  line-height: 1.72;
+}
+.aurora-translation .aurora-refs {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #3f3c36;
+  padding-left: 0;
+  list-style: none;
+}
+.aurora-translation .aurora-refs li {
+  margin: .45rem 0;
+  padding-left: 2.3rem;
+  text-indent: -2.3rem;
+}
+.aurora-translation .commentary-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  margin: 1.2rem 0 1.6rem;
+}
+@media (max-width: 760px) {
+  .aurora-translation { font-size: 15px; }
+  .aurora-translation .aurora-toc-grid { grid-template-columns: 1fr; }
+  .aurora-translation .blog-diagram img,
+  .aurora-translation .aurora-figure img { min-width: 0; }
+  article.post .aurora-translation .doc-table > table,
+  .aurora-translation .doc-table > table { min-width: 0; font-size: 13px; }
+}
+@media print {
+  .aurora-translation .blog-diagram img,
+  .aurora-translation .aurora-figure img,
+  article.post .aurora-translation .doc-table > table,
+  .aurora-translation .doc-table > table { min-width: 0; }
+}
+.aurora-translation .tbl-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+}
+article.post .aurora-translation .tbl-wrap > table,
+.aurora-translation .tbl-wrap > table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  max-width: none;
+  min-width: 640px;
+  font-size: 14px;
+  line-height: 1.72;
+  background: #ffffff;
+}
+.aurora-translation .aurora-diagram-scroll {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .translator-note {
+  margin: 1.15rem 0 1.45rem;
+  padding: .85rem 1.15rem;
+  background: var(--paper-2);
+  border-left: 3px solid #58758A;
+  border-radius: 4px;
+  font-size: 14.5px;
+  line-height: 1.8;
+  color: #3a3732;
+}
+</style>
+
+<div class="post-body aurora-translation">
+
+<div class="aurora-intro-box">
+<p><strong>译者导读：贯穿两篇 SIGMOD 经典论文的同一道物理命题</strong></p>
+<p>把 Amazon Aurora 连续发表在 SIGMOD 2017 与 SIGMOD 2018 的两篇论文放在一起通读，最容易看清云原生关系型数据库的底层转折点。两篇文章讨论的并不是两套彼此孤立的技巧，而是同一道物理约束的正反两面：当 OLTP 数据库在公有云上将计算与存储解耦、并将数据多副本分散到多可用区（AZ）的共享存储集群后，系统主瓶颈不再是单机 CPU 或本地磁盘，而是<strong>计算层与存储层之间的网络 I/O（包速率 PPS、带宽、写放大）以及大规模分布式节点上的长尾抖动</strong>。</p>
+<p><strong>第一篇（SIGMOD '17）正面击穿写入放大与相关性故障</strong>：传统镜像主备 MySQL 不仅在网络上重复传输重做日志、二进制日志、脏数据页、双写缓冲区与元数据文件，还被迫串联多跳同步写入（等效于脆弱的 <code>4/4</code> 写仲裁）。Aurora 提出 <em>The Log is the Database</em>（日志即数据库），把重做日志应用、数据页物化、垃圾回收与 S3 持续备份整体下推到多租户分布式存储服务，网络上只传增量重做日志；在容错模型上，面向机队级的背景故障噪声叠加单可用区整体宕机（<code>AZ+1</code> 故障），将卷切分为 10GB 分段并跨 3 个 AZ 复制 6 份（<code>V=6, Vw=4, Vr=3</code>），把 10GB 分段修复窗口压短到 10 秒级。在 <code>r3.8xlarge</code> 的 30 分钟 SysBench 写负载实测中，Aurora 将计算节点每事务网络 I/O 从 <code>7.4</code> 降至 <code>0.95</code>，吞吐达到镜像 MySQL 的 <code>35</code> 倍（<code>2737.8 万</code> 对 <code>78 万</code> 事务）。</p>
+<p><strong>第二篇（SIGMOD '18）进一步回答“为何分布式仲裁存储不必付出共识协议的代价”</strong>：多数基于仲裁集的分布式存储习惯引入两阶段提交（2PC）、Paxos 或 Raft 来处理提交、读取与成员变更，代价是多轮网络往返、写路径停顿和成员变更时的 I/O 冻结。Aurora 利用“单写节点分配全局单调递增 LSN”这一核心不变量，在正常路径上仅靠本地可观测状态推进一致性点（<code>SCL -&gt; PGCL -&gt; VCL -&gt; VDL</code>）与异步提交线程（<code>SCN &lt;= VCL</code>），并在读取端结合记账路由与低延迟对冲读绕开仲裁读、在只读副本端以微事务（MTR）原子应用和保护组最小读点 LSN（<code>PGMRPL</code>）维持结构一致性与快照隔离。崩溃恢复时再用卷世代号（Volume Epoch）直接“换门锁”隔离旧主节点而不必等待租约过期；成员变更时借助布尔仲裁集组合与成员世代号（Membership Epoch）实现无阻塞、可逆的平滑过渡；最后更用 <code>3 全量分段 + 3 尾部分段</code> 的异构仲裁集，在不牺牲 <code>AZ+1</code> 容错的前提下，把 6 副本的存储空间成本拉回接近 3 副本。</p>
+<p>为保留两篇论文的全部工程细节与论证脉络，本文对两篇原文做<strong>全文逐段忠实汉化</strong>，重绘了 5 张高精度架构与协议矢量图，并在文末附上基于“深模块与接缝”四把标尺的架构评注，拆解 Aurora 的设计杠杆与客观演进边界。</p>
+</div>
+
+<div class="doc-table" tabindex="0" role="region" aria-label="Amazon Aurora SIGMOD 2017 与 2018 双篇论文元信息对照">
+<table>
+<thead>
+<tr>
+<th>篇目</th>
+<th>论文题目与作者</th>
+<th>会议与 DOI</th>
+<th>核心议题与关键机制</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>第一篇</strong></td>
+<td><em>Amazon Aurora: Design Considerations for High Throughput Cloud-Native Relational Databases</em><br>Alexandre Verbitski, Anurag Gupta, Debanjan Saha, Murali Brahmadesam, Kamal Gupta, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvili, Xiaofeng Bao (AWS)</td>
+<td>SIGMOD '17, pp. 1041–1052<br><a target="_blank" rel="noopener" href="https://doi.org/10.1145/3035918.3056101">10.1145/3035918.3056101</a></td>
+<td>云原生存储计算分离、<code>AZ+1</code> 容错与 <code>V=6/Vw=4/Vr=3</code> 仲裁、10GB 分段与保护组、日志即数据库、异步一致性点（<code>VCL/CPL/VDL/SCL/PGMRPL</code>）、SysBench/TPC-C 与生产客户基准、零停机热补丁（ZDP）与在线 DDL</td>
+</tr>
+<tr>
+<td><strong>第二篇</strong></td>
+<td><em>Amazon Aurora: On Avoiding Distributed Consensus for I/Os, Commits, and Membership Changes</em><br>Alexandre Verbitski, Anurag Gupta, Debanjan Saha, James Corey, Kamal Gupta, Murali Brahmadesam, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvilli, Xiaofeng Bao (AWS)</td>
+<td>SIGMOD '18, pp. 789–796<br><a target="_blank" rel="noopener" href="https://doi.org/10.1145/3183713.3196937">10.1145/3183713.3196937</a></td>
+<td>三重反向链表与无抖动攒批、无共识推进 <code>SCL/PGCL/VCL</code> 与独立提交线程、崩溃参差尾部截断与卷世代号换锁、免仲裁单分段读与对冲读、只读副本三项不变量与快照锚点、布尔仲裁集无阻塞可逆成员变更、<code>3 全量 + 3 尾部</code>异构降本</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<span id="more"></span>
+
+<nav class="aurora-toc" aria-label="双篇合璧全文目录">
+  <p class="aurora-toc-title">阅读目录</p>
+  <div class="aurora-toc-grid">
+    <div class="aurora-toc-col">
+      <h4><a href="#part1-sigmod17">第一篇：日志即数据库与高吞吐架构（SIGMOD '17）</a></h4>
+      <ol>
+        <li><a href="#p1-sec1">1. 引言</a></li>
+        <li><a href="#p1-sec2">2. 大规模持久化（AZ+1 仲裁与分段存储）</a></li>
+        <li><a href="#p1-sec3">3. 日志即数据库（卸除写放大与存储流水线）</a></li>
+        <li><a href="#p1-sec4">4. 日志持续向前推进（异步一致、读写、副本与恢复）</a></li>
+        <li><a href="#p1-sec5">5. 架构整合全景（多 VPC 与控制面协同）</a></li>
+        <li><a href="#p1-sec6">6. 性能评测结果（标准基准与生产客户案例）</a></li>
+        <li><a href="#p1-sec7">7. 生产运维经验教训（多租户、在线 DDL 与 ZDP）</a></li>
+        <li><a href="#p1-sec8">8. 相关工作</a></li>
+        <li><a href="#p1-sec9">9. 结论</a></li>
+        <li><a href="#p1-sec10">10. 致谢</a></li>
+        <li><a href="#p1-sec11">11. 参考文献</a></li>
+      </ol>
+    </div>
+    <div class="aurora-toc-col">
+      <h4><a href="#part2-sigmod18">第二篇：规避分布式共识的读写、提交与成员变更（SIGMOD '18）</a></h4>
+      <ol>
+        <li><a href="#p2-sec1">1. 引言（为什么必须 6 副本与共识协议的代价）</a></li>
+        <li><a href="#p2-sec2">2. 让写入高效执行（三重链表、SCL/PGCL/VCL 与换锁恢复）</a></li>
+        <li><a href="#p2-sec3">3. 让读取高效执行（免仲裁对冲读、副本三不变量与 PGMRPL）</a></li>
+        <li><a href="#p2-sec4">4. 故障处理与仲裁成员变更（布尔仲裁集、世代号与 3 全量 + 3 尾部）</a></li>
+        <li><a href="#p2-sec5">5. 相关工作</a></li>
+        <li><a href="#p2-sec6">6. 结论、致谢与参考文献</a></li>
+      </ol>
+    </div>
+  </div>
+  <div class="aurora-toc-footer">
+    <a href="#part3-commentary">第三部分 · 译后评注：深模块与接缝四把标尺下的 Aurora 架构得失与演进边界</a>
+  </div>
+</nav>
+
+<h2 id="part1-sigmod17">第一篇：[译] Amazon Aurora：高吞吐云原生关系型数据库的设计考量（SIGMOD 2017）</h2>
+
+<p class="paper-source">原文：<em>Amazon Aurora: Design Considerations for High Throughput Cloud-Native Relational Databases</em> · SIGMOD '17 (pp. 1041–1052) · Alexandre Verbitski 等（AWS） · <a target="_blank" rel="noopener" href="https://doi.org/10.1145/3035918.3056101">DOI: 10.1145/3035918.3056101</a></p>
+
+<p class="paper-authors"><strong>作者</strong>：Alexandre Verbitski、Anurag Gupta、Debanjan Saha、Murali Brahmadesam、Kamal Gupta、Raman Mittal、Sailesh Krishnamurthy、Sandor Maurice、Tengiz Kharatishvili、Xiaofeng Bao（Amazon Web Services）</p>
+
+<h3 id="p1-abstract">摘要与关键词</h3>
+
+<p>Amazon Aurora 是 Amazon Web Services（AWS）旗下专为联机事务处理（OLTP）负载打造的关系型数据库服务。本文系统阐述 Aurora 的整体架构，以及促成这一架构背后的核心设计考量。我们认为，高吞吐数据处理的中心约束已从计算与存储转移到了网络层。为突破这一瓶颈，Aurora 为关系型数据库引入了全新架构，其中最关键的变革是将 Redo 日志处理下推至专为 Aurora 构建的多租户横向扩展存储服务。本文将展示，这一设计不但能大幅削减网络流量，还能带来极速崩溃恢复、无数据丢失的只读副本故障切换，以及具备容错与自愈能力的存储层。随后，我们将阐明 Aurora 如何通过高效的异步机制，在海量存储节点之间就持久化状态达成共识，从而规避开销高昂且通信繁杂的恢复协议。最后，基于 Aurora 作为生产服务持续运行逾 18 个月的实践积淀，我们总结了从真实客户身上收获的宝贵经验，揭示现代云端应用对数据库层的核心诉求。</p>
+
+<p><strong>关键词</strong>：数据库（Databases）；分布式系统（Distributed Systems）；日志处理（Log Processing）；仲裁集模型（Quorum Models）；复制（Replication）；崩溃恢复（Recovery）；性能（Performance）；OLTP。</p>
+
+<h3 id="p1-sec1">1. 引言</h3>
+
+<p>各类 IT 工作负载正加速向公有云厂商迁移。推动这场全行业演进的关键动力，在于企业能够按需灵活供给容量，并以运营支出（OpEx）而非资本支出（CapEx）的模式按量付费。大量 IT 业务离不开关系型 OLTP 数据库，能否提供持平乃至超越本地部署（on-premise）数据库的能力，是支撑这场长期转型的关键所在。</p>
+
+<p>在现代分布式云服务中，系统弹性与可扩展性越来越依赖于将计算与存储解耦 [10][24][36][38][39]，并将存储数据跨多个节点进行复制。这种架构让我们能够轻松应对一系列运维场景，包括替换异常或不可达的宿主机、新增只读副本、将写主节点故障切换至只读副本、以及按需对数据库实例进行纵向扩缩容等。</p>
+
+<p>在此类环境下，传统数据库所面临的 I/O 瓶颈发生了根本性转移。由于 I/O 请求可以分散到多租户集群中的众多节点与磁盘上，单个磁盘或节点不再成为热点；真正的瓶颈转移到了发起 I/O 请求的数据库层与执行这些 I/O 的存储层之间的网络。除了每秒数据包数（PPS）与网络带宽这两项基础限制外，高性能数据库往往会向存储集群并发下发写入请求，从而引发流量放大效应。此时，性能最差的离群（outlier）存储节点、磁盘或网络链路，往往会主导整个请求的响应时间。</p>
+
+<p>尽管数据库中的大多数操作可以重叠并发执行，但仍有若干场景必须执行同步操作，从而引发停顿（stall）与上下文切换。典型场景之一便是数据库缓冲池（buffer cache）未命中时触发的磁盘读取：读线程必须等待本次 I/O 完成才能继续执行。一次缓存未命中还可能附带额外代价，即需要淘汰并刷盘一个脏缓存页（dirty cache page），以腾出空间加载新数据页。检查点（checkpointing）和后台脏页刷盘等机制虽能降低这种额外代价的发生概率，但它们本身同样会引发停顿、上下文切换与资源争用。</p>
+
+<p>事务提交是另一大干扰源，单个事务提交时的停顿可能会阻塞其他事务向前推进。在云规模的分布式系统中，采用两阶段提交（2PC）[3][4][5] 等多阶段同步协议来处理提交极具挑战性：这类协议对故障极度敏感，而大规模分布式系统始终存在由硬故障与软故障构成的持续“背景噪声”（background noise）；此外，由于大规模系统通常跨越多个数据中心部署，多阶段协议还会带来高昂的网络延迟。</p>
+
+<p>本文介绍全新的数据库服务 Amazon Aurora，它通过在高度分布式的云环境中更彻底地发挥 Redo 日志的作用来化解上述难题。我们采用了一种新颖的面向服务架构（参见下文图 1–3 中的核心架构分层，原论文图 1 展示了数据面与控制面的清晰隔离：数据面将运行 SQL、事务与缓存的数据库引擎置于独立 VPC，将日志与存储卸载至存储 VPC 并持续备份至 Amazon S3；控制面则依托 Amazon DynamoDB 与 Amazon SWF 协同管理）：底层是一个多租户、可横向扩展的存储服务，对外抽象出一个虚拟化的分段 Redo 日志，并与上层数据库实例集群松耦合对接。虽然每个数据库实例依然保留了传统数据库内核的大部分组件（查询处理器、事务管理、锁管理、缓冲池、访问方法及 Undo 管理），但若干核心功能（Redo 日志持久化、持久存储、崩溃恢复以及备份与还原）已被彻底卸载至存储服务层。</p>
+
+<p>与传统架构相比，Aurora 架构具备三大显著优势。第一，通过将存储构建为跨多个数据中心、具备容错与自愈能力的独立服务，我们使数据库免受网络层或存储层的性能抖动以及瞬时或永久故障的冲击。我们观察到，持久性故障可建模为持续时间极长的可用性事件，而可用性事件又可建模为持续时间极长的性能波动；设计良好的系统能够以统一的方式处理这三类问题 [42]。第二，由于向存储层写入的仅有 Redo 日志记录，我们将网络 IOPS 降低了整整一个数量级。移除这一核心瓶颈后，我们得以大刀阔斧地优化内核中的其他多处争用点，在所起步的基础 MySQL 代码库之上实现了大幅度的吞吐量提升。第三，我们将备份与 Redo 恢复这类最复杂也最关键的操作，从数据库引擎中代价高昂的一次性阻塞任务，转化为分摊在整个大型分布式存储集群中的持续异步操作。这不仅带来了无需检查点的近瞬时崩溃恢复，还实现了低成本且不干扰前台业务的在线备份。</p>
+
+<p>本文的核心贡献体现在三个方面：</p>
+
+<ol>
+  <li>阐述如何在云规模下严谨推演持久性，并设计能够抵御相关性故障（correlated failures）的仲裁集系统（第 2 节）。</li>
+  <li>阐明如何借助智能存储层，将传统数据库内核底部的四分之一功能卸载至存储层（第 3 节）。</li>
+  <li>展示如何在分布式存储中彻底消除多阶段同步协议、离线崩溃恢复与检查点机制（第 4 节）。</li>
+</ol>
+
+<p>接下来，第 5 节说明如何将上述三大理念融会贯通，构建 Aurora 的完整架构；第 6 节评测 Aurora 在标准基准测试与真实客户场景下的性能表现；第 7 节分享我们从生产运营中提炼的经验与教训；第 8 节简要梳理相关工作；第 9 节给出全文结论。</p>
+
+<h3 id="p1-sec2">2. 云规模下的持久性</h3>
+
+<p>即便一个数据库系统别的什么都不做，也必须坚守一条底线契约：一旦写入的数据，日后必定能够读出。并非所有系统都能真正做到这一点。本节深入探讨 Aurora 仲裁集模型背后的设计逻辑、为何对存储进行分段，以及二者结合如何不仅提供高持久性、高可用性与更低抖动，还能破解大规模存储集群的运维管理难题。</p>
+
+<h4 id="p1-sec2-1">2.1 复制与相关性故障</h4>
+
+<p>计算实例的生命周期与存储的生命周期并不一致。实例会发生故障，客户会手动关停实例，也会随业务负载波动随时升降实例规格。基于这些原因，将存储层与计算层解耦大有裨益。</p>
+
+<p>然而一旦完成解耦，独立的存储节点与磁盘同样可能发生故障，因此必须以某种形式对数据进行复制以提供容错能力。在大规模云环境中，节点、磁盘与网络链路的故障会形成持续不断的低强度背景噪声。每类故障的持续时间与爆炸半径（blast radius）各不相同：既有通往某节点的瞬时网络中断、机器重启引发的短暂不可用，也有单块磁盘、单台节点、单个机架、叶交换机（leaf switch）、脊交换机（spine switch）乃至整座数据中心的永久性失效。</p>
+
+<p>在复制系统中容忍故障的经典方法之一是采用基于仲裁集的投票协议 [6]。假设某份复制数据的 <em>V</em> 个副本各持有一票，那么每次读操作必须获取 <em>V</em><sub>r</sub> 票的读仲裁集，每次写操作必须获取 <em>V</em><sub>w</sub> 票的写仲裁集。为保证数据一致性，读写仲裁集必须满足两条规则：首先，每次读操作都必须能感知到最新一次写入，即 <em>V</em><sub>r</sub> + <em>V</em><sub>w</sub> &gt; <em>V</em>，这保证了读节点集合与写节点集合必然存在交集，读仲裁集中至少包含一个持有最新版本的副本；其次，每次写操作都必须能感知到前一次最新写入以避免冲突写，即 <em>V</em><sub>w</sub> &gt; <em>V</em>/2。</p>
+
+<p>业界为容忍单节点故障而普遍采用的做法，是将数据复制为 3 份（<em>V</em> = 3），配合 2/3 的写仲裁集（<em>V</em><sub>w</sub> = 2）与 2/3 的读仲裁集（<em>V</em><sub>r</sub> = 2）。</p>
+
+<p>但在我们看来，2/3 仲裁集远远不够。要理解其中缘由，需先明确 AWS 中可用区（Availability Zone，AZ）的概念。一个 AZ 是某地理区域（Region）内的子集，它通过低延迟链路与同区域内的其他 AZ 互联，但在绝大多数故障域上彼此隔离，涵盖供电、网络、软件部署、洪涝灾害等。将数据副本分布到不同 AZ，能够确保常见的大规模故障模式至多波及单个数据副本。这意味着，如果把 3 个副本分别放置在 3 个不同的 AZ 中，系统除了能应对零星的单点故障外，似乎也能抵御区域级的大规模灾难事件。</p>
+
+<p>然而，在庞大的存储集群中，持续存在的故障背景噪声意味着：在任意时刻，总有一小部分磁盘或节点处于故障待修复状态，这些故障可能彼此独立地散落在 AZ A、AZ B 与 AZ C 的各个节点上。假如此时 AZ C 因火灾、屋顶坍塌、洪水等原因发生整体失效，那么对于任何恰好在 AZ A 或 AZ B 也存在并发故障的数据副本而言，2/3 仲裁集就会瞬间被击穿。在 2/3 读仲裁集模型下，此时系统已丢失两份副本，无法判定仅存的第三份副本是否为最新数据。换言之，尽管各个 AZ 内部单个副本的故障是相互独立的，但整个 AZ 的宕机是该 AZ 内所有磁盘与节点同时发生的相关性故障。因此，仲裁集设计必须既能容忍整座 AZ 失效，又能同时容忍并发发生的背景噪声故障。</p>
+
+<p>在 Aurora 中，我们选定了如下设计目标：（a）容忍丢失整个 AZ 外加任意一个额外节点（AZ+1）而不丢失数据；（b）容忍丢失整个 AZ 而不影响数据写入能力。为达成这一目标，我们将每份数据跨 3 个 AZ 进行 6 副本复制，每个 AZ 内保存 2 份副本。我们采用总票数 <em>V</em> = 6、写仲裁集 4/6（<em>V</em><sub>w</sub> = 4）、读仲裁集 3/6（<em>V</em><sub>r</sub> = 3）的仲裁集模型。在这一模型下，系统能够：（a）在丢失单个 AZ 及额外一个节点（共 3 个节点失效）时依然维持读可用性；（b）在丢失任意两个节点（包含单个 AZ 整体失效的情况）时依然维持写可用性。只要读仲裁集得以保全，我们就能通过补充新副本迅速重建写仲裁集。</p>
+
+<h4 id="p1-sec2-2">2.2 分段存储</h4>
+
+<p>接下来思考一个问题：AZ+1 容错是否足以提供令人满意的持久性？要在该模型下确保足够的持久性，就必须保证在修复单个故障所需的时间窗口（平均修复时间，MTTR）内，发生非相关性双重故障（受平均无故障时间 MTTF 支配）的概率足够低。如果双重故障概率偏高，一旦遭遇 AZ 整体失效，就可能击穿仲裁集。当独立故障的 MTTF 提升到一定水平后，再想进一步降低故障发生概率会变得极其困难。因此，我们将优化重心转向大幅压缩 MTTR，以此收窄双重故障的脆弱窗口。具体做法是将数据库存储卷划分为固定大小的小型分段（Segment），当前每个分段大小为 10 GB。每个分段按 6 副本组织为一个保护组（PG），即每个 PG 由跨越 3 个 AZ 的六个 10 GB 分段组成，每个 AZ 各占两个分段。一个逻辑存储卷由若干 PG 拼接而成，底层物理实现依托于由 Amazon Elastic Compute Cloud（EC2）提供的庞大虚拟主机存储节点集群，每台节点配备本地直连 SSD。构成卷的 PG 会随着数据量增长动态按需分配，当前单卷在未计入多副本前的最大逻辑容量可达 64 TB。</p>
+
+<p>由此，分段成为了独立背景噪声故障检测与修复的基本单元。我们的存储服务持续监控并自动修复故障。在 10 Gbps 网络链路上，一个 10 GB 的分段可在 10 秒内修复完毕。要击穿 Aurora 的仲裁集，必须在同一个 10 秒窗口内发生两起独立分段故障，且与此同时，不含这两起故障的第三个 AZ 恰好整体失效。按照我们实际观测到的故障率，即便放眼我们为海量客户托管的全部数据库规模，这种极端组合的发生概率也足够低。</p>
+
+<h4 id="p1-sec2-3">2.3 弹性带来的运维优势</h4>
+
+<p>当一个系统在架构上天然具备抵御长时间故障的能力时，它自然也能从容应对短暂故障。能够承受整座 AZ 长期离线（long-term loss）的存储系统，面对供电抖动或需要回滚的错误软件发布导致的短暂中断自然不在话下；能够承受仲裁集某个成员持续数秒不可用的系统，遇到单台存储节点上的短时网络拥塞或负载尖刺也能泰然处之。</p>
+
+<p>正因为系统拥有极高的容错裕度，我们可以将这种能力直接转化为日常运维的便利，把会导致分段短暂不可用的维护操作纳入常规容错路径。例如，热度均衡（heat management）变得十分直观：只需将热点磁盘或热点节点上的某个分段标记为失效，系统便会迅速通过仲裁集修复流程，将其迁移至集群中较冷的节点。操作系统与安全补丁安装对存储节点而言，同样不过是一次短暂的不可用事件。甚至整个存储集群的软件升级也按此模式推进：我们每次只升级一个 AZ，并确保任意一个 PG 中同时最多只有一个成员处于打补丁状态。这套机制让我们的存储服务能够推行敏捷开发流程，实现高频、快速的线上发布。</p>
+
+<h3 id="p1-sec3">3. 日志即数据库</h3>
+
+<p>本节首先剖析为何将传统数据库直接部署在第 2 节所述的分段复制存储之上，会在网络 I/O 与同步停顿方面造成难以承受的性能重负；随后阐述 Aurora 将日志处理卸载至存储服务的方案，并通过实测数据证明该方法如何大幅削减网络 I/O；最后介绍存储服务内部为最大限度减少同步停顿与冗余写入而采取的多项关键设计。</p>
+
+<h4 id="p1-sec3-1">3.1 写放大的重负</h4>
+
+<p>将存储卷分段并以 6 副本配合 4/6 写仲裁集的模型赋予了系统极高的韧性。遗憾的是，如果直接运行 MySQL 这类传统数据库，该模型会导致无法接受的性能退化：应用层的每一次写入，都会被传统引擎放大为多次底层物理 I/O；高昂的 I/O 总量又被 6 副本复制进一步放大，带来沉重的每秒数据包（PPS）压力；同时，这些 I/O 引入了大量同步等待点，阻塞执行流水线并拉长响应延迟。尽管链式复制（chain replication）[8] 及其变体可以降低发送端网络开销，但它们仍无法摆脱同步停顿与逐跳累加的延迟。</p>
+
+<p>先来看传统数据库的写入路径。以 MySQL 为例，它既要向对外暴露的数据对象（如堆文件、B-Tree 等）写入数据页，又要向预写式日志（WAL）写入 Redo 日志记录。每条 Redo 日志记录承载了被修改数据页的后像（after-image）与前像（before-image）之间的差异；将该日志记录应用到数据页前像上，即可生成其后像。</p>
+
+<p>在实际生产环境中，引擎还必须写入更多种类的数据。以跨数据中心实现高可用的同步镜像主备 MySQL 架构为例（如图 1–3 中的镜像 MySQL 流程所示，对应原论文图 2）：AZ 1 中运行一台主 MySQL 实例，挂载基于网络存储的 Amazon Elastic Block Store（EBS）；AZ 2 中运行一台备 MySQL 实例，同样挂载 EBS 卷。主 EBS 卷上的所有写入通过软件镜像技术同步到备 EBS 卷。</p>
+
+<p>原论文图 2 清晰列出了引擎必须落盘的五类数据：Redo 日志、为支持按时间点恢复（point-in-time restore）而归档至 Amazon Simple Storage Service（S3）的二进制日志（binlog，语句级日志）、被修改的数据页、为防止页撕裂（torn pages）而额外写入的一份临时数据页副本（双写缓冲区，double-write buffer），以及元数据文件（FRM 文件）。图中同时标明了实际 I/O 流的执行顺序：在第 1 步与第 2 步，写入发往主 EBS 卷，主 EBS 卷再将其同步至同 AZ 内的本地镜像副本，待两者均完成后返回确认；接着在第 3 步，写入通过同步块级软件镜像转发至备实例；最后在第 4 步与第 5 步，数据依次写入备 EBS 卷及其本地镜像副本。</p>
+
+<p>上述镜像 MySQL 模型之所以不尽如人意，既在于“怎么写”，也在于“写了什么”。首先，步骤 1、3、5 是串行且同步的，大量顺序写入导致端到端延迟层层叠加；此外，即便在异步写入环节，系统也必须等待最慢的那个操作完成，导致抖动被急剧放大，整体响应受制于最慢的离群节点。从分布式系统视角审视，这种架构实质上构成了一个 4/4 写仲裁集，对任何节点故障和长尾离群性能都毫无缓冲余地。其次，OLTP 业务触发的写入会以多种形态重复表达同一份信息，例如为防范底层存储页撕裂而反复刷盘的双写缓冲区，造成了严重的写放大。</p>
+
+<h4 id="p1-sec3-2">3.2 将 Redo 处理卸载至存储层</h4>
+
+<p>当传统数据库修改一个数据页时，它会生成一条 Redo 日志记录，并调用日志应用器（Log Applicator）将该记录应用到内存中的数据页前像，从而得到后像。事务提交只要求 Redo 日志落盘持久化，而脏数据页的落盘可以延后执行。</p>
+
+<p>在 Aurora 中，跨越网络的唯一写入数据就是 Redo 日志记录。数据库计算层永远不会向存储层写出任何数据页，无论是后台刷盘、检查点还是缓冲池淘汰，统统不再写页。取而代之的是，日志应用器被下推到了存储层，由存储节点在后台或按需生成数据库页面。当然，如果每次读取都从创世之初重放某个页面的完整修改链，开销将高到无法承受；因此我们在存储节点后台持续物化（materialize）数据页，避免每次按需从头重建。需要指出的是，从正确性角度来看，后台物化完全是可选优化：在数据库引擎眼中，“日志即数据库”（the log is the database），存储系统物化出来的任何数据页都仅仅是日志应用结果的缓存。此外，与传统检查点不同，Aurora 只需重物化修改链较长的页面：传统检查点的触发与开销受限于整条全局 Redo 日志链的长度，而 Aurora 的页面物化仅取决于单个页面自身修改链的长度。</p>
+
+<p>这一设计虽然在复制层面上对写入进行了 6 倍放大，却仍大幅压低了整体网络负载，同时兼得高性能与高持久性。存储服务可以近乎完全并行（embarrassingly parallel）地向外扩展 I/O，而不会拖累数据库引擎的写入吞吐。如图 1–3 中的 Aurora 集群对比所示（对应原论文图 3），一个跨多 AZ 部署的 Aurora 集群包含一个主写实例和多个只读副本实例。主实例仅向存储服务发送 Redo 日志记录，同时将这些日志记录及元数据更新以流式方式推送给各个只读副本。在 I/O 路径上，引擎将严格有序的日志记录按共同目标（即逻辑分段对应的保护组 PG）打包成批次，并发投递给该 PG 的全部 6 个副本；各副本将批次持久化到本地磁盘后返回确认，数据库引擎只需收到 6 个副本中任意 4 个的确认（满足 4/6 写仲裁集），即可判定这批日志记录已经持久化（durable 或 hardened）。各只读副本则利用收到的 Redo 日志记录，直接更新其各自缓冲池中的对应页面。</p>
+
+<figure class="aurora-figure">
+  <div class="aurora-diagram-scroll">
+    <img src="/images/amazon-aurora/fig1-mysql-vs-aurora-io.svg" alt="图 1–3：从数据库引擎卸载日志与存储、镜像部署 MySQL 与 Amazon Aurora 的网络 I/O 对比" loading="lazy">
+  </div>
+  <figcaption>图 1–3 综合架构与 I/O 路径对比（对应原论文 Figure 1、Figure 2 与 Figure 3）：左侧呈现将日志与存储从数据库内核卸载后的数据面/控制面分层（原图 1）及同步镜像 MySQL 的 5 步串行 4/4 写路径（包含 Log、Binlog、Data、Double-Write、FRM 五类写入，原图 2）；右侧呈现 Amazon Aurora 仅跨网络发送 Redo 日志批次、异步并行写入 3 AZ 共 6 副本并按 4/6 仲裁集确认的轻量 I/O 路径（原图 3）。</figcaption>
+</figure>
+
+<p>为了量化网络 I/O 差异，我们在上述两种架构下运行了 SysBench [9] 纯写入（write-only）基准测试，数据集规模为 100 GB：一组为跨多 AZ 的同步镜像 MySQL 配置，另一组为跨多 AZ 配备只读副本的 RDS Aurora。两组测试均在 <code>r3.8xlarge</code> EC2 实例上持续运行 30 分钟。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <caption>表 1：Aurora 与同步镜像 MySQL 的网络 I/O 对比（SysBench 纯写入，100 GB 数据集，30 分钟）</caption>
+    <thead>
+      <tr>
+        <th>系统配置（Configuration）</th>
+        <th>事务总数（Transactions）</th>
+        <th>每事务 I/O 次数（IOs/Transaction）</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>同步镜像 MySQL（Mirrored MySQL）</td>
+        <td>780,000</td>
+        <td>7.4</td>
+      </tr>
+      <tr>
+        <td>带只读副本的 Aurora（Aurora with Replicas）</td>
+        <td>27,378,000</td>
+        <td>0.95</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<p>表 1 汇总了本次实验的实测结果。在 30 分钟内，Aurora 持续完成了同步镜像 MySQL 35 倍的事务量。尽管 Aurora 在计算节点侧对写入进行了 6 倍复制放大，且表 1 中 MySQL 的统计尚未计入 EBS 内部的链式复制以及跨 AZ 的镜像传输，Aurora 数据库节点上的每事务 I/O 次数仍比镜像 MySQL 少了 7.7 倍。再看存储层：每个存储节点只是 6 份副本之一，承接的是未经放大的写入流，因此存储节点需要处理的每事务 I/O 次数比镜像 MySQL 整整少了 46 倍。正是通过减少跨网络传输的数据量，我们才得以游刃有余地采用激进的多副本策略保障持久性与可用性，并高度并行地派发请求，从而将长尾抖动的影响降到最低。</p>
+
+<p>将日志处理移至存储服务层，还能通过大幅缩短崩溃恢复时间来提升可用性，并彻底消除检查点、后台脏页刷盘与在线备份所引发的性能抖动。</p>
+
+<p>以崩溃恢复为例：传统数据库发生崩溃重启后，必须从最近一次检查点出发重放整个 Redo 日志，以确保所有已持久化的变更均已应用到数据页上。而在 Aurora 中，持久化 Redo 日志的应用是在存储层持续、异步、且分散在整个存储集群上并行推进的。对任意数据页发起读取时，若该页尚未更新至最新状态，存储节点只需即时补做少量未应用的 Redo 记录即可。由此，崩溃恢复的代价被均匀摊薄到了日常前台处理之中，数据库实例启动阶段无需执行任何 Redo 恢复工作。</p>
+
+<h4 id="p1-sec3-3">3.3 存储服务的设计要点</h4>
+
+<p>Aurora 存储服务的一项核心设计信条，是将前台写请求的延迟压缩到极致。我们把绝大多数存储内部处理工作都转移到了后台。由于前台存储请求天然存在波峰与均值之间的波动差，我们有充裕的间隙在前台路径之外消化后台任务。我们还可以灵活地用磁盘空间换取 CPU 时间：例如，当存储节点正忙于响应前台写入时，除非磁盘容量告急，否则根本不必立刻对旧版本页面执行垃圾回收（GC）。在 Aurora 中，后台处理负载与前台处理负载呈负相关；这与传统数据库恰好相反，在传统数据库中，后台脏页刷盘与检查点开销会随前台写入压力同步攀升（呈正相关）。如果存储节点确实累积了较长的待处理队列，系统会对前台写入施加限流（throttling），防止队列无限膨胀。由于各分段以高熵（high entropy）方式随机打散分布在海量存储节点上，单个节点触发限流在 4/6 写仲裁集视角下仅仅表现为一台慢节点，能够被其余副本轻松吸收。</p>
+
+<p>下面细看单个 Aurora 存储节点内部的各项活动（参见图 4，已整合进下方图 2 综合示意图中），整个流水线包含八个步骤：（1）接收 Redo 日志记录并放入内存接收队列（incoming queue）；（2）将记录持久化落盘（写入更新队列 / 热日志）并向主实例返回确认（ACK）；（3）对日志记录进行排序分组，并识别因批次丢包产生的日志空洞（gaps）；（4）与同保护组内的对等存储节点通过 Gossip 协议通信，补齐缺失的日志空洞；（5）将日志记录合并（coalesce）物化为新的数据页；（6）周期性地将日志与新生成的数据页转存备份至 S3（时间点快照）；（7）周期性地对旧版本页面与日志执行垃圾回收（GC）；（8）周期性地校验数据页的 CRC 校验码（scrubbing）。</p>
+
+<p>需要注意，上述八个步骤不仅全部异步执行，而且只有步骤（1）与步骤（2）位于前台关键路径上，其余六个步骤均不会直接拖慢前台写入延迟。</p>
+
+<figure class="aurora-figure" id="fig-storage-node-quorum">
+  <div class="aurora-diagram-scroll">
+    <img src="/images/amazon-aurora/fig2-storage-node-and-az-quorum.svg" alt="图 4 与 3-AZ 6 副本仲裁架构：Aurora 存储节点内部 I/O 流水线与 4/6 写仲裁机制" loading="lazy">
+  </div>
+  <figcaption>图 4 与 3-AZ 6 副本仲裁架构（对应原论文 §2.1–2.2 与 Figure 4）：呈现单个 10 GB 分段跨 3 个可用区构成 6 副本保护组（<em>V</em> = 6、<em>V</em><sub>w</sub> = 4、<em>V</em><sub>r</sub> = 3，可容忍 AZ+1 读可用与单 AZ 写可用），以及单个存储节点内部 8 步全异步流水线（仅步骤 1–2 位于前台写延迟路径，步骤 3–8 全部后台异步执行）。</figcaption>
+</figure>
+
+<h3 id="p1-sec4">4. 日志滚滚向前</h3>
+
+<p>本节阐明数据库引擎如何生成与推进日志流，以保证持久化状态、运行时状态以及只读副本状态三者始终严格一致；重点说明如何在不依赖高昂的 2PC 协议的前提下高效实现一致性。我们首先介绍如何避免崩溃恢复时的昂贵 Redo 处理，接着剖析常规运行期间写入、提交、读取与只读副本的机制，最后给出崩溃恢复的完整细节。</p>
+
+<h4 id="p1-sec4-1">4.1 方案概览：异步处理</h4>
+
+<p>既然第 3 节已将数据库抽象为一条 Redo 日志流，我们就可以充分利用日志按有序变更序列持续向前推进的特性。在工程实现上，每条日志记录都关联一个由数据库引擎单调递增分配的日志序列号（Log Sequence Number，LSN）。</p>
+
+<p>借助这一单调序关系，我们得以用异步方式极大简化状态共识协议，摆脱通信繁杂且不耐故障的 2PC。从宏观上看，系统维护若干一致性点与持久化点，随着未完成存储请求的确认消息陆续抵达，持续向前推进这些位点。由于任意单个存储节点都可能漏掉一条或多条日志记录，同属一个 PG 的存储节点会彼此通过 Gossip 协议通信，查找日志空洞并相互补齐。数据库引擎内存中维护的运行时状态，使常规读取只需访问单个分段即可完成，而不必发起读仲裁集请求；仅在崩溃恢复、运行时状态丢失需要重建时，才需要动用读仲裁集。</p>
+
+<p>同一时刻，数据库内往往存在大量并发执行的隔离事务，它们完成（达到结束并持久化状态）的顺序可能与启动顺序完全不同。假设数据库发生崩溃或重启，各个事务是否需要回滚彼此独立。跟踪未完成事务并执行回滚（Undo）的逻辑仍完整保留在数据库引擎中，与直连本地磁盘的传统数据库无异。不过，在重启后允许数据库引擎访问存储卷之前，存储服务会先行完成自身层面的恢复；存储层恢复不关心用户级事务语义，它的唯一目标是确保尽管底层高度分布式，上层数据库看到的依然是一个统一、自洽的存储视图。</p>
+
+<p>具体而言，存储服务会确定这样一个最高 LSN：在该 LSN 之前的所有日志记录都保证完整可用，这个位点称为卷完整 LSN（Volume Complete LSN，VCL）。存储恢复期间，所有 LSN 大于 VCL 的日志记录都必须被截断丢弃。不过，数据库引擎可以进一步约束允许截断的合法位置，方法是对特定日志记录打标，将其标识为一致性点 LSN（Consistency Point LSN，CPL）。由此，我们将卷持久化 LSN（Volume Durable LSN，VDL）定义为小于或等于 VCL 的最大 CPL，并将所有 LSN 大于 VDL 的日志记录全部截断。举例来说，哪怕存储层已经完整收齐了直至 LSN 1007 的所有数据，只要数据库仅声明 900、1000 与 1100 为 CPL，我们就必须在 1000 处截断：此时卷完整至 1007，但仅持久化至 1000。</p>
+
+<p>可见，“完整性”与“持久性”是两个不同的概念，而 CPL 可视为界定了某种受限的存储层原子事务，必须按序整批接受。如果上层客户端无需这种区分，只需把每条日志记录都标记为 CPL 即可。在 Aurora 实际运行中，数据库与存储服务的协作遵循三条规则：</p>
+
+<ol>
+  <li>每个数据库级事务被拆分为多个有序的微事务（Mini-Transaction，MTR），每个微事务必须原子化执行。</li>
+  <li>每个微事务由多条连续的日志记录组成（数量按需而定）。</li>
+  <li>每个微事务的最后一条日志记录被标记为一个 CPL。</li>
+</ol>
+
+<p>恢复阶段，数据库与存储服务交互，先确立各个 PG 的持久化位点，据此推算出整个卷的 VDL，随后下发指令截断 VDL 之上的全部日志记录。</p>
+
+<h4 id="p1-sec4-2">4.2 常规运行</h4>
+
+<p>下面剖析数据库引擎的“常规运行”路径，依次涵盖写入、提交、读取以及只读副本。</p>
+
+<h5 id="p1-sec4-2-1">4.2.1 写入</h5>
+
+<p>在 Aurora 中，数据库引擎持续与存储服务交互，并维护状态以判定仲裁集达成、推进卷持久化点以及将事务登记为已提交。在常规前向路径上，每当数据库收到足够数量的确认、为一批日志记录达成写仲裁集时，就会推进当前的 VDL。任意时刻数据库内都可能存在大量并发活跃事务，各自生成 Redo 日志记录。数据库为每条日志记录分配唯一且有序的 LSN，同时施加一项约束：新分配的 LSN 不得超过当前 VDL 加上一个常量，该常量称为 LSN 分配上限窗口（LSN Allocation Limit，LAL，当前设为 1000 万）。这项上限确保数据库不会甩开存储系统太远；一旦存储或网络跟不上写入速率，便会产生反压（back-pressure），对前台涌入的写入实施限流。</p>
+
+<p>需要指出，每个 PG 的分段只接收与本分段所承载数据页相关的那部分日志记录，而非全卷日志。每条日志记录都携带一个反向指针（backlink），指向该 PG 的上一条日志记录。借助这些反向指针，每个分段可以追踪已抵达本分段的日志完整性，进而确立分段完整 LSN（Segment Complete LSN，SCL），即该 PG 中所有小于等于该值的日志记录均已收齐的最大 LSN。存储节点彼此执行 Gossip 通信时，正是依靠 SCL 来发现并交换彼此缺失的日志记录。</p>
+
+<h5 id="p1-sec4-2-2">4.2.2 提交</h5>
+
+<p>Aurora 中的事务提交完全采用异步方式完成。当客户端发起事务提交时，处理该请求的工作线程将事务记录下其“提交 LSN”（commit LSN），挂入一个独立的待提交事务列表，随即转身处理其他任务。等价于 WAL 协议的提交判定准则是：当且仅当最新 VDL 大于或等于该事务的提交 LSN 时，事务方可完成提交。随着 VDL 不断向前推进，数据库会识别出待提交列表中所有满足条件的事务，由专门的线程向等待中的客户端发送提交确认。工作线程从不为等待提交而阻塞挂起，而是直接拉取其他待处理请求持续运转。</p>
+
+<h5 id="p1-sec4-2-3">4.2.3 读取</h5>
+
+<p>与大多数数据库相同，Aurora 优先从缓冲池提供数据页服务，仅当目标页面不在缓存中时才发起存储 I/O 请求。</p>
+
+<p>当缓冲池满载时，系统需要挑选一个牺牲页（victim page）予以淘汰。在传统数据库中，如果牺牲页是“脏页”，就必须先将其刷盘再行替换，以确保日后重新读取该页时拿到的是最新数据。Aurora 虽然在淘汰（乃至其他任何时机）从不向磁盘写页，却依然履行了等价保证：缓冲池中的任意页面始终代表最新版本。实现这一保证的规则是：仅当某页面的“页 LSN”（page LSN，即该页最近一次修改对应的日志记录 LSN）大于或等于 VDL 时，才允许将其从缓存中淘汰<sup>[译注 1]</sup>。这一协议确保：（a）该页上的所有修改均已持久化落盘至日志中；（b）后续发生缓存未命中时，只需按当前 VDL 请求该页版本，就能取回其最新的持久化状态。</p>
+
+<p class="translator-note"><sup>[译注 1]</sup> 原文此处误印为“大于或等于 VDL”，这是本论文广为人知的一处笔误。结合紧随其后的两条推论（确保页内全部变更已在日志中持久化，以及缓存未命中时按当前 VDL 读取即可获取最新持久化版本），其实际约束应为 <code>page LSN ≤ VDL</code>，即该页最近一次修改对应的日志记录已被 VDL 覆盖持久化后，才允许安全淘汰该页。</p>
+
+<p>常规运行期间，数据库读取页面无需借助读仲裁集来达成共识。当需要从磁盘读取页面时，数据库先设定一个读点（read-point），即发出请求时刻的 VDL。随后数据库只需挑选一个在该读点上已完整的存储节点，就能确信读回的页面是最新版本。存储节点返回的页面必须满足数据库内微事务（MTR）的一致性语义。由于数据库直接负责向各存储节点投递日志并实时追踪其进度（即每个分段的 SCL），它通常清楚哪些分段足以满足本次读取（即 SCL 大于该读点的分段），从而直接向具备完整数据的单个分段发起读请求。</p>
+
+<p>由于数据库掌握所有在途（outstanding）读请求，它随时都能按 PG 粒度计算出最小读点 LSN。若集群中存在只读副本，主写节点会与各副本通过 Gossip 交换信息，汇总得出跨所有节点的单 PG 最小读点 LSN。该值称为保护组最小读点 LSN（Protection Group Min Read Point LSN，PGMRPL），它代表一条“低水位线”，低于该水位线的 PG 日志记录已不再需要。换言之，存储节点分段获得了一项保证：未来绝不会收到读点小于 PGMRPL 的读页请求。各存储节点从数据库获知 PGMRPL 后，便可以放心地将较早的日志记录合并进磁盘上的物化数据页，随后安全地对旧日志执行垃圾回收。</p>
+
+<p>至于实际的并发控制协议，仍完全在数据库引擎内部执行，就像数据页和 Undo 段都存放在传统 MySQL 的本地磁盘上一样。</p>
+
+<h5 id="p1-sec4-2-4">4.2.4 只读副本</h5>
+
+<p>在 Aurora 中，单个主写节点与多达 15 个只读副本可以共同挂载同一个共享存储卷。因此，增加只读副本不会带来任何额外的存储容量消耗或磁盘写入开销。为压低复制延迟，主写节点发往存储节点的 Redo 日志流会同步发送给所有只读副本。只读副本逐条消费该日志流：若某条日志记录涉及的页面正驻留在副本自身的缓冲池中，副本就调用日志应用器将对应的 Redo 操作直接应用到内存页上；否则直接丢弃该记录。需要注意，从主写节点的视角看，副本对日志流的消费是完全异步的，主节点确认用户事务提交并不依赖副本进度。副本在应用日志记录时严格遵守两条规则：（a）仅应用 LSN 小于或等于 VDL 的日志记录；（b）属于同一个微事务的所有日志记录必须在副本缓冲池中原子应用，确保副本始终看到所有数据库对象的一致视图。在生产实践中，各只读副本落后于主写节点的延迟通常极短（20 毫秒或更低）。</p>
+
+<h4 id="p1-sec4-3">4.3 崩溃恢复</h4>
+
+<p>大多数传统数据库采用 ARIES [7] 一类的恢复协议，依赖预写式日志（WAL）精确记录所有已提交事务的变更。这类系统还会周期性执行检查点，通过将脏页刷盘并在日志中写入检查点记录，以粗粒度方式确立持久化位点。发生崩溃重启时，磁盘上的任意数据页既可能遗漏已提交数据，也可能混入未提交数据；因此崩溃恢复必须从最近一次检查点开始，利用日志应用器把后续 Redo 日志逐条重放到对应数据页上，先将所有页面推进至故障发生瞬间的一致状态，再执行相应的 Undo 日志回滚崩溃时仍在执行中的未决事务。崩溃恢复往往代价沉重；缩短检查点间隔虽能缩短恢复耗时，却会干扰前台正常事务。Aurora 完全不存在这种两难权衡。</p>
+
+<p>传统数据库有一条非常精妙的简化原则：前向正常处理路径与离线同步崩溃恢复复用同一个 Redo 日志应用器。Aurora 沿用了同一原则，区别在于将 Redo 日志应用器从数据库引擎解耦出来，放到存储节点上在后台持续并行运行。数据库启动时只需与存储服务协同完成卷恢复（volume recovery），即便实例在每秒处理超过 100,000 条写入语句的高压下骤然崩溃，Aurora 通常也能在 10 秒以内迅速完成恢复。</p>
+
+<p>崩溃重启后，数据库仍需重建其内存中的运行时状态。为此，引擎会对每个 PG 联系一个读仲裁集的分段，这足以保证发现任何曾经达成写仲裁集的数据。一旦所有 PG 均建立起读仲裁集，数据库即可重新算出 VDL，并通过生成一段截断区间（truncation range）使新 VDL 之后的所有日志失效；该截断区间的终点 LSN 经引擎证明，必定不小于此前可能发出过的最高未决日志记录 LSN。数据库之所以能精确推导出这一上界，正是因为所有 LSN 均由引擎自身分配，且受限于前述 VDL 之上 1000 万的 LAL 上限窗口。每条截断区间都带有纪元号（epoch number）版本标识，并持久化写入存储服务，确保即便恢复过程自身被中断并重启，截断的持久性也不会出现任何歧义。</p>
+
+<p>当然，数据库仍需执行 Undo 恢复，以撤销崩溃瞬间仍在执行中的在途事务。但只要引擎从 Undo 段扫描并构建出在途事务清单后，整个 Undo 恢复便可在数据库已对外在线提供服务的同时在后台完成。</p>
+
+<h3 id="p1-sec5">5. 全局架构拼图</h3>
+
+<p>本节对照下方图 3 的全景视图（对应原论文图 5），完整勾勒 Aurora 的各个构建模块。</p>
+
+<figure class="aurora-figure">
+  <div class="aurora-diagram-scroll">
+    <img src="/images/amazon-aurora/fig3-aurora-cluster-birdseye-and-zdp.svg" alt="图 5 与图 12：Amazon Aurora 集群全景三层 VPC 隔离架构与零停机热补丁（ZDP）机制" loading="lazy">
+  </div>
+  <figcaption>图 5 与图 12 综合架构图（对应原论文 Figure 5 与 Figure 12）：上半部分呈现 Aurora 集群全景鸟瞰（客户 VPC、RDS 控制面 VPC、存储 VPC 三网隔离，主写实例、只读副本与 Host Manager 协同接入多 AZ 存储节点与 S3 备份/还原服务，原图 5）；下半部分呈现零停机热补丁（ZDP）在无活跃事务瞬间暂存网络与应用状态、热替换引擎并恢复会话的流程对比（原图 12）。</figcaption>
+</figure>
+
+<p>Aurora 数据库引擎衍生自“社区版”MySQL/InnoDB，其核心分叉点在于 InnoDB 读写磁盘的方式。在社区版 InnoDB 中，写操作会修改内存缓冲池中的数据页，并按 LSN 顺序将关联的 Redo 日志记录写入 WAL 缓冲区。事务提交时，WAL 协议只要求该事务的 Redo 日志持久化落盘；而被修改的缓冲页最终也会经由双写技术（以防止部分页写入）在后台刷盘、缓存淘汰或检查点期间落盘。除 I/O 子系统外，InnoDB 还包括事务子系统、锁管理器、B+-Tree 索引实现以及内置的“微事务”（MTR）概念。MTR 原本仅用于 InnoDB 内部，用于刻画必须原子执行的一组底层操作（例如 B+-Tree 页面的分裂与合并）。</p>
+
+<p>在 Aurora 改造后的 InnoDB 引擎中，每个 MTR 内需要原子执行的变更所对应的 Redo 日志记录，会按照各条记录所属的保护组（PG）进行分片打包，分批写入存储服务，并将每个 MTR 的最后一条日志记录标记为一致性点（CPL）。在主写节点上，Aurora 支持与社区版 MySQL 完全一致的隔离级别（标准 ANSI SQL 隔离级别以及快照隔离 / 一致性读）。Aurora 只读副本会持续接收主写节点上传来的事务启动与提交信息，并借此为本地只读事务提供快照隔离。可以看到，并发控制完全在数据库引擎内部实现，丝毫不侵入存储服务；而存储服务对外呈现的底层数据统一视图，在逻辑上与社区版 InnoDB 写入本地磁盘的效果完全等价。</p>
+
+<p>在控制面方面，Aurora 复用 Amazon Relational Database Service（RDS）的成熟体系。RDS 在每台数据库实例上部署了一个名为宿主机管理器（Host Manager，HM）的代理进程，负责持续监控集群健康状况，判定是否需要触发故障切换或替换异常实例。每个数据库实例都隶属于一个集群，集群由单个主写节点与零个或多个只读副本组成。集群内所有实例位于同一个地理区域（如 us-east-1、us-west-1 等），通常跨不同可用区部署，并连接到同一区域内的存储集群。出于安全隔离考虑，我们将应用、数据库控制面与存储之间的网络通信彻底隔离：实践中，每台数据库实例同时接入三个 Amazon Virtual Private Cloud（VPC）网络，分别是供客户应用访问数据库引擎的客户 VPC（Customer VPC）、供数据库引擎与控制面交互的 RDS VPC，以及供数据库与存储服务通信的存储 VPC（Storage VPC）。</p>
+
+<p>存储服务部署在由 EC2 虚拟机组成的集群上，每个区域内至少跨越 3 个可用区，统一负责为海量客户供给存储卷、处理跨卷读写请求，以及执行卷的备份与还原。各存储节点直接管理本地 SSD，并与数据库引擎实例、其他对等存储节点以及备份/还原服务交互；备份/还原服务持续将变更数据备份至 S3，并在需要时从 S3 还原。存储控制面使用 Amazon DynamoDB 持久化保存集群与存储卷配置、卷元数据以及已备份至 S3 的数据清单；对于数据库卷还原或存储节点故障后的修复（重复制）等长周期编排任务，存储控制面则依托 Amazon Simple Workflow Service（SWF）调度执行。要维持极高的服务可用性，必须在最终用户受到影响之前主动、自动且及早地发现真实或潜在隐患；为此，存储运行的全部关键维度均由指标采集服务持续监控，一旦核心性能或可用性指标出现异常趋势便立即触发告警。</p>
+
+<h3 id="p1-sec6">6. 性能评测结果</h3>
+
+<p>Amazon Aurora 自 2015 年 7 月起正式对外全面商用（Generally Available）。本节分享我们运行 Aurora 生产服务的性能实测表现：第 6.1 节展示行业标准基准测试下的对比结果，第 6.2 节呈现真实客户将生产负载从 MySQL 迁移至 Aurora 后的线上数据。</p>
+
+<h4 id="p1-sec6-1">6.1 标准基准测试</h4>
+
+<p>下面通过 SysBench 与 TPC-C 变体等标准基准测试，系统对比 Aurora 与 MySQL 的性能表现。对比测试中的 MySQL 运行在挂载 30,000 预置 IOPS（30K provisioned IOPS）EBS 卷的实例上。除特别说明外，所有测试均采用 <code>r3.8xlarge</code> EC2 实例，配备 32 个 vCPU、244 GB 内存以及 Intel Xeon E5-2670 v2（Ivy Bridge）处理器，缓冲池大小统一设置为 170 GB。</p>
+
+<h5 id="p1-sec6-1-1">6.1.1 随实例规格线性扩展</h5>
+
+<p>本组实验验证 Aurora 的吞吐量能够随实例规格实现线性扩展，并且在最大规格实例上达到 MySQL 5.6 与 MySQL 5.7 的 5 倍。需要说明，当前版本的 Aurora 是基于 MySQL 5.6 代码库演进而来。我们在 r3 系列的 5 种 EC2 实例规格（<code>large</code>、<code>xlarge</code>、<code>2xlarge</code>、<code>4xlarge</code>、<code>8xlarge</code>，每一档规格的 vCPU 与内存均为下一更高档位的一半）上，针对 1 GB 数据集（250 张表）运行了 SysBench 纯读取与纯写入基准测试。</p>
+
+<p>原论文图 7 与图 6 分别展示了纯写入（次写入/秒）与纯读取（次读取/秒）的柱状图对比。从图中曲线可见，实例规格每提升一档，Aurora 的读写吞吐量几乎精准翻倍：在纯写入测试中，Aurora 从 <code>r3.large</code> 约 10,000 次写入/秒逐级翻倍攀升至 <code>r3.8xlarge</code> 的 121,000 次写入/秒；在纯读取测试中，则一路线性攀升至 <code>r3.8xlarge</code> 的 600,000 次读取/秒。在 <code>r3.8xlarge</code> 上，Aurora 达到 121,000 次写入/秒与 600,000 次读取/秒，约为 MySQL 5.7 峰值性能的 5 倍（MySQL 5.7 的峰值表现止步于约 20,000 次写入/秒与 125,000 次读取/秒<sup>[译注 2]</sup>）。</p>
+
+<p class="translator-note"><sup>[译注 2]</sup> 原论文第 8 页正文此处写作“最高达 20,000 次读取/秒与 125,000 次写入/秒”，系排版笔误将读、写指标互换。对照同页原论文 Figure 6（SysBench 纯读取，Y 轴 0–700,000）与 Figure 7（SysBench 纯写入，Y 轴 0–140,000）柱状图，MySQL 5.7 在 <code>r3.8xlarge</code> 上的实测峰值确为约 125,000 次读取/秒与 20,000 次写入/秒（对应 Aurora 600,000 次读取/秒与 121,000 次写入/秒的约 5 倍差距）。下表按原图核对汇总了关键实测点。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <caption>图 6–7 实测数据汇总：SysBench 纯写入 / 纯读取随 r3 实例规格扩展（1 GB 数据集，250 表）</caption>
+    <thead>
+      <tr>
+        <th>工作负载（对应原图）</th>
+        <th>实例规格范围</th>
+        <th>Amazon Aurora（r3.8xlarge）</th>
+        <th>MySQL 5.7 峰值（r3.8xlarge）</th>
+        <th>MySQL 5.6 峰值（r3.8xlarge）</th>
+        <th>扩展趋势</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>SysBench 纯写入（原论文图 7）</td>
+        <td>r3.large → r3.8xlarge</td>
+        <td>121,000 writes/sec</td>
+        <td>~20,000 writes/sec</td>
+        <td>~10,000 writes/sec</td>
+        <td>规格每升一档，Aurora 性能翻倍，达 MySQL 5.7 约 5–6×</td>
+      </tr>
+      <tr>
+        <td>SysBench 纯读取（原论文图 6）</td>
+        <td>r3.large → r3.8xlarge</td>
+        <td>600,000 reads/sec</td>
+        <td>~125,000 reads/sec</td>
+        <td>~100,000 reads/sec</td>
+        <td>规格每升一档，Aurora 性能翻倍，达 MySQL 5.7 约 5×</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h5 id="p1-sec6-1-2">6.1.2 不同数据规模下的吞吐量</h5>
+
+<p>本组实验表明，即便面对更大的数据规模乃至超出缓冲池容量的工作集（out-of-cache working sets），Aurora 的吞吐量依然远超 MySQL。如表 2 所示，在 100 GB 数据库规模的 SysBench 纯写入测试中，Aurora 的速度高达 MySQL 的 67 倍；即便在工作集远超内存的 1 TB 数据库规模下，Aurora 仍比 MySQL 快 34 倍。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <caption>表 2：SysBench 纯写入吞吐量（次写入/秒）</caption>
+    <thead>
+      <tr>
+        <th>数据库规模（DB Size）</th>
+        <th>Amazon Aurora</th>
+        <th>MySQL</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1 GB</td>
+        <td>107,000</td>
+        <td>8,400</td>
+      </tr>
+      <tr>
+        <td>10 GB</td>
+        <td>107,000</td>
+        <td>2,400</td>
+      </tr>
+      <tr>
+        <td>100 GB</td>
+        <td>101,000</td>
+        <td>1,500</td>
+      </tr>
+      <tr>
+        <td>1 TB</td>
+        <td>41,000</td>
+        <td>1,200</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h5 id="p1-sec6-1-3">6.1.3 随用户连接数扩展</h5>
+
+<p>本组实验展示 Aurora 吞吐量随客户端并发连接数增长的扩展能力。表 3 给出了客户端连接数从 50 增至 500 再增至 5,000 时的 SysBench OLTP 写入吞吐量（次写入/秒）。可以看到，Aurora 的吞吐量从 40,000 次写入/秒稳步攀升至 110,000 次写入/秒；而 MySQL 在 500 连接附近触及峰值（21,000 次写入/秒）后，随着连接数继续攀升至 5,000，吞吐量急剧跌落至 13,000 次写入/秒。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <caption>表 3：SysBench OLTP 吞吐量随连接数变化（次写入/秒）</caption>
+    <thead>
+      <tr>
+        <th>并发连接数（Connections）</th>
+        <th>Amazon Aurora</th>
+        <th>MySQL</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>50</td>
+        <td>40,000</td>
+        <td>10,000</td>
+      </tr>
+      <tr>
+        <td>500</td>
+        <td>71,000</td>
+        <td>21,000</td>
+      </tr>
+      <tr>
+        <td>5,000</td>
+        <td>110,000</td>
+        <td>13,000</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h5 id="p1-sec6-1-4">6.1.4 只读副本扩展与延迟</h5>
+
+<p>本组实验对比高强度写入负载下，Aurora 只读副本与 MySQL 副本的复制延迟。表 4 展示了写入压力从 1,000 次写入/秒提升至 10,000 次写入/秒时的表现：Aurora 的副本延迟仅从 2.62 毫秒小幅增加到 5.38 毫秒；反观 MySQL，其副本延迟从不到 1 秒一路飙升至 300 秒。在 10,000 次写入/秒的负载下，Aurora 的副本延迟比 MySQL 低了数个数量级。此处副本延迟的定义为一个已提交事务在只读副本上变得可见所需的时间。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <caption>表 4：SysBench 纯写入负载下的副本复制延迟（毫秒）</caption>
+    <thead>
+      <tr>
+        <th>写入速率（Writes/sec）</th>
+        <th>Amazon Aurora</th>
+        <th>MySQL</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1,000</td>
+        <td>2.62</td>
+        <td>&lt; 1000</td>
+      </tr>
+      <tr>
+        <td>2,000</td>
+        <td>3.42</td>
+        <td>1000</td>
+      </tr>
+      <tr>
+        <td>5,000</td>
+        <td>3.94</td>
+        <td>60,000</td>
+      </tr>
+      <tr>
+        <td>10,000</td>
+        <td>5.38</td>
+        <td>300,000</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h5 id="p1-sec6-1-5">6.1.5 热点行争用场景下的吞吐量</h5>
+
+<p>本组实验检验存在严重热点行争用的事务负载（例如基于 TPC-C 的测试）。我们在 <code>r3.8xlarge</code> 实例上针对 Amazon Aurora、MySQL 5.6 与 MySQL 5.7 运行了 Percona TPC-C 变体基准测试 [37]，其中 MySQL 挂载 30,000 预置 IOPS 的 EBS 卷。表 5 的结果显示，随着负载配置在 500 连接 / 10 GB 数据量至 5,000 连接 / 100 GB 数据量之间变化，Aurora 能够持续提供 MySQL 5.7 的 2.3 倍至 16.3 倍吞吐量。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <caption>表 5：Percona TPC-C 变体测试结果（每分钟新订单事务数，tpmC）</caption>
+    <thead>
+      <tr>
+        <th>连接数 / 数据量 / 仓库数（Connections/Size/Warehouses）</th>
+        <th>Amazon Aurora</th>
+        <th>MySQL 5.6</th>
+        <th>MySQL 5.7</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>500 / 10 GB / 100</td>
+        <td>73,955</td>
+        <td>6,093</td>
+        <td>25,289</td>
+      </tr>
+      <tr>
+        <td>5000 / 10 GB / 100</td>
+        <td>42,181</td>
+        <td>1,671</td>
+        <td>2,592</td>
+      </tr>
+      <tr>
+        <td>500 / 100 GB / 1000</td>
+        <td>70,663</td>
+        <td>3,231</td>
+        <td>11,868</td>
+      </tr>
+      <tr>
+        <td>5000 / 100 GB / 1000</td>
+        <td>30,221</td>
+        <td>5,575</td>
+        <td>13,005</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h4 id="p1-sec6-2">6.2 真实客户生产负载</h4>
+
+<p>本节分享若干真实客户将生产业务从 MySQL 迁移至 Amazon Aurora 后反馈的线上观测数据。</p>
+
+<h5 id="p1-sec6-2-1">6.2.1 应用响应时间</h5>
+
+<p>一家互联网游戏公司将其生产服务在 <code>r3.4xlarge</code> 实例上由 MySQL 迁移至 Aurora。原论文图 8 展示了迁移前后的 Web 事务监控曲线：迁移前，数据库查询占据了绝大部分耗时，Web 事务平均响应时间为 15 毫秒（峰值一度接近 20 毫秒）；完成 Aurora 切换后，数据库耗时层急剧收窄，平均响应时间降至 5.5 毫秒，响应速度提升至原先的近 3 倍。</p>
+
+<h5 id="p1-sec6-2-2">6.2.2 语句延迟</h5>
+
+<p>一家为学校提供学生笔记本电脑管理服务的教育科技公司，将其生产负载从 MySQL 迁移到了 Aurora。原论文图 9 与图 10 分别记录了迁移（发生在 14:00 整）前后 <code>SELECT</code> 语句与单条记录 <code>INSERT</code> 语句的中位数（P50）和第 95 百分位（P95）延迟曲线<sup>[译注 3]</sup>。</p>
+
+<p class="translator-note"><sup>[译注 3]</sup> 原论文正文此处括号内误印为“第 95 百分位（P99）”，但同页 Figure 9 与 Figure 10 的图题（P50 vs P95）、监控图例（<code>.median</code> 与 <code>.95percentile</code>）以及下文分析均明确为 P95。</p>
+
+<p>迁移之前，该业务的 P95 延迟长期在 40 毫秒至 80 毫秒之间剧烈波动，远逊于约 1 毫秒的 P50 延迟（两张监控图历史均值显示 P95 分别为 39.48 毫秒与 31.8 毫秒，而 P50 均低于 1 毫秒）。这正是本文前段所剖析的典型长尾离群性能问题。迁移至 Aurora 后，在 14:00 切换点处，无论是 <code>SELECT</code> 还是 <code>INSERT</code>，其 P95 延迟曲线均断崖式回落，紧贴 P50 曲线运行（切换后监控图读数：<code>SELECT</code> 的 P50 为 0.65 毫秒、P95 为 1.4 毫秒；<code>INSERT</code> 的 P50 为 0.31 毫秒、P95 为 1.88 毫秒）。</p>
+
+<h5 id="p1-sec6-2-3">6.2.3 多只读副本场景下的复制延迟</h5>
+
+<p>MySQL 只读副本常常大幅落后于主写节点，正如 Pinterest 的 Weiner 在工程博客中所指出的那样，这“会引发各种诡异的故障”[40]。就以上述教育科技公司为例，在迁移前其 MySQL 副本延迟经常飙升至 12 分钟，直接危及应用逻辑正确性，导致只读副本只能闲置充当灾备。迁移至 Aurora 后，原论文图 11（连续 3 天、按小时聚合的最大副本延迟监控曲线）显示，其 4 个只读副本中的最大复制延迟始终未超过 20 毫秒（曲线在约 6–19 毫秒区间平稳波动）。得益于 Aurora 极低且稳定的副本延迟，该公司得以将相当大比例的线上读流量分流至只读副本，既节省了硬件成本，又提升了系统可用性。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <caption>图 8–11 真实客户生产迁移效果汇总</caption>
+    <thead>
+      <tr>
+        <th>客户案例与原图编号</th>
+        <th>核心观测指标</th>
+        <th>迁移前（MySQL）</th>
+        <th>迁移后（Aurora）</th>
+        <th>业务收益</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>互联网游戏公司（原论文图 8，r3.4xlarge）</td>
+        <td>Web 事务平均响应时间</td>
+        <td>15 ms</td>
+        <td>5.5 ms</td>
+        <td>端到端响应速度提升近 3×</td>
+      </tr>
+      <tr>
+        <td>教育科技公司（原论文图 9）</td>
+        <td>SELECT 语句延迟（P50 vs P95）</td>
+        <td>P50 ~1 ms，P95 40–80 ms（均值 39.48 ms）</td>
+        <td>P95 贴近 P50（示例读数 P50 0.65 ms，P95 1.4 ms）</td>
+        <td>消除磁盘与网络离群长尾抖动</td>
+      </tr>
+      <tr>
+        <td>教育科技公司（原论文图 10）</td>
+        <td>单条 INSERT 延迟（P50 vs P95）</td>
+        <td>P50 ~1 ms，P95 40–80 ms（均值 31.8 ms）</td>
+        <td>P95 贴近 P50（示例读数 P50 0.31 ms，P95 1.88 ms）</td>
+        <td>写入长尾延迟大幅收敛</td>
+      </tr>
+      <tr>
+        <td>教育科技公司（原论文图 11，4 只读副本）</td>
+        <td>多副本最大复制延迟</td>
+        <td>频繁飙升至 12 分钟（720,000 ms）</td>
+        <td>连续 3 天全程 &lt; 20 ms</td>
+        <td>从纯灾备转为承载线上读流量，降本且增可用性</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 id="p1-sec7">7. 生产运营经验与教训</h3>
+
+<p>如今我们已经见证了形形色色运行在 Aurora 上的应用，涵盖初创互联网公司乃至管理海量 Aurora 集群的大型成熟机构。虽然其中许多属于常规数据库用例，但本节聚焦于云环境中高频出现、并正牵引我们迈向新方向的典型场景与客户诉求。</p>
+
+<h4 id="p1-sec7-1">7.1 多租户与数据库整合</h4>
+
+<p>我们的众多客户经营着软件即服务（SaaS）业务，他们要么原生纯 SaaS，要么正将存量本地部署客户逐步迁往 SaaS 模式。我们发现，这些客户往往依赖难以轻易重构的既有应用代码，因此通常以单个 Schema（逻辑数据库）作为租户隔离单元，把大量不同终端客户整合到同一台数据库实例上。这种惯用模式可有效降低成本：既然所有终端客户不太可能同时处于活跃状态，企业便不必为每个终端客户单独采购一台专属数据库实例。部分 SaaS 客户反馈，他们自身就服务着超过 50,000 家终端客户。</p>
+
+<p>这种模式与 Salesforce.com [14] 等知名多租户应用截然不同：后者采用多租户数据模型，将不同客户的数据统一打包进单个 Schema 的共享大表中，按行标识租户归属。因此，我们在 Aurora 上经常看到包含海量数据表的整合型数据库，即便在小型数据库实例上，容纳超过 150,000 张表也司空见惯。这给数据字典缓存（dictionary cache）等元数据管理组件带来了沉重压力。更重要的是，这类 SaaS 客户迫切需要三项能力：（a）支撑持续高吞吐与极高并发的用户连接；（b）按实际存储使用量自动供给与计费的模式，因为他们很难提前预估未来需要多少存储空间；（c）更低的性能抖动，确保单个租户的流量尖刺对同实例上的其他租户影响降至最低。Aurora 原生契合这三项特质，非常适合此类 SaaS 应用。</p>
+
+<h4 id="p1-sec7-2">7.2 高并发弹性伸缩负载</h4>
+
+<p>互联网业务经常需要应对突发性意外事件带来的流量洪峰。我们有一家大型客户在某档极具人气的全国性电视节目中亮相，随即遭遇了一场远超其日常峰值的瞬时流量洪峰，而底层数据库从容扛住，未出现性能吃紧。要平稳承接此类突增流量，数据库必须具备处理极高并发连接的能力。这在 Aurora 中切实可行，因为其底层分布式存储系统拥有极佳的扩展性。目前已有数家客户在 Aurora 上稳定运行着超过每秒 8,000 次新建连接（connections per second）的高并发业务。</p>
+
+<h4 id="p1-sec7-3">7.3 Schema 在线演化</h4>
+
+<p>Ruby on Rails 等现代 Web 应用框架深度集成了对象关系映射（ORM）工具，使应用开发者能够非常轻松地对数据库发起频繁的 Schema 变更，但也让 DBA 在管控 Schema 演化时苦不堪言。在 Rails 应用中，这类变更被称为“数据库迁移”（DB Migrations）；我们曾多次听到 DBA 的亲身反馈，称他们每周不得不处理“几十次迁移”，或者不得不提前铺设各种对冲策略，以确保未来的表结构变更不会引发线上停服。MySQL 宽松的 Schema 演化语义加上大多数变更依赖全表拷贝（full table copy）的实现方式，进一步加剧了这一痛点。既然高频 DDL 已是工程现实，我们实现了一套高效的在线 DDL 机制：（a）按数据页粒度对 Schema 进行版本管理，并在读取时依据页面的 Schema 历史按需解码单个页面；（b）借助写时修改（modify-on-write）原语，在页面被修改时惰性地将其升级至最新 Schema 版本。</p>
+
+<h4 id="p1-sec7-4">7.4 高可用与零停机热补丁（ZDP）</h4>
+
+<p>客户对云原生数据库近乎苛刻的可用性期待，往往与云厂商的集群运维及服务器补丁节奏产生冲突。由于客户主要将 Aurora 作为核心生产应用的 OLTP 数据库，任何服务中断都会造成严重冲击。许多客户对数据库软件升级的容忍度极低，哪怕只是每隔 6 周左右出现一次 30 秒的计划内停机也难以接受。为此，我们推出了一项全新的零停机热补丁（Zero-Downtime Patch，ZDP）特性，使我们能够在不影响在途数据库连接的情况下为客户完成引擎补丁升级。</p>
+
+<p>如前文图 3 下半部分（对应原论文图 12）所示：在引入 ZDP 之前，补丁重启新引擎会导致用户会话中断、网络连接与内存应用状态随之丢失；启用 ZDP 后，系统会主动寻找一个不存在活跃事务的瞬间，在该瞬间将网络连接与应用会话状态暂存（spool）至本地临时存储，随后快速完成数据库引擎替换，并重新加载刚才暂存的应用状态。整个过程中，用户会话始终保持活跃，完全察觉不到底层数据库引擎已经完成了版本切换。</p>
+
+<h3 id="p1-sec8">8. 相关工作</h3>
+
+<p>本节梳理学术界与工业界的相关工作，并比较它们与 Aurora 所采用技术路线的异同。</p>
+
+<p><strong>存储与计算解耦（Decoupling storage from compute）</strong>。尽管传统数据库系统通常以单体守护进程（monolithic daemons）形态构建 [27]，近年来已有多项研究探索将数据库内核拆分为不同组件。例如，Deuteronomy [10] 将提供并发控制与崩溃恢复的事务组件（TC）与提供数据访问方法的数据组件（DC）相分离，其底层依托无锁（latch-free）日志结构缓存与存储管理器 LLAMA [34]。Sinfonia [39] 与 Hyder [38] 则在横向扩展存储服务之上抽象出事务访问方法，供上层构建数据库系统。Yesquel [36] 实现了多版本分布式平衡树，并将并发控制从查询处理器中分离出来。相比之下，Aurora 在更低的层次上实施存算解耦：查询处理、事务管理、并发控制、缓冲池与访问方法全部留在计算引擎，而将日志记录、持久化存储与崩溃恢复抽离为独立的横向扩展服务。</p>
+
+<p><strong>分布式系统（Distributed Systems）</strong>。在网络分区场景下正确性与可用性之间的权衡由来已久，其中一项奠基性结论是网络分区期间无法保证单副本可串行化（one-copy serializability）[15]。此后，Brewer 提出的 CAP 定理在文献 [16] 中得到严格证明，指出高可用系统无法在存在网络分区时同时提供“强”一致性保证。这些理论成果，叠加我们在云规模下应对复杂相关性故障的实战体会，共同驱动了 Aurora 在面对整个 AZ 失效引发的分区时依然坚守一致性目标的设计方案。</p>
+
+<p>Bailis 等人 [12] 系统研究了既不在分区时丧失可用性、又不引入高网络延迟的高可用事务（Highly Available Transactions，HATs）。他们证明，可串行化（Serializability）、快照隔离（Snapshot Isolation）与可重复读（Repeatable Read）均不符合 HAT 特性，而其余多数较弱的隔离级别可以在高可用前提下达成。Aurora 之所以能够同时支持上述所有高隔离级别，得益于一项关键简化假设：在任意时刻，有且仅有一个主写节点从单一全局有序域分配 LSN 并产生日志更新。</p>
+
+<p>Google Spanner [24] 提供了外部一致性（external consistency）[25] 读写，以及按时间戳跨整个数据库执行全局一致读的能力。依托这些原语，Spanner 能够在全球规模且存在并发在途事务的情况下，支持一致性备份、一致的分布式查询处理 [26] 以及原子 Schema 变更。正如 Bailis [12] 所分析的，Spanner 高度针对 Google 读多写少的负载做了特化，其读写事务仍依赖两阶段提交（2PC）与两阶段锁（2PL）。</p>
+
+<p><strong>并发控制（Concurrency Control）</strong>。较弱的一致性模型（如 PACELC [17]）与隔离模型 [18][20] 在分布式数据库领域广为人知，并催生了乐观复制技术 [19] 以及最终一致性系统 [21][22][23]。在集中式数据库领域，并发控制方案涵盖经典的悲观锁机制 [28]、Hekaton [29] 采用的乐观多版本并发控制、VoltDB [30] 的分片串行执行，以及 HyPer [31][32] 与 Deuteronomy 采用的时间戳排序协议。Aurora 的存储服务向数据库引擎提供了一块具备高持久性的本地磁盘逻辑抽象，从而把隔离级别与并发控制策略完全交由上层引擎自主决定。</p>
+
+<p><strong>日志结构存储（Log-structured storage）</strong>。日志结构存储的思想最早由 1992 年的 LFS [33] 提出。较近的 Deuteronomy 及其关联系统 LLAMA [34] 与 Bw-Tree [35]，在存储引擎栈的多个层次上运用了日志结构技术，并与 Aurora 一样，通过写入增量（deltas）而非整页来削减写放大。Deuteronomy 与 Aurora 均实现了纯 Redo 日志机制，并通过追踪最高稳定 LSN 来确认事务提交。</p>
+
+<p><strong>崩溃恢复（Recovery）</strong>。传统数据库大多遵循基于 ARIES [7]<sup>[译注 4]</sup> 的恢复协议，但部分新型系统为追求性能另辟蹊径。例如，Hekaton 与 VoltDB 在崩溃后依据某种形式的更新日志重建内存状态；Sinfonia [39] 则借助进程对（process pairs）与状态机复制来规避传统恢复流程。Graefe [41] 提出了一种维护页级日志记录链的系统，支持按页按需重做（on-demand page-by-page redo），以此加快恢复速度。与 Aurora 类似，Deuteronomy 也无需执行 Redo 恢复，原因在于 Deuteronomy 会暂缓事务变更，只将已提交的更新刷入持久化存储；但由此带来的限制是，与 Aurora 不同，Deuteronomy 中单个事务的规模会受到约束。</p>
+
+<p class="translator-note"><sup>[译注 4]</sup> 原论文第 11 页此处原文误引为 [5]（Mohan 与 Lindsay 1985 年关于分布式提交树的论文），实指前文 4.3 节正确引用的 ARIES 经典论文 [7]。</p>
+
+<h3 id="p1-sec9">9. 结论</h3>
+
+<p>我们设计 Amazon Aurora 的初衷，是在云规模环境下打造一款既不妥协可用性、也不妥协持久性的高吞吐 OLTP 数据库。其核心构想是走出传统数据库的单体架构，实现存储与计算解耦；具体而言，我们将数据库内核底部的四分之一剥离出来，构建为一个独立、可扩展、专门负责日志与存储管理的分布式服务。当所有 I/O 均经由网络传输时，网络便成为了系统的根本约束，因而必须围绕缓解网络压力、提升吞吐量展开系统性设计。我们采用能够应对大规模云环境复杂相关性故障并规避离群长尾惩罚的仲裁集模型，借助日志处理大幅降低总体 I/O 负担，并以异步共识协议彻底消除通信繁杂、代价高昂的多阶段同步协议、离线崩溃恢复与分布式存储检查点。这套方法最终塑造了一个结构更简明、复杂度更低、易于横向扩展的数据库架构，也为未来的持续演进奠定了坚实基础。</p>
+
+<h3 id="p1-sec10">10. 致谢</h3>
+
+<p>我们衷心感谢整个 Aurora 研发团队为本项目付出的辛勤努力，包括现有全体成员以及曾作出杰出贡献的前团队成员（James Corey、Sam McKelvie、Yan Leshinsky、Lon Lundgren、Pradeep Madhavarapu 与 Stefano Stefani）。我们尤为感激在生产环境中运行 Aurora 并慷慨分享实战体验与宝贵诉求的广大客户。同时，也感谢论文指导审稿人（shepherds）为打磨本文提出的宝贵建议。</p>
+
+<h3 id="p1-sec11">11. 参考文献</h3>
+
+<ol class="ref-list">
+  <li id="p1-ref-1">[1] B. Calder, J. Wang, et al. Windows Azure storage: A highly available cloud storage service with strong consistency. In <em>SOSP 2011</em>.</li>
+  <li id="p1-ref-2">[2] O. Khan, R. Burns, J. Plank, W. Pierce, and C. Huang. Rethinking erasure codes for cloud file systems: Minimizing I/O for recovery and degraded reads. In <em>FAST 2012</em>.</li>
+  <li id="p1-ref-3">[3] P.A. Bernstein, V. Hadzilacos, and N. Goodman. <em>Concurrency control and recovery in database systems</em>, Chapter 7, Addison Wesley Publishing Company, ISBN 0-201-10715-5, 1997.</li>
+  <li id="p1-ref-4">[4] C. Mohan, B. Lindsay, and R. Obermarck. Transaction management in the R* distributed database management system. <em>ACM TODS</em>, 11(4):378–396, 1986.</li>
+  <li id="p1-ref-5">[5] C. Mohan and B. Lindsay. Efficient commit protocols for the tree of processes model of distributed transactions. <em>ACM SIGOPS Operating Systems Review</em>, 19(2):40–52, 1985.</li>
+  <li id="p1-ref-6">[6] D.K. Gifford. Weighted voting for replicated data. In <em>SOSP 1979</em>.</li>
+  <li id="p1-ref-7">[7] C. Mohan, D.L. Haderle, B. Lindsay, H. Pirahesh, and P. Schwarz. ARIES: A transaction recovery method supporting fine-granularity locking and partial rollbacks using write-ahead logging. <em>ACM TODS</em>, 17(1):94–162, 1992.</li>
+  <li id="p1-ref-8">[8] R. van Renesse and F. Schneider. Chain replication for supporting high throughput and availability. In <em>OSDI 2004</em>.</li>
+  <li id="p1-ref-9">[9] A. Kopytov. Sysbench Manual. Available at <a target="_blank" rel="noopener" href="http://imysql.com/wp-content/uploads/2014/10/sysbench-manual.pdf">http://imysql.com/wp-content/uploads/2014/10/sysbench-manual.pdf</a></li>
+  <li id="p1-ref-10">[10] J. Levandoski, D. Lomet, S. Sengupta, R. Stutsman, and R. Wang. High performance transactions in deuteronomy. In <em>CIDR 2015</em>.</li>
+  <li id="p1-ref-11">[11] P. Bailis, A. Fekete, A. Ghodsi, J.M. Hellerstein, and I. Stoica. Scalable atomic visibility with RAMP Transactions. In <em>SIGMOD 2014</em>.</li>
+  <li id="p1-ref-12">[12] P. Bailis, A. Davidson, A. Fekete, A. Ghodsi, J.M. Hellerstein, and I. Stoica. Highly available transactions: virtues and limitations. In <em>VLDB 2014</em>.</li>
+  <li id="p1-ref-13">[13] R. Taft, E. Mansour, M. Serafini, J. Duggan, A.J. Elmore, A. Aboulnaga, A. Pavlo, and M. Stonebraker. E-Store: fine-grained elastic partitioning for distributed transaction processing systems. In <em>VLDB 2015</em>.</li>
+  <li id="p1-ref-14">[14] R. Woollen. The internal design of salesforce.com's multi-tenant architecture. In <em>SoCC 2010</em>.</li>
+  <li id="p1-ref-15">[15] S. Davidson, H. Garcia-Molina, and D. Skeen. Consistency in partitioned networks. <em>ACM CSUR</em>, 17(3):341–370, 1985.</li>
+  <li id="p1-ref-16">[16] S. Gilbert and N. Lynch. Brewer's conjecture and the feasibility of consistent, available, partition-tolerant web services. <em>SIGACT News</em>, 33(2):51–59, 2002.</li>
+  <li id="p1-ref-17">[17] D.J. Abadi. Consistency tradeoffs in modern distributed database system design: CAP is only part of the story. <em>IEEE Computer</em>, 45(2), 2012.</li>
+  <li id="p1-ref-18">[18] A. Adya. <em>Weak consistency: a generalized theory and optimistic implementations for distributed transactions</em>. PhD Thesis, MIT, 1999.</li>
+  <li id="p1-ref-19">[19] Y. Saito and M. Shapiro. Optimistic replication. <em>ACM Comput. Surv.</em>, 37(1), Mar. 2005.</li>
+  <li id="p1-ref-20">[20] H. Berenson, P. Bernstein, J. Gray, J. Melton, E. O'Neil, and P. O'Neil. A critique of ANSI SQL isolation levels. In <em>SIGMOD 1995</em>.</li>
+  <li id="p1-ref-21">[21] P. Bailis and A. Ghodsi. Eventual consistency today: limitations, extensions, and beyond. <em>ACM Queue</em>, 11(3), March 2013.</li>
+  <li id="p1-ref-22">[22] P. Bernstein and S. Das. Rethinking eventual consistency. In <em>SIGMOD 2013</em>.</li>
+  <li id="p1-ref-23">[23] B. Cooper et al. PNUTS: Yahoo!'s hosted data serving platform. In <em>VLDB 2008</em>.</li>
+  <li id="p1-ref-24">[24] J. C. Corbett, J. Dean, et al. Spanner: Google's globally-distributed database. In <em>OSDI 2012</em>.</li>
+  <li id="p1-ref-25">[25] David K. Gifford. <em>Information Storage in a Decentralized Computer System</em>. Tech. rep. CSL-81-8. PhD dissertation. Xerox PARC, July 1982.</li>
+  <li id="p1-ref-26">[26] Jeffrey Dean and Sanjay Ghemawat. MapReduce: a flexible data processing tool. <em>CACM</em>, 53(1):72–77, 2010.</li>
+  <li id="p1-ref-27">[27] J. M. Hellerstein, M. Stonebraker, and J. R. Hamilton. Architecture of a database system. <em>Foundations and Trends in Databases</em>, 1(2):141–259, 2007.</li>
+  <li id="p1-ref-28">[28] J. Gray, R. A. Lorie, G. R. Putzolu, and I. L. Traiger. Granularity of locks in a shared data base. In <em>VLDB 1975</em>.</li>
+  <li id="p1-ref-29">[29] P-A Larson, et al. High-Performance Concurrency control mechanisms for main-memory databases. <em>PVLDB</em>, 5(4):298–309, 2011.</li>
+  <li id="p1-ref-30">[30] M. Stonebraker and A. Weisberg. The VoltDB main memory DBMS. <em>IEEE Data Eng. Bull.</em>, 36(2):21–27, 2013.</li>
+  <li id="p1-ref-31">[31] V. Leis, A. Kemper, et al. Exploiting hardware transactional memory in main-memory databases. In <em>ICDE 2014</em>.</li>
+  <li id="p1-ref-32">[32] H. Mühe, S. Wolf, A. Kemper, and T. Neumann. An evaluation of strict timestamp ordering concurrency control for main-memory database systems. In <em>IMDM 2013</em>.</li>
+  <li id="p1-ref-33">[33] M. Rosenblum and J. Ousterhout. The design and implementation of a log-structured file system. <em>ACM TOCS</em>, 10(1):26–52, 1992.</li>
+  <li id="p1-ref-34">[34] J. Levandoski, D. Lomet, and S. Sengupta. LLAMA: A cache/storage subsystem for modern hardware. <em>PVLDB</em>, 6(10):877–888, 2013.</li>
+  <li id="p1-ref-35">[35] J. Levandoski, D. Lomet, and S. Sengupta. The Bw-Tree: A B-tree for new hardware platforms. In <em>ICDE 2013</em>.</li>
+  <li id="p1-ref-36">[36] M. Aguilera, J. Leners, and M. Walfish. Yesquel: scalable SQL storage for web applications. In <em>SOSP 2015</em>.</li>
+  <li id="p1-ref-37">[37] Percona Lab. TPC-C Benchmark over MySQL. Available at <a target="_blank" rel="noopener" href="https://github.com/Percona-Lab/tpcc-mysql">https://github.com/Percona-Lab/tpcc-mysql</a></li>
+  <li id="p1-ref-38">[38] P. Bernstein, C. Reid, and S. Das. Hyder – A transactional record manager for shared flash. In <em>CIDR 2011</em>.</li>
+  <li id="p1-ref-39">[39] M. Aguilera, A. Merchant, M. Shah, A. Veitch, and C. Karamanolis. Sinfonia: A new paradigm for building scalable distributed systems. <em>ACM Trans. Comput. Syst.</em>, 27(3), 2009.</li>
+  <li id="p1-ref-40">[40] M. Weiner. Sharding Pinterest: How we scaled our MySQL fleet. Pinterest Engineering Blog. Available at <a target="_blank" rel="noopener" href="https://engineering.pinterest.com/blog/sharding-pinterest-how-we-scaled-our-mysql-fleet">https://engineering.pinterest.com/blog/sharding-pinterest-how-we-scaled-our-mysql-fleet</a></li>
+  <li id="p1-ref-41">[41] G. Graefe. Instant recovery for data center savings. <em>ACM SIGMOD Record</em>, 44(2):29–34, 2015.</li>
+  <li id="p1-ref-42">[42] J. Dean and L. Barroso. The tail at scale. <em>CACM</em>, 56(2):74–80, 2013.</li>
+</ol>
+
+<h2 id="part2-sigmod18">第二篇：[译] Amazon Aurora：如何在 I/O、事务提交与成员变更中规避分布式共识（SIGMOD 2018）</h2>
+
+<div class="paper-source">
+<p><strong>英文原题</strong>：<em>Amazon Aurora: On Avoiding Distributed Consensus for I/Os, Commits, and Membership Changes</em></p>
+<p><strong>作者</strong>：Alexandre Verbitski, Anurag Gupta, Debanjan Saha, James Corey, Kamal Gupta, Murali Brahmadesam, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvilli, Xiaofeng Bao（Amazon Web Services）</p>
+<p><strong>出处</strong>：<em>Proceedings of the 2018 International Conference on Management of Data (SIGMOD '18)</em>, June 10–15, 2018, Houston, TX, USA, pp. 789–796. DOI: <a target="_blank" rel="noopener" href="https://doi.org/10.1145/3183713.3196937">https://doi.org/10.1145/3183713.3196937</a></p>
+</div>
+
+<div class="aurora-abstract">
+<p><strong>摘要</strong>：Amazon Aurora 是 Amazon Web Services（AWS）提供的一款高吞吐云原生关系型数据库。Aurora 与其他关系型数据库最核心的差异之一，在于它将重做日志处理下推至专为 Aurora 构建的多租户横向扩展存储服务。这一做法不仅降低了网络流量、免除了检查点（Checkpoint）与传统崩溃恢复、实现了向只读副本的无数据丢失故障切换，还构建了无需数据库实例介入即可自愈的容错存储。依托分布式存储的传统实现往往依赖分布式共识算法来完成提交、读取、复制与成员变更，同时放大了底层存储成本。本文阐述 Aurora 如何在绝大多数场景下，通过建立不变量并利用本地瞬态状态来规避分布式共识，从而提升性能、降低延迟抖动并压低成本。</p>
+<p><strong>关键词</strong>：数据库；分布式系统；日志处理；仲裁模型；容错；仲裁集；复制；恢复；性能</p>
+</div>
+
+<h3 id="p2-sec1">1. 引言</h3>
+
+<p>越来越多的 IT 工作负载正在向 AWS 等公有云厂商迁移，其中大量业务依赖关系型数据库。Amazon Relational Database Service（RDS）提供托管数据库服务，将数据库供应、操作系统与数据库打补丁、备份、按时间点恢复（PITR）、存储与计算扩缩容、实例健康监控、故障切换等运维能力自动化。我们在 RDS 上托管数十万个数据库实例的长期经验，直接塑造了高吞吐云原生关系型数据库 Aurora 的设计需求。</p>
+
+<p>在早先的论文 [12] 中，我们概述了 Aurora 背后的设计考量。该文的一项核心贡献在于指出：站在整个服务器机队的尺度上，不能将各类故障简单视为相互独立。系统至少必须把最大故障域的相关性影响，连同持续发生的独立故障背景噪声一并纳入考量。在 AWS 架构中，系统通常需要容忍的最大故障单元是可用区（Availability Zone, AZ）。一个 AZ 是某个地理区域（Region）的子集，通过低延迟网络链路与其他 AZ 相连，但在电力、网络、软件发布、洪灾等绝大多数故障因素上彼此隔离。Aurora 支持“<code>AZ+1</code>”级故障容忍，由此形成跨三个 AZ 部署的六份数据副本，配合 <code>4/6</code> 写仲裁与 <code>3/6</code> 读仲裁（见前文<a href="#fig-storage-node-quorum">图 2</a> 左侧，对应原文图 1：为什么必须保留 6 份副本）。同时，Aurora 实现了仲裁成员变更机制，用以应对突发故障、热点调度（Heat Management）以及计划内的软件升级。</p>
+
+<p>尽管像 Aurora 所采用的这类仲裁模型在可用性、持久性与平抑延迟抖动方面优势显著，但在高性能关系型数据库中却鲜少被采用。我们认为原因在于：这类系统通常依赖的底层分布式算法，包括两阶段提交（2PC）、Paxos 提交、Paxos 成员变更及其各类变体，本身开销高昂，并且会引入额外的网络通信成本。我们观察到，基于此类算法构建的商业系统虽然具备良好的扩展能力，但其成本、性能以及峰值延迟与平均延迟之比，往往比运行在单节点本地磁盘上的传统关系型数据库差出一个数量级。</p>
+
+<p>本文展示 Aurora 如何仅依靠仲裁 I/O、本地可观测状态以及单调递增的日志顺序，实现高性能、非阻塞且容错的 I/O、事务提交与成员变更。后文讨论限定在“单写实例加多个只读副本”的数据库形态下；但这里阐述的方法同样可以扩展到多写数据库，具体做法是在数据库节点与存储节点分别对写入定序，并引入日志账本（Journal）对跨越多个数据库实例和多个存储节点的操作排序。本文具体阐述以下三项贡献：</p>
+
+<ol>
+<li>Aurora 如何通过异步数据流执行写入、建立本地一致性点、基于一致性点完成事务提交，并在崩溃恢复时重新建立一致性点（第 2 节）。</li>
+<li>Aurora 如何规避仲裁读，以及如何跨只读副本横向扩展读取能力（第 3 节）。</li>
+<li>Aurora 如何借助仲裁集（Quorum Sets）与世代号（Epochs）实现非阻塞、可逆的成员变更，从而高效处理故障、扩容存储并降低存储成本（第 4 节）。</li>
+</ol>
+
+<p>最后，我们在第 5 节简要综述相关工作，并在第 6 节给出全文结论。</p>
+
+<h3 id="p2-sec2">2. 让写入高效执行</h3>
+
+<p>本节首先回顾 Aurora 的存储架构、存储分布方式与仲裁模型，接着说明 Aurora 数据库实例如何执行写入以及如何向存储节点攒批发送日志，最后详述系统如何在分布式存储上维护并推进一致性点，以及在崩溃恢复时如何重建一致性。</p>
+
+<h4 id="p2-sec2-1">2.1 Aurora 系统架构</h4>
+
+<p>Aurora 采用面向服务的架构：数据库实例与多租户横向扩展存储服务松散耦合，后者向外抽象出一个分段式的重做日志（Segmented Redo Log）。每个数据库实例充当 SQL 接入端点，保留了传统数据库内核的大部分组件（查询处理、访问方法、事务管理、锁管理、缓冲池缓存与回滚段管理），而重做日志持久化、数据块物化、垃圾回收以及备份与恢复等功能则卸载至存储机队承担。</p>
+
+<p>Aurora 采用仲裁模型，数据库只向数据副本的某个子集发起读或写操作。形式化地说，拥有 <code>V</code> 份副本的仲裁系统必须遵守两条规则：第一，读集合 <code>Vr</code> 与写集合 <code>Vw</code> 至少在一个副本上存在交集（<code>Vr + Vw &gt; V</code>），以保证同一数据项不会被两个事务并发读写，且读仲裁中至少包含一个持有最新版本的节点；第二，写集合必须与先前的写集合相交，只要满足 <code>Vw &gt; V/2</code> 即可确保两个事务不会并发覆写同一数据项。</p>
+
+<p>Aurora 的存储空间被划分为若干分段（Segment），每个分段各自保存其所负责的数据库卷区间的重做日志以及合并生成的数据块。存储节点内部的各项活动见前文<a href="#fig-storage-node-quorum">图 2</a> 右侧（对应原文图 2）。存储节点上的前台活动只包括：（1）接收重做日志记录；（2）将其写入更新队列（Update Queue）并返回确认（ACK）。而在后台，存储节点异步执行：（3）对日志记录排序并分组；（4）与对等存储节点交换流言信息（Gossip）以填补缺失记录；（5）将日志记录合并（Coalesce）为数据块；（6）将热日志与时间点快照持续备份至 Amazon Simple Storage Service（S3）；（7）对已备份且不再被任何数据库实例引用的旧数据执行垃圾回收（GC）；（8）定期对磁盘数据执行校验巡检（Scrub），确保校验和与盘上数据保持一致。</p>
+
+<p>分段是 Aurora 中的最小故障单元，故障检测与修复完全作为存储服务的内置能力自动完成。每个分段体积很小，目前最多对应数据库卷中 10GB 的可寻址数据块。分段以 <code>V = 6</code>、<code>Vw = 4</code>、<code>Vr = 3</code> 的参数复制构成保护组（Protection Group, PG），六份副本均匀分布在三个 AZ 中，每个 AZ 各放两份。假设检测并修复单个分段故障的窗口为 10 秒，那么必须在同一个 10 秒窗口内同时发生两起独立分段故障外加一次整个 AZ 宕机，才会丧失修复仲裁的能力。这听起来或许过于保守，但我们并不这么认为。AZ 宕机是一种相关性故障，会同时打掉每一个保护组中的两名成员。在庞大的服务器机队上，任意时刻总会有一小部分保护组处于降级状态，也就是在 AZ 故障爆发时组内已有某个成员提前失效。修复这名受损成员所需的时间，正是数据库在再遇一次额外故障时面临数据丢失风险的脆弱窗口。</p>
+
+<p>多个保护组串联在一起构成一个存储卷（Storage Volume），存储卷与数据库实例呈一对一对应关系。尽管重做日志按分段切分并分散存放在不同存储节点上，但日志序列号（Log Sequence Number, LSN）空间在整个数据库卷内是统一的，由数据库实例单调递增地分配。这正是 Aurora 能够在绝大多数操作中规避分布式共识的关键不变量。</p>
+
+<h4 id="p2-sec2-2">2.2 Aurora 中的写入</h4>
+
+<p>在 Aurora 中，唯一跨越网络从数据库实例发往存储节点的写流量只有重做日志记录。数据库实例从不向外写出任何数据块，既不用于后台刷脏，也不用于检查点，也不用于缓存页淘汰。相反，重做日志应用代码直接运行在存储节点内部，在后台持续物化数据块，或在收到读请求时按需实时物化。</p>
+
+<p>对数据块的修改会先更新 Aurora 缓冲池中的内存镜像，并将对应的重做日志记录追加到日志缓冲区。这些记录会周期性地刷新至存储驱动层以完成持久化。在存储驱动内部，日志记录按归属被分流到各个存储节点对应的独立写缓冲区中。随后，驱动层以异步方式发起网络写入、接收确认应答，并在本地推进一致性点。</p>
+
+<p>每条日志记录同时携带三条反向指针：整卷上一条日志记录的 LSN、所属分段上一条日志记录的 LSN，以及被修改数据块上一条日志记录的 LSN。这三条反向链表各司其职：数据块链表供存储节点按需物化单个数据块；分段链表供每个存储节点识别自己漏收的日志记录，并通过与对等存储节点 Gossip 来填补空洞；整卷完整日志链表虽然并非单个存储节点日常运行所必需，但在元数据遭遇灾难性丢失时，能够提供一条兜底路径来重建存储卷元数据。</p>
+
+<p>许多数据库系统会将多条重做日志打包攒批（Boxcar）写入以提高吞吐。这里存在一个两难抉择：每来一条记录时，究竟该立刻发包以降低延迟，还是等待后续记录一起发出以提升写效率和吞吐？等待必然带来性能抖动，因为先进入批次的请求必须苦等后续请求或超时触发才能发出；在低负载场景下批次频繁超时，抖动尤为严重。</p>
+
+<p>在 Aurora 中，重做日志被切分到大量分段，单个分段上天然可攒批的机会本就少于未分段的单一重做日志。Aurora 的解法是：只要当前发送批次收到第一条重做日志记录，就立即提交异步网络发送操作，同时在该网络操作真正执行前的间隙继续向缓冲区追加新到达的记录。这样既消除了攒批等待带来的额外延迟与抖动，又尽可能把多条记录打包进同一网络报文，减少了网络包总数。</p>
+
+<p>综上，Aurora 中的所有日志写入，包括事务提交重做日志记录在内，都以异步方式发往存储节点、在存储节点异步落盘处理，再异步向数据库实例返回确认。</p>
+
+<h4 id="p2-sec2-3">2.3 存储一致性点与事务提交</h4>
+
+<p>运行在本地磁盘上的传统关系型数据库在提交事务时，通常会写出一条提交重做日志记录，借助组提交（Group Commit）将多个提交打包，再刷盘确认其持久化。但在面向远程分布式存储时，由于不存在跨越所有存储节点的单一刷盘操作，传统系统往往不得不求助于两阶段提交或 Paxos 提交及其变体来确立一致性点。这类协议非常沉重，会在写路径上引入停顿和延迟抖动；更麻烦的是，分布式提交协议的故障模式与仲裁写入本身的故障模式并不一致，导致系统的可用性与持久性极难推理。</p>
+
+<p>在 Aurora 中，随着存储节点不断收到新的日志记录，它可以在本地推进一个分段完整 LSN（Segment Complete LSN, SCL），代表该节点确信自己已经集齐所有日志记录的最新时间点。更准确地说，SCL 是通过分段反向链表连续衔接、中间不存在任何空洞的日志记录的闭区间上界。存储节点在保护组内与对等节点 Gossip 时，用 SCL 作为紧凑标识即可快速查明缺失写入。需要指出的是，任何单次写入都可能因各种原因丢失，因此存储节点必须天然容忍缺失写入。</p>
+
+<p>存储节点在确认写入时会顺带返回最新的 SCL。一旦数据库实例观察到保护组内 6 个成员中有 4 个推进了 SCL，它就可以在本地推进保护组完整 LSN（Protection Group Complete LSN, PGCL），表示该保护组已将此点之前的所有写入持久化。以图 4 上半部分（对应原文图 3）为例：数据库包含两个保护组 PG1 和 PG2，分别由分段 A1–F1 和 A2–F2 组成。图中每个实心方块代表某分段已确认落盘的日志记录，奇数 LSN 路由至 PG1，偶数 LSN 路由至 PG2。在当前状态下，PG1 的 PGCL 为 103（因为 105 尚未凑足 4/6 仲裁），PG2 的 PGCL 为 104（因为 106 尚未凑足仲裁），而整个数据库的卷完整 LSN（Volume Complete LSN, VCL）为 104，即此前所有日志记录均已达成仲裁的最高点。</p>
+
+<p>对于数据库而言，仅仅让单条写入持久化还远远不够，整条日志链必须完整无缺才能保证可恢复性。当没有任何在途写入阻碍任一保护组的 PGCL 继续前移时，数据库实例便在本地推进 VCL。推进 SCL、PGCL 与 VCL 全程不需要任何分布式共识：只需要每个存储节点做好本地记账，再由数据库实例根据与存储节点的通信维护本地瞬态状态即可。</p>
+
+<p>这套机制之所以成立，是因为存储节点对“是否接受一次写入”没有投票权，它们必须无条件接收。加锁、事务管理、死锁检测、约束校验等决定操作能否推进的逻辑，全部在数据库层解决完毕。卸载到 Aurora 存储节点上的所有处理只需基于本地状态执行幂等操作即可不断推进。这一属性同样保证了失效存储节点可以透明地自动修复，完全无需数据库实例介入。</p>
+
+<p>当数据库能够确认事务修改的所有数据都已持久化记录后，即可向调用方返回提交确认。判断条件极为简洁：只需确保该事务的提交重做日志记录编号，即系统提交号（System Commit Number, SCN），位于 VCL 之下（即 <code>SCN &lt;= VCL</code>）。整个过程既不需要刷盘，也不需要分布式共识或组提交打包。</p>
+
+<p>在 VCL 推进越过请求的 SCN 之前，Aurora 必须等待才能向客户端返回提交确认。在常规实现里，这往往意味着处理用户请求的工作线程被迫挂起空等。Aurora 将用户会话多路复用到工作线程池中处理：收到提交请求时，工作线程只需写出提交日志记录、把该事务挂入提交队列，随后立即返回公共任务队列去处理下一条用户请求。当存储驱动线程推进 VCL 时，会唤醒一个专职提交线程（Commit Thread），由它扫描提交队列中所有 SCN 低于最新 VCL 的事务，并向等待提交的客户端发送确认。由此既消除了组提交引入的额外等待延迟，也让工作线程免于空转等待。</p>
+
+<h4 id="p2-sec2-4">2.4 Aurora 中的崩溃恢复</h4>
+
+<p>Aurora 之所以能在日常写入和提交路径上绕开分布式共识，靠的是把一致性点保存在数据库实例内存中，而不是跨多个存储节点去协商一致。但实例终究会出故障，客户也会手动关闭实例、升降规格，或将其恢复到历史时间点。日常正向提交靠本地瞬态状态省下来的时间，必须在崩溃恢复时通过重建一致性“连本带利还回去”。这是一笔极其划算的交易，因为正常提交的频次比实例崩溃高出许多数量级。既然实例内存状态是易失的，Aurora 数据库实例就必须能够完全依据各存储节点上持久化的本地 SCL，重新推导出各保护组的 PGCL 与整卷的 VCL。</p>
+
+<figure class="blog-diagram" id="fig-lsn-consistency-recovery">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 4：Aurora 存储一致性点推进（SCL/PGCL/VCL/VDL）、异步提交与崩溃恢复参差尾部截断及卷世代号换锁">
+    <img src="/images/amazon-aurora/fig4-lsn-consistency-and-recovery.svg" alt="图 4：PG1 与 PG2 的 SCL/PGCL/VCL/VDL 存储一致性点矩阵、异步提交线程，以及崩溃恢复中的参差尾部截断与 Volume Epoch 换锁隔离" loading="lazy"/>
+  </div>
+  <figcaption>图 4（对应 SIGMOD '18 原文图 3 与图 4）：上半部展示 PG1（奇数 LSN）与 PG2（偶数 LSN）如何从分段级 <code>SCL</code> 无共识汇聚出 <code>PGCL</code>、<code>VCL</code> 与微事务边界 <code>VDL</code>，并由独立提交线程按 <code>SCN &lt;= VCL</code> 异步唤醒应答；下半部展示崩溃重启后依据读仲裁重算 <code>VCL/VDL</code>，用带世代号的截断区间剪除参差尾部，并以 <code>Volume Epoch + 1</code> 立即封禁旧实例。</figcaption>
+</figure>
+
+<p>无论是崩溃恢复还是正常启动，打开数据库卷时，数据库实例都必须至少联通构成该卷的每一个保护组的一个读仲裁。随后，数据库实例在各分段的 SCL 上求解读仲裁一致性点，在本地重新计算出各组的 PGCL 与整卷 VCL。超过该点之后，某些分段上可能还残留着尚未达成写入仲裁的“参差尾部（Ragged Edge）”更新。这些记录对应未能完成、也绝不会向客户端确认过的半截写入。数据库通过写入一条截断区间（Truncation Range）记录，将新算出的 VCL 之后的所有日志记录作废，干净利落地剪掉这条参差尾部（见图 4 下半部分，对应原文图 4）。这样一来，哪怕崩溃恢复期间仍有先前在途的异步写请求陆续抵达存储节点，也会被直接忽略。崩溃恢复之后产生的新重做日志记录，则从该截断区间之上开始分配 LSN。</p>
+
+<p>如果某个保护组暂时无法凑足写仲裁，Aurora 会立刻利用可用的读仲裁发起修复，重建受损分段。一旦整个存储卷恢复可读可写状态，Aurora 就在存储元数据服务中将卷世代号（Volume Epoch）加一，并把新的卷世代号持久化写入构成该卷的每一个保护组的写仲裁中。此后发往存储节点的每一次读请求和写请求都必须携带卷世代号，存储节点会直接拒绝携带过期世代号的请求。这就把先前持有打开连接的旧数据库实例彻底隔绝在存储卷之外。不少分布式系统依赖租约（Lease）来授予短期访问权限，但租约在切换时必须干等租期耗尽，白白引入故障切换延迟。Aurora 不等租约过期，而是直接把门锁换掉。</p>
+
+<p>由于存储分段能够自行物化数据块，崩溃恢复阶段完全不需要执行重做日志回放（Redo Replay）。崩溃前处于活跃状态的未提交事务仍需执行回滚（Undo），但这项工作可以在数据库对外重新开放服务之后，与正常用户请求并发推进。</p>
+
+<h3 id="p2-sec3">3. 让读取高效执行</h3>
+
+<p>读取是 Aurora 中极少数会让工作线程不得不阻塞等待的操作之一。写入可以异步流式发往存储节点，提交时工作线程可以把事务放进队列后转身去干别的事，但一旦线程需要的数据块不在缓冲池中，它通常必须停下来等待读 I/O 完成才能继续执行。</p>
+
+<p>在仲裁系统中，读操作所需的 I/O 会按读仲裁规模成倍放大。与只发重做日志的写入不同，读操作要在网络上传输完整的数据块，网络流量开销要高得多。按 Aurora 的仲裁模型直觉推算，一次缓冲池未命中似乎至少要发起三次读 I/O，为了屏蔽长尾节点延迟和偶发不可用，实际甚至可能要发五次。相比之下，写全副本、读单副本的传统复制模型读性能要好得多，只不过后者在写可用性上逊色不少。</p>
+
+<h4 id="p2-sec3-1">3.1 规避仲裁读</h4>
+
+<p>Aurora 借助读视图（Read View）与多版本并发控制（MVCC）来提供快照隔离。一个读视图定义了一个逻辑时间点：一条 SQL 语句必须看到该时间点之前的全部已提交变更，且不得看到该时间点之后除自身以外的任何变更。Aurora MySQL 通过记录最近一次 SCN 以及截至该 LSN 时所有活跃事务的列表来构建读视图；读请求读取的数据块版本必须不早于该读视图 LSN，并利用回滚日志将当时活跃以及之后才启动的事务修改逐一回退。Aurora PostgreSQL 同样采用 MVCC，但采用异地写（Out-of-Place）方式落盘记录，在每条记录上附带事务 ID，并周期性通过 Vacuum 清理旧版本。在单节点数据库实例上实现快照隔离很直接：事务读取数据块的最新持久化版本，再套用回滚逻辑撤销未提交变更即可；系统只需维护一条不变量，即在所有读视图都推进越过之前，不得清理对应的回滚记录。</p>
+
+<p>即便 Aurora 从不向存储写入数据块，它依然必须遵守预写日志（WAL）原则：在把缓冲池中的脏块淘汰换出之前，必须确保该脏块对应的所有重做日志记录都已经持久化。这保证了任意数据块的最新版本，要么就在本地缓冲池里，要么就一定能从该数据块所属保护组的某个分段中读到最新的持久化版本。</p>
+
+<p>正因如此，Aurora 在正常路径上<strong>不执行仲裁读</strong>。凭借自身对在途写入与一致性点的精准记账，数据库实例清楚地知道哪些分段已经集齐了目标数据块的最新持久化版本，因此可以直接向其中任意一个分段发起单点读请求。当然，跳过读仲裁消除读放大的同时，也意味着如果选中的存储节点恰好宕机或繁忙抖动，单点读就会暴露在延迟风险之下。我们的应对之道是持续追踪各个存储节点的读响应延迟：数据库实例通常把读请求发给实测延迟最低的分段，但也会偶尔并行探测一下其他分段，确保各节点的延迟统计保持新鲜。如果某次读请求耗时超出预期，系统会立刻向另一个存储节点发起对冲读（Hedged Read），谁先返回就采用谁的结果，从而给慢节点或不可用分段造成的延迟封顶。在活跃运行的系统中，这一触发逻辑甚至不需要依赖专门的请求超时定时器，只需在发起其他 I/O 请求时顺手巡检一次未完成请求列表即可完成。</p>
+
+<h4 id="p2-sec3-2">3.2 利用只读副本扩展读吞吐</h4>
+
+<p>许多数据库系统通过把更新从写实例复制到一组只读副本实例来扩展读能力，通常要在写节点与读节点之间传输逻辑语句更新或物理重做日志记录。如果希望把副本用作无数据丢失的故障切换目标，就必须采用同步复制；若业务能够容忍副本延迟或切换时丢数据，则采用异步复制。</p>
+
+<p>无论是同步复制还是异步复制，都存在明显短板。同步复制会把性能抖动和额外的故障模式带入主节点的写路径；异步复制则会在写实例故障时造成数据丢失。而且无论同步还是异步，新建副本都需要耗时拷贝整份底层数据库卷再追平增量变更，准备周期长、成本昂贵，不仅计算实例费用翻倍，存储费用同样翻倍，更糟糕的是副本实例的大部分吞吐能力都消耗在重放主库的写操作上，而非真正用来分担读请求。</p>
+
+<p>Aurora 在需要与非 Aurora 系统互通、或上下游表结构不一致不需要物理一致性的场景下，也支持逻辑复制。但在 Aurora 集群内部，我们采用共享存储之上的物理复制。Aurora 只读副本直接挂载到与写实例相同的存储卷上，同时接收来自写实例的物理重做日志流，但仅用这条日志流去更新已经缓存在本机缓冲池中的数据块。凡是对应未缓存数据块的重做记录一律直接丢弃，后续若真需要读取，直接从共享存储卷拉取即可。</p>
+
+<p>这种设计让 Aurora 客户在面对突发流量洪峰时，可以迅速拉起或销毁只读副本，因为持久化状态天然共享。增减副本不会改变系统的可用性或持久性特征，因为持久化状态与挂载它的实例数量相互独立。由于日志复制相对于写实例是异步进行的，写路径几乎不会增加额外延迟。又因为副本只更新本机缓存中已命中的数据块，绝大部分计算资源得以留给真正的读请求。最重要的一点在于：只要一个事务提交已被标记持久化并向客户端确认，当只读副本被提升为新写实例时不会丢失任何数据，它只需执行一次本地崩溃恢复，将内存状态与共享存储对齐即可。</p>
+
+<h4 id="p2-sec3-3">3.3 Aurora 只读副本中的结构一致性</h4>
+
+<p>在共享持久化存储之上叠加异步操作时，维护数据结构的物理一致性必须格外谨慎。单个写实例手握所有写入的本地状态，可以轻松协调快照隔离、存储一致性点、事务定序与结构原子性；但换到只读副本上，问题就复杂得多。</p>
+
+<p>Aurora 依靠三条核心不变量来管理只读副本。第一，副本的读视图必须滞后于写实例的持久化一致性点，这样写节点与读节点之间就无需为缓冲池页面淘汰做任何跨节点协调。第二，数据库的结构性变更（例如 B-Tree 的分裂与合并）必须以原子方式对副本可见，确保遍历物理索引页时的结构一致性。第三，副本上的读视图必须能够锚定到写实例上与之等价的时间点，从而在整个集群范围内严格保持快照隔离语义。</p>
+
+<p>为了理解副本如何维持结构一致性，我们先以 Aurora MySQL 为例审视写实例的做法。在 Aurora MySQL 中，每笔数据库事务都被拆解为一系列有序的微事务（Mini-Transaction, MTR），每个 MTR 必须原子执行。一个 MTR 包含对一个或多个数据块的修改，表现为一批按顺序连续编号的重做日志记录，用于保证跨页结构变更（如 B-Tree 分裂）的原子一致性。写实例先为涉及的每个数据块获取物理闩锁（Latch），分配一段连续递增的 LSN，生成重做日志记录，发起写入，再按数据块所属的保护组将记录分片装入对应的写缓冲区，发往各保护组的存储节点。在此基础上，我们引入了另一项一致性点，即卷持久化 LSN（Volume Durable LSN, VDL），它表示位于 VCL 之下、对应某次完整 MTR 结束位置的最高 LSN。</p>
+
+<p>只读副本并没有写实例上那些保护页内和跨页修改的物理闩锁，无法靠加锁来阻止读请求撞见半途而废的结构更新。为达到等价的顺序与原子约束，我们规定写实例只能以完整的 MTR 块为单位向副本发送日志记录。在副本一侧，这些日志记录必须严格按 LSN 顺序处理，仅对高于副本当前所感知到的写实例 VDL 的新推进记录生效，并以 MTR 为原子单元批量应用到本机缓冲池中已缓存的数据块子集上。同时，副本上的所有读请求都以某个 VDL 点为基准发起，从而彻底杜绝读到结构不一致的数据。</p>
+
+<h4 id="p2-sec3-4">3.4 Aurora 只读副本中的快照隔离与读视图锚点</h4>
+
+<p>确保副本缓存状态具备物理结构一致性、可以安全遍历底层数据结构之后，我们还必须进一步利用快照隔离来保障逻辑一致性。</p>
+
+<p>只读副本收到的重做日志流本身并不携带用于计算 SCL、PGCL、VCL 或 VDL 的状态信息，副本也不在写实例与存储节点的确认通信路径上，因此无法靠自己推导出这些一致性点。务必留意，VDL 是由存储节点返回的确认应答驱动前进的，而非由写实例发出重做日志的动作驱动。因此，写实例会在复制流中穿插发送 VDL 更新控制记录。虽然副本理论上也可以仅靠解析重做日志与 VDL 推进来重建活跃事务表，但出于效率考量，写实例会直接发送事务提交通知，由副本维护一份事务提交历史。副本结合这些 VDL 点与事务提交历史来构造本地读视图，并像写实例一样借助回滚段（Undo）撤销活跃事务的修改，实现 MVCC 快照隔离。</p>
+
+<p>由于副本上的 VDL 可能滞后于写实例，Aurora 存储节点必须保证历史版本的数据块依然可读。Aurora 的数据块采用异地、非破坏性方式写入；只要还无法确信写实例和所有只读副本都不会再访问某个旧版本，存储节点就不能将其垃圾回收。我们通过维护保护组最小读点 LSN（Protection Group Minimum Read Point LSN, PGMRPL）来实现这一约束：每个数据库实例都会上报其当前所有活跃读请求中最低的 LSN 读点；存储节点只有观察到所有已打开该存储卷的实例（含写实例与全部副本）的 PGMRPL 都向前推进后，才会同步推进自身的垃圾回收水位线。相应地，存储节点只受理读点落在 <code>[PGMRPL, SCL]</code> 区间内的读请求。</p>
+
+<h3 id="p2-sec4">4. 故障处理与仲裁成员变更</h3>
+
+<p>管理仲裁系统中的故障向来棘手。传统成员变更机制在切换成员期间往往会造成 I/O 停顿，而且在变更进行到一半时通常无法容忍叠加发生的新故障。更令人头疼的是，大多数成员变更协议不容许将先前被驱逐（Fenced Out）的旧成员重新接纳回组；但在现代大容量磁盘的存储节点上，单节点沉淀着海量状态，全量重建耗时漫长。出于这些顾虑，传统系统在触发成员变更时往往趋于保守，宁可多等一会儿，结果反而拉长了延迟劣化时间，增加了再遇并发故障进而击穿仲裁的风险。</p>
+
+<p>随着分段数量攀升，故障发生的概率也水涨船高。在 Aurora 中，每 10GB 用户数据对应跨三个 AZ 存放的 6 个分段，一个 64TB 的数据库卷足足包含 38,400 个分段。存储节点故障、机架顶交换机故障、网络链路中断乃至整个 AZ 故障，都会同时波及大量数据库卷，并发触发成百上千次修复。本节介绍 Aurora 如何在成员变更全程保持读写 I/O 不停顿、容忍并发多故障，并支持疑似故障成员平滑重返仲裁组。</p>
+
+<h4 id="p2-sec4-1">4.1 基于仲裁集变更成员</h4>
+
+<p>假设某个保护组包含六个分段 A、B、C、D、E、F。在 Aurora 中，写仲裁为这六个成员中的任意四个，读仲裁为任意三个。现在假定数据库实例或监控代理迟迟收不到分段 F 的及时确认，准备考虑用新分段 G 将其替换。但 F 可能只是遭遇了短暂抖动，很快就会恢复；它甚至可能仍在正常处理请求，只是对当前监控代理暂时不可达，或者只是瞬时负载偏高。与此同时，我们又不敢坐等 F 自己恢复，因为它也可能已经永久宕机。盲目等待只会拉长降级窗口，在此期间系统既要忍受更高的延迟，又面临遭遇第二起故障的风险。</p>
+
+<p>Aurora 引入了<strong>仲裁集（Quorum Sets）</strong>这一抽象来快速推进成员变更：借助布尔逻辑组合出更精细的读仲裁与写仲裁条件，从数学上保证任意合法读集合与写集合必然相交。每次成员变更至少拆分为两步状态迁移，确保每一步迁移都是完全可逆的。保护组的每一次成员变更都关联一个单调递增的成员世代号（Membership Epoch）。整个变更过程既不阻塞读操作，也不阻塞写操作。</p>
+
+<p>数据库实例发出的每一次读/写请求，以及对等分段之间发起的每一次 Gossip 请求，都必须携带发送方当前所认知的成员世代号。与卷世代号如出一辙，持有过期成员世代号的客户端请求会被存储节点直接拒绝，迫使其刷新最新的成员元数据。递增成员世代号本身只需像普通写操作一样在当前写仲裁上落盘确认，且递增请求自身也必须携带正确的当前成员世代号。与卷世代号一样，成员世代号让我们无需复杂共识即可更新成员关系、无需等待租约过期即可封禁旧视图节点，而且成员变更享有的容错能力与普通仲裁读写完全一致。</p>
+
+<figure class="blog-diagram" id="fig-quorum-sets-hybrid">
+  <div class="blog-diagram-scroll" tabindex="0" role="region" aria-label="图 5：基于布尔仲裁集与世代号的无阻塞可逆成员变更及 3 全量 + 3 尾部分段异构降本架构">
+    <img src="/images/amazon-aurora/fig5-quorum-sets-epoch-and-hybrid-segments.svg" alt="图 5：左侧展示 Epoch 1/2/3 三阶段无阻塞可逆成员变更（ABCDEF -> 双仲裁交集 -> ABCDEG 或回退）；右侧展示 3 全量分段 + 3 尾部分段异构仲裁集将存储成本由 6x 降至约 3x" loading="lazy"/>
+  </div>
+  <figcaption>图 5（对应 SIGMOD '18 原文图 5 与第 4.2 节）：左侧为替换疑似故障分段 F 的三世代状态机，Epoch 2 同时要求满足旧组与新组的写仲裁，既允许 F 恢复后立即回退，也允许 G 补齐数据后单步切至 Epoch 3；右侧为 3 全量分段（日志 + 物化数据块）叠加 3 尾部分段（仅日志）的异构布尔仲裁模型。</figcaption>
+</figure>
+
+<p>图 5 左侧（对应原文图 5）演示了如何用分段 G 替换分段 F。我们并不试图把成员集合从 <code>ABCDEF</code> 一步跳变为 <code>ABCDEG</code>，而是分两步推进。第一步（Epoch 2），将 G 纳入仲裁集，把写仲裁定义为 <code>(ABCDEF 中 4/6) AND (ABCDEG 中 4/6)</code>，与之对偶的读仲裁则为 <code>(ABCDEF 中 3/6) OR (ABCDEG 中 3/6)</code>。如果在此期间 F 恢复正常，我们可以直接发起第二次成员变更回退到 <code>ABCDEF</code>，因为该子集始终满足写仲裁要求，是合法的下一步状态。如果 F 持续不可用，待 G 通过与对等节点同步完成数据补齐（Hydrating）后，我们再发起成员变更切至 <code>ABCDEG</code>（Epoch 3），该子集同样一直满足写仲裁，也是合法的下一步状态。在保护组彻底回到完整健康仲裁之前，系统不会丢弃任何持久化状态。</p>
+
+<p>现在进一步考察并发多故障：假设在用 G 替换 F 的过程中，分段 E 也突发故障，我们希望同时用 H 替换 E。此时，写仲裁集只需继续通过布尔合取扩展为 <code>((ABCDEF 中 4/6 AND ABCDEG 中 4/6) AND (ABCDFH 中 4/6 AND ABCDGH 中 4/6))</code>。与单故障场景一样，正常读写 I/O 照常推进、变更每一步都可逆、只需递增一次世代号即可切换。可以验证，无论在单故障还是双故障叠加状态下，只要写入 A、B、C、D 这四个健康成员，就能同时满足全部布尔子句达成写仲裁。</p>
+
+<p>由此可见，仲裁成员变更具备与普通读写 I/O 完全相同的容错特性。利用布尔逻辑，我们可以严格证明无论故障与修复以何种时序交错发生，每一次状态迁移都是正确、安全且可逆的。一次迁移只需向保护组的写仲裁执行单次世代号更新；当某客户端因持有过期状态被拒时，也只需再补发一次额外请求拉取最新成员表即可恢复。</p>
+
+<p>我们同样利用世代号来管理存储卷的容量增长：每当向卷中追加一个新的保护组时，便递增一次卷几何世代号（Volume Geometry Epoch）。同一套机制甚至可以动态切换仲裁模型本身，例如在某个 AZ 遭遇长时间中断时，将写仲裁从 <code>4/6</code> 调整为 <code>3/4</code>，以保持持续可写。</p>
+
+<h4 id="p2-sec4-2">4.2 利用异构仲裁集降低成本</h4>
+
+<p>人们习惯将仲裁组想象成一群完全同质的成员，聚合在一起以透明屏蔽故障。但仲裁模型的数学定义本身从未限制成员必须在延迟、成本或持久性特征上保持一致。</p>
+
+<p>在 Aurora 实际部署中，一个保护组由<strong>三个全量分段（Full Segment）</strong>和<strong>三个尾部分段（Tail Segment）</strong>组成。全量分段同时保存重做日志记录与物化后的数据块，而尾部分段只保存重做日志记录。由于绝大多数数据库中数据块占用的空间远大于重做日志，这种异构配置在依然满足 <code>AZ+1</code> 容错目标的前提下，将底层存储空间放大倍数从完整的 6 份压低到更接近 3 份的水平（见图 5 右侧）。</p>
+
+<p>引入全量分段与尾部分段后，读写仲裁集的构造方式随之调整：写仲裁定义为 <code>(任意 6 个分段中的 4 个) OR (全部 3 个全量分段中的 3 个)</code>；与之对偶的读仲裁定义为 <code>(任意 6 个分段中的 3 个) AND (3 个全量分段中的至少 1 个)</code>。在实际运行中，这意味着我们依然向原先那样的 <code>4/6</code> 仲裁写入重做日志记录，并且根据鸽巢原理，这些写入中至少有一条一定会落到全量分段上并物化出对应的数据块。读取数据块时，系统直接从全量分段读取，并沿用第 3.1 节介绍的单分段低延迟路由与对冲读优化来避开仲裁读。</p>
+
+<p>修复一个尾部分段非常简单：只需依据自身的 SCL 向保护组内 SCL 更高的其他成员拉取缺失日志记录、填平空洞即可。修复一个全量分段则稍显复杂，因为正在修复的这个全量分段，有可能恰好是唯一见过该保护组最后一次写入的全量分段。</p>
+
+<p>即便出现这种最坏情况，组内也必然至少还存在另一个完好的全量分段，我们可以先从它那里拷贝数据块基线（哪怕它尚未包含最新一次写入）；同时，保护组中仍留存着足够多的重做日志副本，足以确保我们把新重建的全量分段追平到最新状态。此外，保护组内的各分段在后台持续相互 Gossip，迅速补齐彼此漏收的写入，这在不给前台写路径增加任何负担的前提下，降低了全量分段落后重建的概率。一旦拿到全量分段的数据块基线，后续便可像修复尾部分段一样，凭借 SCL 从其他成员补齐剩余的重做日志记录。</p>
+
+<p>一旦突破同质假设、迈入异构成员仲裁集，系统设计便打开了广阔空间：可以将本地盘与远程盘组合起来兼顾低延迟与高持久性，可以将 SSD 与 HDD 搭配起来平衡性能与存储成本，也可以将仲裁集跨越地理区域部署以增强容灾能力。当然，要把这么多活动部件严丝合缝地协同好并非易事，但带来的回报极为可观。对于 Aurora 而言，上述异构仲裁集模型使我们能够提供媲美低成本替代方案的存储定价，同时兼得高持久性、高可用性与高性能。</p>
+
+<h3 id="p2-sec5">5. 相关工作</h3>
+
+<p>本节讨论与本文所介绍的 Aurora 技术相关的其他代表性研究与系统。</p>
+
+<p><strong>共识算法与分布式事务</strong>。分布式系统依靠共识算法让一组进程就单一取值达成一致，并容忍其中一个或多个成员失效，代表性算法包括 Paxos 及其变体 [4, 5]、Raft [9] 与 Viewstamped Replication [8]。分布式数据库需要提交协议来保证所有参与进程从“运行中”状态出发，最终要么全部进入“已中止”状态，要么全部进入“已提交”状态。分布式提交通常基于 Paxos 类共识协议或两阶段提交实现，往往带来可观的网络通信开销。另一套规避分布式提交的近年代表系统是 Calvin [11]，它通过实现带有确定性定序保证的事务调度与数据复制层，让所有节点在执行前就对“尝试执行哪些事务以及按何种顺序执行”达成一致，从而彻底省去分布式提交协议，缩小了分布式事务的锁竞争窗口。</p>
+
+<p><strong>仲裁机制</strong>。基于仲裁的思想既被用于设计分布式提交协议 [10]，也被广泛用于多副本数据复制 [3]。</p>
+
+<p><strong>分布式 SQL 数据库</strong>。Google Cloud Spanner [1] 是构建在仲裁复制体系上的 SQL 数据库，它对每一次写入使用 Multi-Paxos 建立共识，提供强一致性保证；Cloud Spanner 支持通过表聚簇（Clustering）减少分布式事务涉及的参与者数量。</p>
+
+<p><strong>数据库复制</strong>。传统的数据库复制技术消费代表库内变更的物理日志或逻辑日志，并将这些变更重放到另一套完全独立的数据库实例中。例如，Liu 等人 [6] 介绍了 DB2 如何通过合并各分片节点的物理预写日志，在分区数据库系统上实现事务级复制；Oracle 借助 Data Guard [2] 提供基于物理复制的高可用与容灾能力；MySQL 等数据库系统则支持基于命令或语句日志 [13] 的逻辑复制 [7]。</p>
+
+<h3 id="p2-sec6">6. 结论</h3>
+
+<p>Aurora 仅凭借几项简洁的技术规避了复杂、脆弱且昂贵的分布式共识协议，省去了大量网络、存储与数据库处理开销。大多数分布式共识算法都厌恶状态，习惯从第一性原理出发重新建立基准；但数据库系统天生就是管理状态的专家，我们何不顺势而为、把状态转化为自己的优势？</p>
+
+<p>Aurora 之所以能够省去绝大多数共识开销，源于对一个事实的洞察：在系统正常正向处理期间，局部范围内本就存在着诸多“一致性绿洲（Local Oases of Consistency）”。借助重做日志记录的反向链表，存储节点能够自行察觉漏收的数据，并通过与对等节点 Gossip 补齐空洞；借助分段链表的持续推进，数据库实例能够自行判断何时推进持久化点并向提交事务的客户端返回确认。跨节点的全局协调与共识极少需要出场；虽然这些运行时状态是易失的，但一旦遭遇故障，随时可以从持久化状态中重新推导重建。</p>
+
+<p>采用单调递增的一致性点（SCL、PGCL、PGMRPL、VCL 与 VDL），让一致性状态的表达既紧凑又可直接比较。这些名词乍看之下似乎颇为复杂，其实不过是数据库领域早已耳熟能详的 LSN 与 SCN 概念的自然延伸，其核心不变量只有一句话：日志永远只向前行进。这一不变量也简化了多请求处理节点之间的协同，正如本文所展示的多个只读副本挂载共享存储的协作机制。</p>
+
+<p>世代号（Epoch）为分布式系统变更提供了一种简洁手段，全程只需依赖基础的仲裁读与仲裁写语义。它保证系统在可用性与持久性推理上保持前后一贯，在故障恢复或切换仲裁交互方式时不存在任何突兀的边界断层。世代号与仲裁集的结合使成员变更兼具可逆性与非阻塞特性，让“是否触发成员变更”的决策不再背负沉重后果。此外，异构仲裁集还为系统设计敞开了大门，使我们能够在提升可用性与持久性的同时，进一步压低延迟和存储成本。</p>
+
+<p>我们相信，这些技术的适用范围远不止于 Aurora 本身，同样能够广泛惠及任何需要协调多方参与者或操作共享状态的分布式系统。</p>
+
+<h4 id="p2-ack">致谢</h4>
+
+<p>我们感谢整个 Aurora MySQL 与 Aurora PostgreSQL 开发团队为本项目付出的辛勤努力，包括现有团队成员以及杰出前成员（Sam McKelvie、Yan Leshinsky、Lon Lundgren、Pradeep Madhavarapu、Hyungsoo Jung 与 Stefano Stefani）。我们特别感谢 Mehul Shah 在论文修改过程中提供的宝贵帮助。</p>
+
+<h4 id="p2-refs">参考文献</h4>
+
+<ol class="aurora-refs">
+<li>[1] David F. Bacon, Nathan Bales, Nico Bruno, Brian F. Cooper, Adam Dickinson, Andrew Fikes, Campbell Fraser, Andrey Gubarev, Milind Joshi, Eugene Kogan, Alexander Lloyd, Sergey Melnik, Rajesh Rao, David Shue, Christopher Taylor, Marcel van der Holst, and Dale Woodford. 2017. Spanner: Becoming a SQL System. In <em>Proceedings of the 2017 ACM International Conference on Management of Data (SIGMOD '17)</em>. ACM, New York, NY, USA, 331–343. <a target="_blank" rel="noopener" href="https://doi.org/10.1145/3035918.3056103">https://doi.org/10.1145/3035918.3056103</a></li>
+<li>[2] Larry Carpenter, Joseph Meeks, Charles Kim, Bill Burke, Sonya Carothers, Joydip Kundu, Michael Smith, and Nitin Vengurlekar. 2009. <em>Oracle Data Guard 11G Handbook</em> (1 ed.). McGraw-Hill, Inc., New York, NY, USA.</li>
+<li>[3] David K. Gifford. 1979. Weighted Voting for Replicated Data. In <em>Proceedings of the Seventh ACM Symposium on Operating Systems Principles (SOSP '79)</em>. ACM, New York, NY, USA, 150–162. <a target="_blank" rel="noopener" href="https://doi.org/10.1145/800215.806583">https://doi.org/10.1145/800215.806583</a></li>
+<li>[4] Leslie Lamport. 1998. The Part-time Parliament. <em>ACM Trans. Comput. Syst.</em> 16, 2 (May 1998), 133–169. <a target="_blank" rel="noopener" href="https://doi.org/10.1145/279227.279229">https://doi.org/10.1145/279227.279229</a></li>
+<li>[5] L. Lamport. 2001. Paxos made simple. <em>ACM SIGACT News</em> 32, 4 (2001), 18–25.</li>
+<li>[6] Chengfei Liu, Bruce G. Lindsay, Serge Bourbonnais, Elizabeth B. Hamel, Tuong C. Truong, and Jens Stankiewitz. 2003. Capturing Global Transactions from Multiple Recovery Log Files in a Partitioned Database System. In <em>Proceedings of the 29th International Conference on Very Large Data Bases - Volume 29 (VLDB '03)</em>. VLDB Endowment, 987–996.</li>
+<li>[7] Mike Nugent. 2010. MySQL Replication. <em>Linux J.</em> 2010, 195, Article 2 (July 2010).</li>
+<li>[8] Brian M. Oki and Barbara H. Liskov. 1988. Viewstamped Replication: A New Primary Copy Method to Support Highly-Available Distributed Systems. In <em>Proceedings of the Seventh Annual ACM Symposium on Principles of Distributed Computing (PODC '88)</em>. ACM, New York, NY, USA, 8–17. <a target="_blank" rel="noopener" href="https://doi.org/10.1145/62546.62549">https://doi.org/10.1145/62546.62549</a></li>
+<li>[9] Diego Ongaro and John Ousterhout. 2014. In Search of an Understandable Consensus Algorithm. In <em>Proceedings of the 2014 USENIX Conference on USENIX Annual Technical Conference (USENIX ATC '14)</em>. USENIX Association, Berkeley, CA, USA, 305–320.</li>
+<li>[10] Dale Skeen. 1982. <em>A Quorum-Based Commit Protocol</em>. Technical Report TR 82-483. Cornell University, Ithaca, NY.</li>
+<li>[11] Alexander Thomson, Thaddeus Diamond, Shu-Chun Weng, Kun Ren, Philip Shao, and Daniel J. Abadi. 2012. Calvin: Fast Distributed Transactions for Partitioned Database Systems. In <em>Proceedings of the 2012 ACM SIGMOD International Conference on Management of Data (SIGMOD '12)</em>. ACM, New York, NY, USA, 1–12. <a target="_blank" rel="noopener" href="https://doi.org/10.1145/2213836.2213838">https://doi.org/10.1145/2213836.2213838</a></li>
+<li>[12] Alexandre Verbitski, Anurag Gupta, Debanjan Saha, Murali Brahmadesam, Kamal Gupta, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvili, and Xiaofeng Bao. 2017. Amazon Aurora: Design Considerations for High Throughput Cloud-Native Relational Databases. In <em>Proceedings of the 2017 ACM International Conference on Management of Data (SIGMOD '17)</em>. ACM, New York, NY, USA, 1041–1052. <a target="_blank" rel="noopener" href="https://doi.org/10.1145/3035918.3056101">https://doi.org/10.1145/3035918.3056101</a></li>
+<li>[13] Chang Yao, Divyakant Agrawal, Gang Chen, Beng Chin Ooi, and Sai Wu. 2016. Adaptive Logging: Optimizing Logging and Recovery Costs in Distributed In-memory Databases. In <em>Proceedings of the 2016 International Conference on Management of Data (SIGMOD '16)</em>. ACM, New York, NY, USA, 1119–1134. <a target="_blank" rel="noopener" href="https://doi.org/10.1145/2882903.2915208">https://doi.org/10.1145/2882903.2915208</a></li>
+</ol>
+
+<h2 id="part3-commentary">译后评注：深模块与接缝四把标尺下的 Aurora 架构得失与演进边界</h2>
+
+<p>两篇论文合璧读完，如果跳出具体的协议细节，用软件系统架构中<strong>深模块（Deep Module）与接缝（Seam）</strong>的四把标尺来审视 Aurora，会发现它之所以成为云原生关系型数据库的范式起点，关键不在某一项孤立的微优化，而在于它把计算与存储之间的接缝划在了全栈最窄、杠杆率最高的位置上，同时也把这条接缝带来的物理边界诚实地暴露了出来。</p>
+
+<h3 id="c-depth">1. 深度与杠杆（Depth &amp; Leverage）：把整套分布式容错压缩进“重做日志 + 读点”窄接口</h3>
+
+<p>衡量一个模块是否够“深”，看的不是代码行数，而是调用方每学习一个单位的接口契约，背后能撬动多少隐藏实现。传统存算分离方案（如直接把 MySQL 跑在网络块存储 EBS 之上）之所以吃亏，是因为 POSIX 块设备接口对数据库语义一无所知：数据库不得不自己把同一笔修改写成重做日志、双写缓冲区、数据页与 binlog，再在块层之外叠加上层主备镜像和崩溃回放，接口看似通用，实则把分布式容错与写放大泄漏回了每一层。</p>
+
+<p>Aurora 把接口重新收束为四个极窄原语：按单调 LSN 与世代号异步追加重做日志批次（带三重反向链表与 <code>CPL</code> 标记）、按读点 <code>VDL</code> 请求指定版本的数据页、周期上报全局最小读点 <code>PGMRPL</code>，以及在崩溃时写入带世代号的截断区间。在这个薄接口背后，存储模块吃进了整整八类系统复杂度：跨 3 AZ 的 6 副本分布、<code>4/6</code> 写仲裁、10GB 细粒度分段的热点迁移与 10 秒级自愈、对等节点 Gossip 补洞、后台与按需页面物化、S3 持续快照备份、非破坏性旧版本 GC、CRC 静默坏块巡检，以及基于布尔仲裁集的无阻塞可逆成员变更。计算层调用方完全看不到上述状态机的展开，甚至在日常路径上不需要理解共识协议。这就是高深度模块带来的杠杆回报。</p>
+
+<h3 id="c-seam">2. 真实接缝（Real Seam）：双适配器验证的存算解耦位置</h3>
+
+<p>架构评审里有一条硬标准：只有一个适配器的接缝往往只是纸面假设，同时支撑两个差异显著的适配器，才能证明接缝划在真正自然的物理分界线上。SIGMOD '17 发表时，Aurora 展示的还只是 MySQL/InnoDB 这一套内核；到了 SIGMOD '18 第 3.1 节与致谢部分，同一套多租户分布式存储机队已经同时承接了两类截然不同的数据库内核适配器：</p>
+
+<ul>
+<li><strong>Aurora MySQL（InnoDB）</strong>：原地更新 B+Tree 页面、依赖物理闩锁与微事务（MTR）包裹跨页结构变更、通过独立回滚段（Undo）实现 MVCC 快照回退。</li>
+<li><strong>Aurora PostgreSQL</strong>：采用异地写入（Out-of-Place）元组版本、在记录头携带事务 ID 实现可见性判断，并通过定期 Vacuum 清理历史死元组。</li>
+</ul>
+
+<p>两套内核的事务模型、锁管理器、回滚机制与缓冲池策略大相径庭，但存储模块不需要理解 SQL、不需要感知事务隔离级别，也不需要参与死锁仲裁。只要内核能输出单调递增的重做日志流、标记结构原子边界（<code>CPL</code>）并汇报读点下界（<code>PGMRPL</code>），就能复用到同一套共享存储机队上。这条接缝经受住了双引擎适配器的实战检验。</p>
+
+<h3 id="c-deletion">3. 删除测试（The Deletion Test）：抽掉任意一项核心不变量会发生什么？</h3>
+
+<p>判断架构中的核心抽象是不是“为了设计而设计”的过度封装，最好的办法是做删除测试：试着把某个机制从系统里抽走，看复杂度是原地消失，还是瞬间反扑到所有调用方并破坏正确性。对 Aurora 而言，以下四根承重柱无一可删：</p>
+
+<div class="doc-table" tabindex="0" role="region" aria-label="Aurora 四大核心不变量的删除测试分析">
+<table>
+<thead>
+<tr>
+<th>被删除机制</th>
+<th>直接破损的正确性或成本边界</th>
+<th>复杂度反扑方向</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><code>CPL / VDL</code></strong>（只留 <code>VCL</code>）</td>
+<td>跨多数据页的 B+Tree 分裂 MTR 可能一半落入 <code>VCL</code>、另一半遗失在参差尾部；崩溃截断或只读副本回放会撞见半分裂的损坏索引树。</td>
+<td>要么迫使存储层理解引擎锁与跨页事务，要么退回全局 2PC 同步刷日志。</td>
+</tr>
+<tr>
+<td><strong><code>PGMRPL</code></strong>（全球最小读点水位）</td>
+<td>存储节点可能在慢查询或滞后只读副本仍在读旧版本时，提前合并并 GC 掉对应页面历史，导致副本快照读报错或读到未来状态。</td>
+<td>写节点与只读副本被迫建立同步屏障，或将长查询全数回退到写节点执行，破坏只读扩展模型。</td>
+</tr>
+<tr>
+<td><strong><code>Volume / Membership Epoch</code></strong></td>
+<td>崩溃切换或网络分区恢复后，假死旧主节点的在途写请求会污染新主日志；成员变更则需退回 Paxos/Raft 多轮协商或等待租约超时。</td>
+<td>10 秒级恢复承诺失效，热路径与成员变更路径重新引入阻塞停顿和长尾毛刺。</td>
+</tr>
+<tr>
+<td><strong><code>3 全量 + 3 尾部</code>异构仲裁集</strong></td>
+<td><code>AZ+1</code> 容错被迫以 6 份全量物化数据页落地，存储容量放大从约 <code>3x</code> 直接翻倍至 <code>6x</code>。</td>
+<td>云上存储定价丧失竞争力，或被迫退回 <code>2/3</code> 仲裁而丧失 <code>AZ+1</code> 耐久保证。</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="c-locality">4. 局部性与诚实的演进边界（Locality &amp; Honest Limitations）</h3>
+
+<p>任何把某条假设用到极致的深模块，都会在假设失效的边界处撞上硬墙。Aurora 的高局部性（将状态收敛在单一写实例内存中、把修复收敛在单个 10GB 保护组内）同样伴随四条清晰的物理限制与一条基准解读注记：</p>
+
+<ol>
+<li><strong>单写节点的 LSN 分配天花板</strong>：SIGMOD '18 第 2.1 节明确指出，由单写实例统一分配单调递增的卷 LSN，是规避分布式共识的根本前提。一旦业务写吞吐超出单台最大规格实例的 CPU 或网卡上限、必须迈向多写（Multi-Master）或跨分片分布式事务（类似 Spanner 的 Multi-Paxos 路线），单点无锁定序前提即刻瓦解，系统不得不重新引入跨节点写定序、分布式日志账本或冲突检测机制（作者在 SIGMOD '18 引言中也诚实点明了这一扩展代价）。</li>
+<li><strong>跨地域（Cross-Region）写入的物理光速墙</strong>：Aurora 的 <code>4/6</code> 写仲裁之所以能做到低延迟，依赖于同一 Region 内三个 AZ 之间毫秒级乃至亚毫秒级的低延迟互联。一旦试图把同步写仲裁拉跨洲际广域网，即便彻底免除 2PC/Paxos，单次往返的光速 RTT 也足以让同步提交延迟飙升数十倍，因此跨 Region 容灾仍不得不退回异步日志复制或接受跨洲同步写延迟。</li>
+<li><strong>存储节点与数据库内核重做格式的隐式耦合</strong>：虽然存储节点免于感知 SQL 与事务锁，但为了在后台与按需物化数据页，存储服务内部必须嵌入对应数据库引擎的日志应用器（理解 InnoDB 或 PostgreSQL 的物理页与重做记录格式）。这意味着每接入一种新引擎、或上游引擎修改底层物理页面与重做日志格式，存储层都必须同步升级适配，并非彻底的引擎无关黑盒。</li>
+<li><strong>缓冲池未命中时的同步网络读代价</strong>：写入和提交都能靠异步队列与独立提交线程把工作线程解放出来，但冷数据读未命中缓冲池时，工作线程依然要同步等待一次跨网络读取完整数据页的往返。尽管单分段记账路由与对冲读压平了长尾抖动，对于远超内存容量、随机点查极重的冷工作集，其单次页读延迟仍高于本地直连 NVMe SSD。</li>
+<li><strong>关于 SIGMOD '17 基准倍数的客观语境</strong>：SIGMOD '17 报告的 <code>35x</code> 写吞吐（30 分钟 SysBench，<code>r3.8xlarge</code>，<code>7.4 -&gt; 0.95 IOs/txn</code>）和 <code>67x</code> 100GB 写吞吐对比的基线，是挂载 30K 预置 IOPS EBS 卷并开启跨 AZ 同步块镜像（等效 <code>4/4</code> 同步写）的 MySQL 架构。这一对比真实刻画了云上高可用块存储镜像的写放大与尾延迟困境，但其倍率同时包含了“日志下推去写放大”与“摆脱 EBS 同步镜像停顿”两项叠加收益，不应脱离硬件与基线配置直接外推为相对本地高速 NVMe 单机 MySQL 的普适倍数。</li>
+</ol>
+
+<div class="aurora-callout">
+<p><strong>结语</strong>：回顾过去十年云原生关系型数据库的演进，从 AWS Aurora 到后续各大云厂商的存算分离数据库（PolarDB、AlloyDB、Neon 等），几乎都在反复印证这两篇 SIGMOD 论文奠定的核心判断：在云上，<strong>把写路径压缩为纯粹的追加日志流，把持久化与修复收进细粒度分段存储层，再用单调水位线与世代号取代热路径上的重型分布式共识</strong>，是在不放弃 ACID 事务与兼容主流关系生态前提下，性价比最高的架构切分点。</p>
+</div>
+
+</div>
+
+  </div>
+</article>
+
+        
+          <div id="footer-post-container">
+  <div id="footer-post">
+
+    <div id="nav-footer" style="display: none">
+      <ul>
+         
+          <li><a href="/">Home</a></li>
+         
+          <li><a href="/categories/technology">Technology</a></li>
+         
+          <li><a href="/categories/life">Life</a></li>
+         
+          <li><a href="/archives/">Archives</a></li>
+         
+          <li><a href="/tags/">Tags</a></li>
+         
+          <li><a href="/about">About</a></li>
+        
+      </ul>
+    </div>
+
+    <div id="toc-footer" style="display: none">
+      <ol class="toc"><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">1.</span> <span class="toc-text">第一篇：日志即数据库与高吞吐架构（SIGMOD &#39;17）</span></a></li><li class="toc-item toc-level-4"><a class="toc-link"><span class="toc-number">2.</span> <span class="toc-text">第二篇：规避分布式共识的读写、提交与成员变更（SIGMOD &#39;18）</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part1-sigmod17"><span class="toc-number"></span> <span class="toc-text">第一篇：[译] Amazon Aurora：高吞吐云原生关系型数据库的设计考量（SIGMOD 2017）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-abstract"><span class="toc-number"></span> <span class="toc-text">摘要与关键词</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec1"><span class="toc-number"></span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec2"><span class="toc-number"></span> <span class="toc-text">2. 云规模下的持久性</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-1"><span class="toc-number">1.</span> <span class="toc-text">2.1 复制与相关性故障</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-2"><span class="toc-number">2.</span> <span class="toc-text">2.2 分段存储</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec2-3"><span class="toc-number">3.</span> <span class="toc-text">2.3 弹性带来的运维优势</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec3"><span class="toc-number"></span> <span class="toc-text">3. 日志即数据库</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-1"><span class="toc-number">1.</span> <span class="toc-text">3.1 写放大的重负</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-2"><span class="toc-number">2.</span> <span class="toc-text">3.2 将 Redo 处理卸载至存储层</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec3-3"><span class="toc-number">3.</span> <span class="toc-text">3.3 存储服务的设计要点</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec4"><span class="toc-number"></span> <span class="toc-text">4. 日志滚滚向前</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-1"><span class="toc-number">1.</span> <span class="toc-text">4.1 方案概览：异步处理</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-2"><span class="toc-number">2.</span> <span class="toc-text">4.2 常规运行</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-1"><span class="toc-number">2.1.</span> <span class="toc-text">4.2.1 写入</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-2"><span class="toc-number">2.2.</span> <span class="toc-text">4.2.2 提交</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-3"><span class="toc-number">2.3.</span> <span class="toc-text">4.2.3 读取</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec4-2-4"><span class="toc-number">2.4.</span> <span class="toc-text">4.2.4 只读副本</span></a></li></ol></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec4-3"><span class="toc-number">3.</span> <span class="toc-text">4.3 崩溃恢复</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec5"><span class="toc-number"></span> <span class="toc-text">5. 全局架构拼图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec6"><span class="toc-number"></span> <span class="toc-text">6. 性能评测结果</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec6-1"><span class="toc-number">1.</span> <span class="toc-text">6.1 标准基准测试</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-1"><span class="toc-number">1.1.</span> <span class="toc-text">6.1.1 随实例规格线性扩展</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-2"><span class="toc-number">1.2.</span> <span class="toc-text">6.1.2 不同数据规模下的吞吐量</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-3"><span class="toc-number">1.3.</span> <span class="toc-text">6.1.3 随用户连接数扩展</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-4"><span class="toc-number">1.4.</span> <span class="toc-text">6.1.4 只读副本扩展与延迟</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-1-5"><span class="toc-number">1.5.</span> <span class="toc-text">6.1.5 热点行争用场景下的吞吐量</span></a></li></ol></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec6-2"><span class="toc-number">2.</span> <span class="toc-text">6.2 真实客户生产负载</span></a><ol class="toc-child"><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-1"><span class="toc-number">2.1.</span> <span class="toc-text">6.2.1 应用响应时间</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-2"><span class="toc-number">2.2.</span> <span class="toc-text">6.2.2 语句延迟</span></a></li><li class="toc-item toc-level-5"><a class="toc-link" href="#p1-sec6-2-3"><span class="toc-number">2.3.</span> <span class="toc-text">6.2.3 多只读副本场景下的复制延迟</span></a></li></ol></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec7"><span class="toc-number"></span> <span class="toc-text">7. 生产运营经验与教训</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-1"><span class="toc-number">1.</span> <span class="toc-text">7.1 多租户与数据库整合</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-2"><span class="toc-number">2.</span> <span class="toc-text">7.2 高并发弹性伸缩负载</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-3"><span class="toc-number">3.</span> <span class="toc-text">7.3 Schema 在线演化</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p1-sec7-4"><span class="toc-number">4.</span> <span class="toc-text">7.4 高可用与零停机热补丁（ZDP）</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec8"><span class="toc-number"></span> <span class="toc-text">8. 相关工作</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec9"><span class="toc-number"></span> <span class="toc-text">9. 结论</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec10"><span class="toc-number"></span> <span class="toc-text">10. 致谢</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p1-sec11"><span class="toc-number"></span> <span class="toc-text">11. 参考文献</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part2-sigmod18"><span class="toc-number"></span> <span class="toc-text">第二篇：[译] Amazon Aurora：如何在 I&#x2F;O、事务提交与成员变更中规避分布式共识（SIGMOD 2018）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec1"><span class="toc-number"></span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec2"><span class="toc-number"></span> <span class="toc-text">2. 让写入高效执行</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-1"><span class="toc-number">1.</span> <span class="toc-text">2.1 Aurora 系统架构</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-2"><span class="toc-number">2.</span> <span class="toc-text">2.2 Aurora 中的写入</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-3"><span class="toc-number">3.</span> <span class="toc-text">2.3 存储一致性点与事务提交</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec2-4"><span class="toc-number">4.</span> <span class="toc-text">2.4 Aurora 中的崩溃恢复</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec3"><span class="toc-number"></span> <span class="toc-text">3. 让读取高效执行</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-1"><span class="toc-number">1.</span> <span class="toc-text">3.1 规避仲裁读</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-2"><span class="toc-number">2.</span> <span class="toc-text">3.2 利用只读副本扩展读吞吐</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-3"><span class="toc-number">3.</span> <span class="toc-text">3.3 Aurora 只读副本中的结构一致性</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec3-4"><span class="toc-number">4.</span> <span class="toc-text">3.4 Aurora 只读副本中的快照隔离与读视图锚点</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec4"><span class="toc-number"></span> <span class="toc-text">4. 故障处理与仲裁成员变更</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec4-1"><span class="toc-number">1.</span> <span class="toc-text">4.1 基于仲裁集变更成员</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-sec4-2"><span class="toc-number">2.</span> <span class="toc-text">4.2 利用异构仲裁集降低成本</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec5"><span class="toc-number"></span> <span class="toc-text">5. 相关工作</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#p2-sec6"><span class="toc-number"></span> <span class="toc-text">6. 结论</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-ack"><span class="toc-number">1.</span> <span class="toc-text">致谢</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#p2-refs"><span class="toc-number">2.</span> <span class="toc-text">参考文献</span></a></li></ol></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#part3-commentary"><span class="toc-number"></span> <span class="toc-text">译后评注：深模块与接缝四把标尺下的 Aurora 架构得失与演进边界</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#c-depth"><span class="toc-number"></span> <span class="toc-text">1. 深度与杠杆（Depth &amp; Leverage）：把整套分布式容错压缩进“重做日志 + 读点”窄接口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-seam"><span class="toc-number"></span> <span class="toc-text">2. 真实接缝（Real Seam）：双适配器验证的存算解耦位置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-deletion"><span class="toc-number"></span> <span class="toc-text">3. 删除测试（The Deletion Test）：抽掉任意一项核心不变量会发生什么？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#c-locality"><span class="toc-number"></span> <span class="toc-text">4. 局部性与诚实的演进边界（Locality &amp; Honest Limitations）</span></a>
+    </div>
+
+    <div id="share-footer" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&text=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&is_video=false&description=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）&body=Check out this article: https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&title=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&name=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）&description=&lt;style&gt;
+body:has(.aurora-translation) #header-post #toc .toc-level-2::before,
+body:has(.aurora-translation) #toc-footer .toc-level-2::before { display: none; }
+.aurora-translation {
+  --paper: #FAF9F6;
+  --paper-2: #F2F1ED;
+  --border: #E5E2DC;
+  --ink: #1f2328;
+  --muted: #5c5850;
+  --accent: #b84a1b;
+  --link: #1c4fa0;
+  font-size: 16px;
+  line-height: 1.9;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+.aurora-translation h2 {
+  margin-top: 2.85rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 84px;
+}
+.aurora-translation h3 {
+  margin-top: 2.05rem;
+  scroll-margin-top: 84px;
+}
+.aurora-translation h4 {
+  margin-top: 1.5rem;
+  scroll-margin-top: 84px;
+}
+.aurora-translation p { margin: 1rem 0; }
+.aurora-translation ul,
+.aurora-translation ol { margin: .8rem 0 1.15rem; padding-left: 1.5rem; }
+.aurora-translation li { margin: .35rem 0; }
+.aurora-translation :not(pre) &gt; code {
+  background: var(--paper-2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: .88em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.aurora-translation .aurora-intro-box,
+.aurora-translation .aurora-note {
+  margin: 1.35rem 0 1.7rem;
+  padding: 1.05rem 1.25rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-left: 3px solid #58758A;
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-intro-box p,
+.aurora-translation .aurora-note p { margin: .45rem 0; }
+.aurora-translation .aurora-callout {
+  margin: 1.35rem 0 1.7rem;
+  padding: 1rem 1.25rem;
+  background: var(--paper-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-callout p { margin: .4rem 0; }
+.aurora-translation .paper-source {
+  margin: 1.15rem 0 1.6rem;
+  padding: .95rem 1.2rem;
+  background: var(--paper-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--link);
+  border-radius: 4px;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: #36342f;
+}
+.aurora-translation .paper-source p { margin: .3rem 0; }
+.aurora-translation .aurora-abstract {
+  margin: 1.25rem 0 1.6rem;
+  padding: 1rem 1.25rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  line-height: 1.85;
+}
+.aurora-translation .aurora-abstract p { margin: .4rem 0; }
+.aurora-translation .aurora-toc {
+  margin: 1.6rem 0 2.2rem;
+  padding: 1.1rem 1.3rem;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .aurora-toc-title {
+  margin: 0 0 .7rem;
+  font-weight: 700;
+  color: #2b4458;
+  font-size: 15.5px;
+}
+.aurora-translation .aurora-toc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 2rem;
+}
+.aurora-translation .aurora-toc-col h4 {
+  margin: 0 0 .45rem;
+  font-size: 14.5px;
+  color: #1f2328;
+}
+.aurora-translation .aurora-toc-col ol {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.8;
+  font-size: 14.2px;
+}
+.aurora-translation .aurora-toc-col li { margin: .2rem 0; }
+.aurora-translation .aurora-toc-footer {
+  margin-top: .85rem;
+  padding-top: .65rem;
+  border-top: 1px dashed var(--border);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.aurora-translation .doc-table {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+}
+article.post .aurora-translation .doc-table &gt; table,
+.aurora-translation .doc-table &gt; table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  max-width: none;
+  min-width: 680px;
+  font-size: 14px;
+  line-height: 1.72;
+  background: #ffffff;
+}
+.aurora-translation th {
+  background: var(--paper-2);
+  color: #2b4458;
+  text-align: left;
+  font-weight: 600;
+}
+.aurora-translation th,
+.aurora-translation td {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+.aurora-translation tbody tr:nth-child(even) { background: var(--paper); }
+.aurora-translation .blog-diagram,
+.aurora-translation .aurora-figure {
+  margin: 1.9rem 0;
+}
+.aurora-translation .blog-diagram-scroll {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .blog-diagram img,
+.aurora-translation .aurora-figure img {
+  display: block;
+  width: 100%;
+  min-width: 880px;
+  max-width: none;
+  height: auto;
+  margin: 0;
+}
+.aurora-translation .blog-diagram-scroll:focus-visible {
+  outline: 1px solid #58758A;
+  outline-offset: 4px;
+}
+.aurora-translation figcaption {
+  font-size: 13.2px;
+  color: var(--muted);
+  margin-top: .65rem;
+  line-height: 1.72;
+}
+.aurora-translation .aurora-refs {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #3f3c36;
+  padding-left: 0;
+  list-style: none;
+}
+.aurora-translation .aurora-refs li {
+  margin: .45rem 0;
+  padding-left: 2.3rem;
+  text-indent: -2.3rem;
+}
+.aurora-translation .commentary-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  margin: 1.2rem 0 1.6rem;
+}
+@media (max-width: 760px) {
+  .aurora-translation { font-size: 15px; }
+  .aurora-translation .aurora-toc-grid { grid-template-columns: 1fr; }
+  .aurora-translation .blog-diagram img,
+  .aurora-translation .aurora-figure img { min-width: 0; }
+  article.post .aurora-translation .doc-table &gt; table,
+  .aurora-translation .doc-table &gt; table { min-width: 0; font-size: 13px; }
+}
+@media print {
+  .aurora-translation .blog-diagram img,
+  .aurora-translation .aurora-figure img,
+  article.post .aurora-translation .doc-table &gt; table,
+  .aurora-translation .doc-table &gt; table { min-width: 0; }
+}
+.aurora-translation .tbl-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+}
+article.post .aurora-translation .tbl-wrap &gt; table,
+.aurora-translation .tbl-wrap &gt; table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  max-width: none;
+  min-width: 640px;
+  font-size: 14px;
+  line-height: 1.72;
+  background: #ffffff;
+}
+.aurora-translation .aurora-diagram-scroll {
+  position: relative;
+  overflow-x: auto;
+  max-width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.aurora-translation .translator-note {
+  margin: 1.15rem 0 1.45rem;
+  padding: .85rem 1.15rem;
+  background: var(--paper-2);
+  border-left: 3px solid #58758A;
+  border-radius: 4px;
+  font-size: 14.5px;
+  line-height: 1.8;
+  color: #3a3732;
+}
+&lt;/style&gt;
+
+&lt;div class=&#34;post-body aurora-translation&#34;&gt;
+
+&lt;div class=&#34;aurora-intro-box&#34;&gt;
+&lt;p&gt;&lt;strong&gt;译者导读：贯穿两篇 SIGMOD 经典论文的同一道物理命题&lt;/strong&gt;&lt;/p&gt;
+&lt;p&gt;把 Amazon Aurora 连续发表在 SIGMOD 2017 与 SIGMOD 2018 的两篇论文放在一起通读，最容易看清云原生关系型数据库的底层转折点。两篇文章讨论的并不是两套彼此孤立的技巧，而是同一道物理约束的正反两面：当 OLTP 数据库在公有云上将计算与存储解耦、并将数据多副本分散到多可用区（AZ）的共享存储集群后，系统主瓶颈不再是单机 CPU 或本地磁盘，而是&lt;strong&gt;计算层与存储层之间的网络 I/O（包速率 PPS、带宽、写放大）以及大规模分布式节点上的长尾抖动&lt;/strong&gt;。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第一篇（SIGMOD &#39;17）正面击穿写入放大与相关性故障&lt;/strong&gt;：传统镜像主备 MySQL 不仅在网络上重复传输重做日志、二进制日志、脏数据页、双写缓冲区与元数据文件，还被迫串联多跳同步写入（等效于脆弱的 &lt;code&gt;4/4&lt;/code&gt; 写仲裁）。Aurora 提出 &lt;em&gt;The Log is the Database&lt;/em&gt;（日志即数据库），把重做日志应用、数据页物化、垃圾回收与 S3 持续备份整体下推到多租户分布式存储服务，网络上只传增量重做日志；在容错模型上，面向机队级的背景故障噪声叠加单可用区整体宕机（&lt;code&gt;AZ+1&lt;/code&gt; 故障），将卷切分为 10GB 分段并跨 3 个 AZ 复制 6 份（&lt;code&gt;V=6, Vw=4, Vr=3&lt;/code&gt;），把 10GB 分段修复窗口压短到 10 秒级。在 &lt;code&gt;r3.8xlarge&lt;/code&gt; 的 30 分钟 SysBench 写负载实测中，Aurora 将计算节点每事务网络 I/O 从 &lt;code&gt;7.4&lt;/code&gt; 降至 &lt;code&gt;0.95&lt;/code&gt;，吞吐达到镜像 MySQL 的 &lt;code&gt;35&lt;/code&gt; 倍（&lt;code&gt;2737.8 万&lt;/code&gt; 对 &lt;code&gt;78 万&lt;/code&gt; 事务）。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第二篇（SIGMOD &#39;18）进一步回答“为何分布式仲裁存储不必付出共识协议的代价”&lt;/strong&gt;：多数基于仲裁集的分布式存储习惯引入两阶段提交（2PC）、Paxos 或 Raft 来处理提交、读取与成员变更，代价是多轮网络往返、写路径停顿和成员变更时的 I/O 冻结。Aurora 利用“单写节点分配全局单调递增 LSN”这一核心不变量，在正常路径上仅靠本地可观测状态推进一致性点（&lt;code&gt;SCL -&amp;gt; PGCL -&amp;gt; VCL -&amp;gt; VDL&lt;/code&gt;）与异步提交线程（&lt;code&gt;SCN &amp;lt;= VCL&lt;/code&gt;），并在读取端结合记账路由与低延迟对冲读绕开仲裁读、在只读副本端以微事务（MTR）原子应用和保护组最小读点 LSN（&lt;code&gt;PGMRPL&lt;/code&gt;）维持结构一致性与快照隔离。崩溃恢复时再用卷世代号（Volume Epoch）直接“换门锁”隔离旧主节点而不必等待租约过期；成员变更时借助布尔仲裁集组合与成员世代号（Membership Epoch）实现无阻塞、可逆的平滑过渡；最后更用 &lt;code&gt;3 全量分段 + 3 尾部分段&lt;/code&gt; 的异构仲裁集，在不牺牲 &lt;code&gt;AZ+1&lt;/code&gt; 容错的前提下，把 6 副本的存储空间成本拉回接近 3 副本。&lt;/p&gt;
+&lt;p&gt;为保留两篇论文的全部工程细节与论证脉络，本文对两篇原文做&lt;strong&gt;全文逐段忠实汉化&lt;/strong&gt;，重绘了 5 张高精度架构与协议矢量图，并在文末附上基于“深模块与接缝”四把标尺的架构评注，拆解 Aurora 的设计杠杆与客观演进边界。&lt;/p&gt;
+&lt;/div&gt;
+
+&lt;div class=&#34;doc-table&#34; tabindex=&#34;0&#34; role=&#34;region&#34; aria-label=&#34;Amazon Aurora SIGMOD 2017 与 2018 双篇论文元信息对照&#34;&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;篇目&lt;/th&gt;
+&lt;th&gt;论文题目与作者&lt;/th&gt;
+&lt;th&gt;会议与 DOI&lt;/th&gt;
+&lt;th&gt;核心议题与关键机制&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;&lt;strong&gt;第一篇&lt;/strong&gt;&lt;/td&gt;
+&lt;td&gt;&lt;em&gt;Amazon Aurora: Design Considerations for High Throughput Cloud-Native Relational Databases&lt;/em&gt;&lt;br&gt;Alexandre Verbitski, Anurag Gupta, Debanjan Saha, Murali Brahmadesam, Kamal Gupta, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvili, Xiaofeng Bao (AWS)&lt;/td&gt;
+&lt;td&gt;SIGMOD &#39;17, pp. 1041–1052&lt;br&gt;&lt;a href=&#34;https://doi.org/10.1145/3035918.3056101&#34;&gt;10.1145/3035918.3056101&lt;/a&gt;&lt;/td&gt;
+&lt;td&gt;云原生存储计算分离、&lt;code&gt;AZ+1&lt;/code&gt; 容错与 &lt;code&gt;V=6/Vw=4/Vr=3&lt;/code&gt; 仲裁、10GB 分段与保护组、日志即数据库、异步一致性点（&lt;code&gt;VCL/CPL/VDL/SCL/PGMRPL&lt;/code&gt;）、SysBench/TPC-C 与生产客户基准、零停机热补丁（ZDP）与在线 DDL&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;&lt;strong&gt;第二篇&lt;/strong&gt;&lt;/td&gt;
+&lt;td&gt;&lt;em&gt;Amazon Aurora: On Avoiding Distributed Consensus for I/Os, Commits, and Membership Changes&lt;/em&gt;&lt;br&gt;Alexandre Verbitski, Anurag Gupta, Debanjan Saha, James Corey, Kamal Gupta, Murali Brahmadesam, Raman Mittal, Sailesh Krishnamurthy, Sandor Maurice, Tengiz Kharatishvilli, Xiaofeng Bao (AWS)&lt;/td&gt;
+&lt;td&gt;SIGMOD &#39;18, pp. 789–796&lt;br&gt;&lt;a href=&#34;https://doi.org/10.1145/3183713.3196937&#34;&gt;10.1145/3183713.3196937&lt;/a&gt;&lt;/td&gt;
+&lt;td&gt;三重反向链表与无抖动攒批、无共识推进 &lt;code&gt;SCL/PGCL/VCL&lt;/code&gt; 与独立提交线程、崩溃参差尾部截断与卷世代号换锁、免仲裁单分段读与对冲读、只读副本三项不变量与快照锚点、布尔仲裁集无阻塞可逆成员变更、&lt;code&gt;3 全量 + 3 尾部&lt;/code&gt;异构降本&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/amazon-aurora-cloud-native-database/&t=[译] Amazon Aurora 双篇合璧：日志即数据库（SIGMOD &#39;17）与无分布式共识的读写、提交及成员变更（SIGMOD &#39;18）"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+
+    <div id="actions-footer">
+        
+        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+        
+        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
+        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
+        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
+        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
+    </div>
+
+  </div>
+</div>
+
+        
+        <footer id="footer">
+  <div class="footer-left">
+    Copyright &copy;
+    
+    
+    2017-2027
+    duanmeng
+  </div>
+  <div class="footer-right">
+    <nav>
+      <ul>
+        <!--
+       --><li><a href="/">Home</a></li><!--
+     --><!--
+       --><li><a href="/categories/technology">Technology</a></li><!--
+     --><!--
+       --><li><a href="/categories/life">Life</a></li><!--
+     --><!--
+       --><li><a href="/archives/">Archives</a></li><!--
+     --><!--
+       --><li><a href="/tags/">Tags</a></li><!--
+     --><!--
+       --><li><a href="/about">About</a></li><!--
+     -->
+      </ul>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <!-- styles -->
+
+
+ 
+  <link
+    rel="preload"
+    href="/lib/font-awesome/css/all.min.css"
+    as="style"
+    onload="this.onload=null;this.rel='stylesheet'"
+  />
+  <noscript
+    ><link
+      rel="stylesheet"
+      href="/lib/font-awesome/css/all.min.css"
+  /></noscript>
+
+
+
+  
+    <script defer src="/lib/mermaid/mermaid.min.js"></script>
+  
+  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
+  <script defer src="/js/mermaid-init.js"></script>
+
+
+    <!-- jquery -->
+ 
+  
+<script src="/lib/jquery/jquery.min.js"></script>
+
+
+
+
+
+<!-- clipboard -->
+
+   
+    
+<script src="/lib/clipboard/clipboard.min.js"></script>
+
+  
+  <script type="text/javascript">
+  $(function() {
+    // copy-btn HTML
+    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
+    btn += '<i class="far fa-clone"></i>';
+    btn += '</span>'; 
+    // mount it!
+    $(".highlight table").before(btn);
+    var clip = new ClipboardJS('.btn-copy', {
+      text: function(trigger) {
+        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
+      }
+    });
+    clip.on('success', function(e) {
+      e.trigger.setAttribute('aria-label', "Copied!");
+      e.clearSelection();
+    })
+  })
+  </script>
+
+
+<script src="/js/main.js"></script>
+
+<!-- search -->
+
+<!-- Google Analytics -->
+
+<!-- Baidu Analytics -->
+
+<!-- Cloudflare Analytics -->
+
+<!-- Umami Analytics -->
+
+<!-- Disqus Comments -->
+
+<!-- utterances Comments -->
+
+</body>
+</html>

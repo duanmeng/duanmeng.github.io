@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang=en>
+<head>
+    <!-- so meta -->
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="HandheldFriendly" content="True">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+    <meta name="description" content="body:has(.paper-translation) #header-post #toc .toc-level-2::before, body:has(.paper-translation) #toc-footer .toc-level-2::before { display:none; } .paper-translation .paper-meta { padding:1rem 1.25">
+<meta property="og:type" content="article">
+<meta property="og:title" content="[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）">
+<meta property="og:url" content="https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/index.html">
+<meta property="og:site_name" content="Macduan Notes">
+<meta property="og:description" content="body:has(.paper-translation) #header-post #toc .toc-level-2::before, body:has(.paper-translation) #toc-footer .toc-level-2::before { display:none; } .paper-translation .paper-meta { padding:1rem 1.25">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-data-pipeline-old-dog/01-pretraining-pipeline-overview.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-data-pipeline-old-dog/02-cross-dc-predictive-replication.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-data-pipeline-old-dog/03-proactive-hotspot-replication.svg">
+<meta property="og:image" content="https://duanmeng.github.io/images/llm-pretraining-data-pipeline-old-dog/04-storage-side-transform-offload.svg">
+<meta property="article:published_time" content="2027-01-02T13:30:00.000Z">
+<meta property="article:modified_time" content="2027-01-01T16:00:00.000Z">
+<meta property="article:author" content="duanmeng">
+<meta property="article:tag" content="Storage">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="Pre-training">
+<meta property="article:tag" content="HDFS">
+<meta property="article:tag" content="DataPipeline">
+<meta property="article:tag" content="OSDI">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://duanmeng.github.io/images/llm-pretraining-data-pipeline-old-dog/01-pretraining-pipeline-overview.svg">
+    
+    
+      
+        
+          <link rel="shortcut icon" href="/images/favicon.ico">
+        
+      
+      
+        
+          <link rel="icon" type="image/png" href="/images/favicon-192x192.png" sizes="192x192">
+        
+      
+      
+        
+          <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+        
+      
+    
+    <!-- title -->
+    <title>[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）</title>
+    <!-- styles -->
+    
+<link rel="stylesheet" href="/css/style.css">
+
+    <!-- persian styles -->
+    
+    <!-- rss -->
+    
+    
+	<!-- mathjax -->
+	
+<meta name="generator" content="Hexo 6.3.0"></head>
+
+<body class="max-width mx-auto px3 ltr theme-whiteboard">
+    
+      <div id="header-post">
+  <a id="menu-icon" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="menu-icon-tablet" href="#" aria-label="Menu"><i class="fas fa-bars fa-lg"></i></a>
+  <a id="top-icon-tablet" href="#" aria-label="Top" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');" style="display:none;"><i class="fas fa-chevron-up fa-lg"></i></a>
+  <span id="menu">
+    
+    <span id="actions">
+      <ul>
+        
+        
+        <li><a class="icon" aria-label="Next post" href="/2027/01/02/amazon-aurora-cloud-native-database/"><i class="fas fa-chevron-right" aria-hidden="true" onmouseover="$('#i-next').toggle();" onmouseout="$('#i-next').toggle();"></i></a></li>
+        
+        <li><a class="icon" aria-label="Back to top" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up" aria-hidden="true" onmouseover="$('#i-top').toggle();" onmouseout="$('#i-top').toggle();"></i></a></li>
+        <li><a class="icon" aria-label="Share post" href="#"><i class="fas fa-share-alt" aria-hidden="true" onmouseover="$('#i-share').toggle();" onmouseout="$('#i-share').toggle();" onclick="$('#share').toggle();return false;"></i></a></li>
+      </ul>
+      <span id="i-prev" class="info" style="display:none;">Previous post</span>
+      <span id="i-next" class="info" style="display:none;">Next post</span>
+      <span id="i-top" class="info" style="display:none;">Back to top</span>
+      <span id="i-share" class="info" style="display:none;">Share post</span>
+    </span>
+    <br/>
+    <div id="share" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/"><i class="fab fa-facebook " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&text=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-twitter " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-linkedin " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&is_video=false&description=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-pinterest " aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）&body=Check out this article: https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/"><i class="fas fa-envelope " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-get-pocket " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-reddit " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-stumbleupon " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-digg " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&name=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）&description=&lt;style&gt;
+body:has(.paper-translation) #header-post #toc .toc-level-2::before,
+body:has(.paper-translation) #toc-footer .toc-level-2::before { display:none; }
+.paper-translation .paper-meta { padding:1rem 1.25rem; background:#F2F1ED; border-left:2px solid #58758A; margin:1.25rem 0 1.75rem; font-size:14px; line-height:1.75; }
+.paper-translation .paper-meta p { margin:.35rem 0; }
+.paper-translation .paper-meta p:first-child { margin-top:0; }
+.paper-translation .paper-meta p:last-child { margin-bottom:0; }
+.paper-translation .paper-figure { margin:2rem 0; }
+.paper-translation .paper-diagram-scroll { max-width:100%; overflow-x:auto; }
+.paper-translation .paper-diagram-scroll img { display:block; width:100%; min-width:960px; max-width:none; height:auto; }
+.paper-translation .paper-diagram-scroll:focus-visible { outline:1px solid #58758A; outline-offset:4px; }
+.paper-translation figcaption { margin-top:.65rem; color:#706B63; font-size:13px; line-height:1.7; }
+.paper-translation .tbl-wrap { max-width:100%; overflow-x:auto; margin:1.5rem 0; }
+article.post .paper-translation .tbl-wrap &gt; table { display:table; width:100%; min-width:640px; max-width:none; border-collapse:collapse; }
+.paper-translation .tbl-caption { font-size:13px; color:#706B63; margin-bottom:.5rem; font-weight:600; }
+.paper-translation .tbl-footnote { font-size:12.5px; color:#706B63; margin-top:.45rem; }
+.paper-translation .paper-formula { margin:1.25rem 0; padding:.85rem 1.2rem; background:#F8F7F4; border:1px solid #E5E2DC; border-radius:4px; font-family:&#39;SF Mono&#39;,&#39;Menlo&#39;,monospace; font-size:14px; text-align:center; overflow-x:auto; }
+.paper-translation .paper-note { padding:1.1rem 1.35rem; background:#F2F1ED; border-left:2px solid #B6A088; margin:1.5rem 0; }
+.paper-translation .paper-note &gt; p:first-child { margin-top:0; }
+.paper-translation .paper-note &gt; p:last-child { margin-bottom:0; }
+.paper-translation .paper-refs { font-size:13px; line-height:1.7; color:#5A5650; }
+.paper-translation .paper-refs ol { padding-left:1.5rem; }
+.paper-translation .paper-refs li { margin:.25rem 0; }
+.paper-translation .paper-toc { margin:1.6rem 0 2.1rem; padding:1rem 1.25rem; background:#FAF7F1; border:1px solid #E5E2DC; border-radius:6px; }
+.paper-translation .paper-toc-title { margin:0 0 .55rem; font-weight:600; color:#3A5468; font-size:.95rem; }
+.paper-translation .paper-toc ol { margin:0; padding-left:1.1rem; columns:2; column-gap:2.2rem; line-height:1.85; }
+.paper-translation .paper-toc li { break-inside:avoid; list-style:none; margin:.25rem 0; font-size:14.5px; }
+@media (max-width:720px) { .paper-translation .paper-toc ol { columns:1; } }
+@media print { .paper-translation .paper-diagram-scroll img { min-width:0; } }
+&lt;/style&gt;
+
+&lt;div class=&#34;post-body paper-translation&#34;&gt;
+
+&lt;div class=&#34;paper-meta&#34;&gt;
+&lt;p&gt;&lt;strong&gt;原文标题：&lt;/strong&gt;&lt;em&gt;Teaching The Old Dog New Tricks: Building Efficient Data Pipelines for Large-Scale LLM Pre-training (Operational Systems)&lt;/em&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;会议与奖项：&lt;/strong&gt;第 20 届 USENIX 操作系统设计与实现研讨会（OSDI &#39;26），Jay Lepreau 最佳论文奖（2026 年 7 月 13–15 日，美国西雅图，论文集第 349–365 页，ISBN 978-1-939133-55-7）&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;作者与机构：&lt;/strong&gt;Luofan Chen&lt;sup&gt;1,2*†&lt;/sup&gt;、Chenhan Wang&lt;sup&gt;1,2*†&lt;/sup&gt;、Weidong Zhang&lt;sup&gt;2‡&lt;/sup&gt;、Jinxin Chi&lt;sup&gt;2&lt;/sup&gt;、Hequan Zhang&lt;sup&gt;2&lt;/sup&gt;、Zanbo Wang&lt;sup&gt;2&lt;/sup&gt;、Chenyuan Wang&lt;sup&gt;2&lt;/sup&gt;、Lishu Luo&lt;sup&gt;2&lt;/sup&gt;、Sijin Wu&lt;sup&gt;2&lt;/sup&gt;、Junqi Hu&lt;sup&gt;2&lt;/sup&gt;、Jun Wang&lt;sup&gt;2&lt;/sup&gt;、Cheng Chen&lt;sup&gt;2&lt;/sup&gt;、Lixin Huang&lt;sup&gt;3&lt;/sup&gt;、Liyang Zhao&lt;sup&gt;3&lt;/sup&gt;、Yong Tian&lt;sup&gt;3&lt;/sup&gt;、Jun Guo&lt;sup&gt;3&lt;/sup&gt;、Youhui Bai&lt;sup&gt;1‡&lt;/sup&gt;、Wencong Xiao&lt;sup&gt;2&lt;/sup&gt;、Kang Chen&lt;sup&gt;4&lt;/sup&gt;、Cheng Li&lt;sup&gt;1,5&lt;/sup&gt;（&lt;sup&gt;1&lt;/sup&gt;中国科学技术大学；&lt;sup&gt;2&lt;/sup&gt;ByteDance Seed；&lt;sup&gt;3&lt;/sup&gt;字节跳动；&lt;sup&gt;4&lt;/sup&gt;清华大学；&lt;sup&gt;5&lt;/sup&gt;合肥综合性国家科学中心人工智能研究院；&lt;sup&gt;*&lt;/sup&gt;共同第一作者，&lt;sup&gt;†&lt;/sup&gt;在 ByteDance Seed 实习期间完成，&lt;sup&gt;‡&lt;/sup&gt;通信作者）&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;官方来源：&lt;/strong&gt;&lt;a href=&#34;https://www.usenix.org/conference/osdi26/presentation/chen-luofan&#34;&gt;USENIX OSDI &#39;26 会议页面&lt;/a&gt; · &lt;a href=&#34;https://www.usenix.org/system/files/osdi26-chen-luofan.pdf&#34;&gt;官方开放获取 PDF（pp. 349–365）&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;翻译说明：&lt;/strong&gt;本文为原文全节完整中文译文，保留全部章节结构、实验数据、统计表格与公式；四张核心架构与机制图基于论文图件与定量数据重绘为语义化矢量 SVG，文末另附独立的&lt;a href=&#34;#translator-commentary&#34;&gt;译后评注&lt;/a&gt;。&lt;/p&gt;
+&lt;/div&gt;"><i class="fab fa-tumblr " aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&t=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-hacker-news " aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+    <div id="toc">
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#abstract"><span class="toc-number">1.</span> <span class="toc-text">摘要</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec1-introduction"><span class="toc-number">2.</span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec2-background"><span class="toc-number">3.</span> <span class="toc-text">2. 背景与动机</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-1-pipeline"><span class="toc-number">3.1.</span> <span class="toc-text">2.1 预训练数据流水线</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-2-data"><span class="toc-number">3.2.</span> <span class="toc-text">2.2 预训练中的数据</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#sec2-2-1-traces"><span class="toc-number">3.2.1.</span> <span class="toc-text">2.2.1 轨迹数据采集</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#sec2-2-2-datatypes"><span class="toc-number">3.2.2.</span> <span class="toc-text">2.2.2 数据类型与访问特征</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-3-challenges"><span class="toc-number">3.3.</span> <span class="toc-text">2.3 新兴存储挑战</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec3-cross-dc"><span class="toc-number">4.</span> <span class="toc-text">3. 跨数据中心伴随评测</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-1-workflow"><span class="toc-number">4.1.</span> <span class="toc-text">3.1 伴随评测工作流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-2-bottlenecks"><span class="toc-number">4.2.</span> <span class="toc-text">3.2 检查点合并瓶颈</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-3-optimization"><span class="toc-number">4.3.</span> <span class="toc-text">3.3 训练感知的 I&#x2F;O 优化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-4-eval"><span class="toc-number">4.4.</span> <span class="toc-text">3.4 评测结果</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-5-future"><span class="toc-number">4.5.</span> <span class="toc-text">3.5 未来方向</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec4-init-storm"><span class="toc-number">5.</span> <span class="toc-text">4. 初始化 I&#x2F;O 风暴</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-1-bottleneck"><span class="toc-number">5.1.</span> <span class="toc-text">4.1 同步加载瓶颈</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-2-anatomy"><span class="toc-number">5.2.</span> <span class="toc-text">4.2 I&#x2F;O 风暴解剖</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-3-proactive"><span class="toc-number">5.3.</span> <span class="toc-text">4.3 主动热点预测</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-4-eval"><span class="toc-number">5.4.</span> <span class="toc-text">4.4 评测与讨论</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-5-future"><span class="toc-number">5.5.</span> <span class="toc-text">4.5 未来方向</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec5-transform-wall"><span class="toc-number">6.</span> <span class="toc-text">5. 多模态大模型变换墙</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-1-deterministic-loader"><span class="toc-number">6.1.</span> <span class="toc-text">5.1 确定性数据加载器</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-2-stalls"><span class="toc-number">6.2.</span> <span class="toc-text">5.2 变换停顿</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-3-offload"><span class="toc-number">6.3.</span> <span class="toc-text">5.3 存储侧变换卸载</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-4-eval"><span class="toc-number">6.4.</span> <span class="toc-text">5.4 评测结果</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-5-future"><span class="toc-number">6.5.</span> <span class="toc-text">5.5 未来方向</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec6-what-if"><span class="toc-number">7.</span> <span class="toc-text">6. 架构替代方案探讨：What If?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-q1"><span class="toc-number">7.1.</span> <span class="toc-text">Q1：如果用点对点（P2P）分发来加载模型检查点会怎样？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-q2"><span class="toc-number">7.2.</span> <span class="toc-text">Q2：如果部署独立的样本变换集群替代存储侧处理会怎样？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-q3"><span class="toc-number">7.3.</span> <span class="toc-text">Q3：如果从 HDFS 迁移到专用 AI 原生存储系统会怎样？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec7-related-work"><span class="toc-number">8.</span> <span class="toc-text">7. 相关工作</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec8-conclusion"><span class="toc-number">9.</span> <span class="toc-text">8. 结论</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#acknowledgments"><span class="toc-number">10.</span> <span class="toc-text">致谢</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#translator-commentary"><span class="toc-number">11.</span> <span class="toc-text">译后评注：深模块与接缝视角下的大规模预训练数据底座取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">12.</span> <span class="toc-text">参考文献（原文编号索引）</span></a></li></ol>
+    </div>
+  </span>
+</div>
+
+      
+        <nav class="post-side-nav" aria-label="Site navigation">
+  <ul>
+    
+      <li><a href="/">Home</a></li>
+    
+      <li><a href="/categories/technology">Technology</a></li>
+    
+      <li><a href="/categories/life">Life</a></li>
+    
+      <li><a href="/archives/">Archives</a></li>
+    
+      <li><a href="/tags/">Tags</a></li>
+    
+      <li><a href="/about">About</a></li>
+    
+  </ul>
+</nav>
+
+      
+    
+    <div class="content index py4">
+        
+          <header class="post-site-header">
+  <a class="site-name" href="/">Macduan Notes</a>
+  <nav aria-label="Menu">
+    <ul>
+      
+        <li><a href="/">Home</a></li>
+      
+        <li><a href="/categories/technology">Technology</a></li>
+      
+        <li><a href="/categories/life">Life</a></li>
+      
+        <li><a href="/archives/">Archives</a></li>
+      
+        <li><a href="/tags/">Tags</a></li>
+      
+        <li><a href="/about">About</a></li>
+      
+    </ul>
+  </nav>
+</header>
+
+        
+        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+  <header>
+    
+    <h1 class="posttitle" itemprop="name headline">
+        [译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）
+    </h1>
+
+
+
+    <div class="meta">
+      <span class="author" itemprop="author" itemscope itemtype="http://schema.org/Person">
+        <span itemprop="name">duanmeng</span>
+      </span>
+      
+    <div class="postdate">
+      
+        <time datetime="2027-01-02T13:30:00.000Z" itemprop="datePublished">2027-01-02</time>
+        
+      
+    </div>
+
+
+      
+    <div class="article-category">
+        <i class="fas fa-archive"></i>
+        <a class="category-link" href="/categories/technology/">technology</a>
+    </div>
+
+
+      
+    <div class="article-tag">
+        <i class="fas fa-tag"></i>
+        <a class="tag-link-link" href="/tags/DataPipeline/" rel="tag">DataPipeline</a>, <a class="tag-link-link" href="/tags/HDFS/" rel="tag">HDFS</a>, <a class="tag-link-link" href="/tags/LLM/" rel="tag">LLM</a>, <a class="tag-link-link" href="/tags/OSDI/" rel="tag">OSDI</a>, <a class="tag-link-link" href="/tags/Pre-training/" rel="tag">Pre-training</a>, <a class="tag-link-link" href="/tags/Storage/" rel="tag">Storage</a>
+    </div>
+
+
+    </div>
+  </header>
+  
+
+  <div class="content" itemprop="articleBody">
+    <style>
+body:has(.paper-translation) #header-post #toc .toc-level-2::before,
+body:has(.paper-translation) #toc-footer .toc-level-2::before { display:none; }
+.paper-translation .paper-meta { padding:1rem 1.25rem; background:#F2F1ED; border-left:2px solid #58758A; margin:1.25rem 0 1.75rem; font-size:14px; line-height:1.75; }
+.paper-translation .paper-meta p { margin:.35rem 0; }
+.paper-translation .paper-meta p:first-child { margin-top:0; }
+.paper-translation .paper-meta p:last-child { margin-bottom:0; }
+.paper-translation .paper-figure { margin:2rem 0; }
+.paper-translation .paper-diagram-scroll { max-width:100%; overflow-x:auto; }
+.paper-translation .paper-diagram-scroll img { display:block; width:100%; min-width:960px; max-width:none; height:auto; }
+.paper-translation .paper-diagram-scroll:focus-visible { outline:1px solid #58758A; outline-offset:4px; }
+.paper-translation figcaption { margin-top:.65rem; color:#706B63; font-size:13px; line-height:1.7; }
+.paper-translation .tbl-wrap { max-width:100%; overflow-x:auto; margin:1.5rem 0; }
+article.post .paper-translation .tbl-wrap > table { display:table; width:100%; min-width:640px; max-width:none; border-collapse:collapse; }
+.paper-translation .tbl-caption { font-size:13px; color:#706B63; margin-bottom:.5rem; font-weight:600; }
+.paper-translation .tbl-footnote { font-size:12.5px; color:#706B63; margin-top:.45rem; }
+.paper-translation .paper-formula { margin:1.25rem 0; padding:.85rem 1.2rem; background:#F8F7F4; border:1px solid #E5E2DC; border-radius:4px; font-family:'SF Mono','Menlo',monospace; font-size:14px; text-align:center; overflow-x:auto; }
+.paper-translation .paper-note { padding:1.1rem 1.35rem; background:#F2F1ED; border-left:2px solid #B6A088; margin:1.5rem 0; }
+.paper-translation .paper-note > p:first-child { margin-top:0; }
+.paper-translation .paper-note > p:last-child { margin-bottom:0; }
+.paper-translation .paper-refs { font-size:13px; line-height:1.7; color:#5A5650; }
+.paper-translation .paper-refs ol { padding-left:1.5rem; }
+.paper-translation .paper-refs li { margin:.25rem 0; }
+.paper-translation .paper-toc { margin:1.6rem 0 2.1rem; padding:1rem 1.25rem; background:#FAF7F1; border:1px solid #E5E2DC; border-radius:6px; }
+.paper-translation .paper-toc-title { margin:0 0 .55rem; font-weight:600; color:#3A5468; font-size:.95rem; }
+.paper-translation .paper-toc ol { margin:0; padding-left:1.1rem; columns:2; column-gap:2.2rem; line-height:1.85; }
+.paper-translation .paper-toc li { break-inside:avoid; list-style:none; margin:.25rem 0; font-size:14.5px; }
+@media (max-width:720px) { .paper-translation .paper-toc ol { columns:1; } }
+@media print { .paper-translation .paper-diagram-scroll img { min-width:0; } }
+</style>
+
+<div class="post-body paper-translation">
+
+<div class="paper-meta">
+<p><strong>原文标题：</strong><em>Teaching The Old Dog New Tricks: Building Efficient Data Pipelines for Large-Scale LLM Pre-training (Operational Systems)</em></p>
+<p><strong>会议与奖项：</strong>第 20 届 USENIX 操作系统设计与实现研讨会（OSDI '26），Jay Lepreau 最佳论文奖（2026 年 7 月 13–15 日，美国西雅图，论文集第 349–365 页，ISBN 978-1-939133-55-7）</p>
+<p><strong>作者与机构：</strong>Luofan Chen<sup>1,2*†</sup>、Chenhan Wang<sup>1,2*†</sup>、Weidong Zhang<sup>2‡</sup>、Jinxin Chi<sup>2</sup>、Hequan Zhang<sup>2</sup>、Zanbo Wang<sup>2</sup>、Chenyuan Wang<sup>2</sup>、Lishu Luo<sup>2</sup>、Sijin Wu<sup>2</sup>、Junqi Hu<sup>2</sup>、Jun Wang<sup>2</sup>、Cheng Chen<sup>2</sup>、Lixin Huang<sup>3</sup>、Liyang Zhao<sup>3</sup>、Yong Tian<sup>3</sup>、Jun Guo<sup>3</sup>、Youhui Bai<sup>1‡</sup>、Wencong Xiao<sup>2</sup>、Kang Chen<sup>4</sup>、Cheng Li<sup>1,5</sup>（<sup>1</sup>中国科学技术大学；<sup>2</sup>ByteDance Seed；<sup>3</sup>字节跳动；<sup>4</sup>清华大学；<sup>5</sup>合肥综合性国家科学中心人工智能研究院；<sup>*</sup>共同第一作者，<sup>†</sup>在 ByteDance Seed 实习期间完成，<sup>‡</sup>通信作者）</p>
+<p><strong>官方来源：</strong><a target="_blank" rel="noopener" href="https://www.usenix.org/conference/osdi26/presentation/chen-luofan">USENIX OSDI '26 会议页面</a> · <a target="_blank" rel="noopener" href="https://www.usenix.org/system/files/osdi26-chen-luofan.pdf">官方开放获取 PDF（pp. 349–365）</a></p>
+<p><strong>翻译说明：</strong>本文为原文全节完整中文译文，保留全部章节结构、实验数据、统计表格与公式；四张核心架构与机制图基于论文图件与定量数据重绘为语义化矢量 SVG，文末另附独立的<a href="#translator-commentary">译后评注</a>。</p>
+</div>
+
+
+<span id="more"></span>
+
+<nav class="paper-toc" aria-label="文章目录">
+<p class="paper-toc-title">阅读目录</p>
+<ol>
+<li><a href="#abstract">摘要</a></li>
+<li><a href="#sec1-introduction">1. 引言</a></li>
+<li><a href="#sec2-background">2. 背景与动机</a></li>
+<li><a href="#sec3-cross-dc">3. 跨数据中心伴随评测</a></li>
+<li><a href="#sec4-init-storm">4. 初始化 I/O 风暴</a></li>
+<li><a href="#sec5-transform-wall">5. 多模态大模型变换墙</a></li>
+<li><a href="#sec6-what-if">6. 架构替代方案探讨：What If?</a></li>
+<li><a href="#sec7-related-work">7. 相关工作</a></li>
+<li><a href="#sec8-conclusion">8. 结论</a></li>
+<li><a href="#acknowledgments">致谢</a></li>
+<li><a href="#translator-commentary">译后评注：深模块与接缝视角下的大规模预训练数据底座取舍</a></li>
+<li><a href="#references">参考文献（原文编号索引）</a></li>
+</ol>
+</nav>
+
+<h2 id="abstract">摘要</h2>
+<p>数据流水线对运行在数千张 GPU 上的大规模预训练任务性能起着关键作用。本文基于生产负载的数据访问模式开展定量分析，揭示了三个此前较少被公开报道的瓶颈。第一，当使用远程检查点评测训练中的模型时，跨数据中心（cross-DC）流量成为主要的延迟来源。第二，训练启动阶段的检查点加载频繁遭遇 I/O 争用，拖慢任务初始化。第三，在多模态模型训练中，加载期间的数据变换演变为显著的 CPU 密集型瓶颈。</p>
+<p>基于上述发现，本文提出三项优化措施：基于全局命名空间的预测式检查点复制、主动热点文件复制，以及将数据变换卸载到存储层 CPU 资源执行。这三项优化并非绑定于某一特定存储系统的局部修补，而是针对大语言模型（LLM）时代根本性架构错配的通用解法，同时适用于传统与现代存储系统，能够以较小的工程侵入换取高回报的基础设施升级。综合运用这些技术后，每次模型回归在评测环节浪费的 GPU 小时从 16,800 降至 4,000，每次训练启动时的检查点加载时间缩短 40.8%，由数据加载引发的训练停顿减少 63.2%。</p>
+
+<h2 id="sec1-introduction">1. 引言</h2>
+<p>基础模型训练已经改变了系统基础设施的重心 [1, 7, 13, 18, 25, 56]。训练参数量超过千亿的模型，需要在大型集群上长时间协同调度数千张 GPU。系统社区已经对计算调度 [15, 16, 24, 34, 40, 46, 59, 60] 和集合通信 [10, 20, 41, 55] 进行了大量优化，以尽量提高模型算力利用率（Model FLOPs Utilization，MFU）[6]。相比之下，负责加载、变换并投喂 EB 级训练数据的数据流水线所受到的关注要少得多。</p>
+<p>这种忽视带来的代价很高，因为数据流水线不再只是被动的辅助设施，而是直接决定训练性能的核心环节。本文对生产环境预训练负载的数据访问模式做了系统分析。我们的集群同时承载从十亿参数纯文本模型到万亿参数多模态模型的训练任务，并出于成本效益与 EB 级容量考量，继续以 Hadoop 分布式文件系统（HDFS）[47] 作为存储底座。</p>
+<p>我们分析了 90 天内采集的 30,000 条训练任务轨迹，刻画现代预训练负载与传统存储架构之间的交互特征。分析表明，当通用存储系统面对大规模模型训练的极端规模时，会暴露出三个截然不同的瓶颈。</p>
+<p>第一，我们识别出<strong>跨数据中心延迟陷阱（Cross-DC Latency Trap）</strong>。为保障模型质量，生产训练任务依赖<strong>伴随评测（companion evaluation）</strong>，即一条与训练并行运行的带外验证流水线，定期加载最新检查点并在基准测试集上评测模型表现。由于评测任务在调度方式和硬件需求上与训练不同，它们往往运行在异地数据中心。我们发现，跨广域网（WAN）拉取检查点分片时，性能瓶颈并非可用带宽，而是数千次小张量读取累积的往返时延（RTT）。延迟主导导致评测反馈大幅滞后，浪费了数百万 GPU 小时。</p>
+<p>第二，我们观察到<strong>初始化 I/O 风暴（Initialization I/O Storm）</strong>。大规模训练常因调试或故障而频繁重启 [4, 51, 57]。任务初始化会触发一轮同步读请求洪峰，数千个工作进程在同一时刻争抢极少数热点文件，例如全局元数据和共享的 Embedding 参数。这种争用会迅速打满存储节点，制造阻塞整个集群的长尾延迟。</p>
+<p>第三，我们在多模态训练中遇到了<strong>变换墙（Transformation Wall）</strong>。与纯文本模型不同，多模态训练包含视频和图像解码等 CPU 密集型变换操作。实测表明，训练节点的宿主机 CPU 无法跟上 GPU 的数据消费速度，瓶颈由此从存储 I/O 转移到本地计算，造成严重的流水线停顿。</p>
+<p>这些瓶颈长期存在的根源，在于存储系统默认以<strong>被动响应（reactive）</strong>的方式运行，而训练负载本身高度<strong>确定（deterministic）</strong>。为此，我们引入三项软件定义优化，将应用层的确定性访问模式暴露给存储层：</p>
+<ul>
+<li><strong>预测式检查点复制（Predictive Checkpoint Replication）。</strong>利用评测任务的固定周期提前复制检查点，并优先保障紧急反馈信号的传输。该机制将伴随评测的 I/O 时间缩短 76.1%。</li>
+<li><strong>主动热点预测（Proactive Hotspot Prediction）。</strong>建立训练框架与存储层的协同接口，由训练框架在执行前显式告知热点文件集合，存储层提前对热点文件扩容副本以分散 I/O 风暴。该机制将检查点加载时间缩短 40.8%。</li>
+<li><strong>存储侧变换卸载（Storage-Side Transformation Offloading）。</strong>利用存储节点上长期闲置的 CPU 资源执行数据预处理。这种即时（Just-in-Time，JIT）机制将数据变换与训练计算流水化重叠，使数据加载引发的训练停顿减少 63.2%。</li>
+</ul>
+<p>我们的实践证明，像 HDFS 这样的传统大数据系统无需推倒重建，同样能够满足 EB 级大模型训练的严苛要求。本文的主要贡献包括：</p>
+<ol>
+<li>基于生产轨迹刻画了预训练数据访问模式，揭示了三个长期被低估的关键瓶颈：伴随评测的跨 DC 延迟陷阱、同步初始化 I/O 风暴以及多模态变换墙。</li>
+<li>提出了利用负载确定性的软件定义优化方法，包括掩盖延迟的预测式检查点复制、分散争用的主动热点文件复制，以及消化 CPU 密集型预处理的存储侧卸载，大幅削减了无效训练耗时并提升了集群效率。</li>
+<li>论证了这些优化构成了一套可推广的通用方法，用于弥合大模型时代存储基础设施与训练框架之间的架构错配，为通用存储系统的演进提供可落地的工程蓝图。我们在生产环境中验证了上述设计，并计划在完成脱敏后公开相关轨迹数据以支持后续研究。</li>
+</ol>
+
+<h2 id="sec2-background">2. 背景与动机</h2>
+
+<h3 id="sec2-1-pipeline">2.1 预训练数据流水线</h3>
+<p>本节介绍生产环境中支撑数千至数万张 GPU 预训练任务的数据流水线架构。我们选用 HDFS [47] 作为底层存储基础设施，原因是它既是现网已有底座，也具备高性价比和承载 EB 级数据的容量优势。如图 1 所示，整条流水线由两个核心部分构成：<strong>存储层（storage tier）</strong>与<strong>数据加载器（dataloader）</strong>。</p>
+
+<figure class="paper-figure">
+<div class="paper-diagram-scroll" tabindex="0" role="region" aria-label="图 1：大规模 LLM 预训练数据流水线全景与三大存储瓶颈，可横向滚动">
+<img src="/images/llm-pretraining-data-pipeline-old-dog/01-pretraining-pipeline-overview.svg" alt="图 1：大规模 LLM 预训练数据流水线全景与三大存储瓶颈（基于论文 Figure 1 与 2.3 节重绘）" loading="lazy">
+</div>
+<figcaption>图 1 · 基于论文 Figure 1 与 2.3 节重绘：HDFS 存储底座支撑训练集群初始化、迭代步进与跨机房伴随评测三条链路；右侧标注三类核心瓶颈所在位置（绿色卡片为训练同步步进，底部紫色框为异地伴随评测，实线为数据通路，虚线为控制与异常回传）。<a href="/images/llm-pretraining-data-pipeline-old-dog/01-pretraining-pipeline-overview.svg">打开原图</a></figcaption>
+</figure>
+
+<p><strong>存储层</strong>持久化预训练所需的全部产物，包括训练数据集、模型检查点和 Logits。训练数据集涵盖文本、图像、视频等异构模态；检查点保存元数据以及模型参数和优化器状态的分片张量 [21]，是记录训练进度的权威载体；Logits 是每次前向传播后输出的原始未归一化预测向量，通常不参与训练计算，但对调试和监控模型行为不可或缺。</p>
+<p><strong>数据加载器</strong>位于存储层与训练框架之间，负责将原始数据变换为模型所需的张量格式，并协调数据经宿主机内存搬运至 GPU。其中的变换操作包含计算密集步骤，如视频与图像解码、视觉输入的空间缩放，以及文本数据的分词（tokenization）与序列打包（sequence packing）[30, 33]。因此，数据加载器同时承担变换引擎与暂存流水线的双重角色，持续把准备好的批次送往加速器栈。</p>
+<p>预训练任务通过两条 I/O 路径与数据流水线交互：在检查点初始化、周期落盘检查点以及输出 Logits 时，训练框架直接读写存储层；与此同时，任务通过数据加载器获取训练样本，由加载器完成存储读取与样本变换。这两条路径共同塑造了存储子系统承受的稳态流量与突发流量。</p>
+<p>我们将预训练执行过程划分为三个阶段，各阶段的数据访问行为差异明显：</p>
+<ul>
+<li><strong>初始化阶段（Initialization）。</strong>训练框架在关键路径上发起阻塞操作，从存储层加载完整模型检查点（含参数与优化器状态）。这些张量按照所采用的并行策略 [40, 46, 59]，分布或复制到数千个 rank（即参与分布式训练的工作进程，通常每个 rank 独占一张 GPU）上。</li>
+<li><strong>迭代训练阶段（Iterative Training）。</strong>初始化完成后，任务进入连续的训练步（step）循环。我们把处理完一个完整批次数据、并在前向与反向传播后完成一次参数更新定义为一步。此阶段大部分存储访问与 GPU 计算异步重叠：数据加载器持续为后续步骤预取并变换样本，训练框架在每次前向传播后写出 Logits，并按固定步数周期持久化检查点，在整个训练周期内形成持续的读写流量。</li>
+<li><strong>伴随评测阶段（Companion Evaluation）。</strong>伴随评测与迭代训练并行运行在独立的评测集群上，因为评测与训练的调度约束和资源需求不同。仅靠 loss 等训练内部指标往往不足以发现质量退化或模型坍塌，因此需要借助伴随评测，在独立于训练集的真实基准测试集 [14, 26, 27] 上对最新检查点做外部度量。每轮评测从存储层加载最新检查点，将分片张量合并为统一格式，再同时加载合并后的模型与基准数据集执行推理，并将结果写回存储。尽管逻辑上独立于训练，伴随评测的结果会反馈给训练控制面，并在必要时触发回滚。</li>
+</ul>
+
+<h3 id="sec2-2-data">2.2 预训练中的数据</h3>
+
+<h4 id="sec2-2-1-traces">2.2.1 轨迹数据采集</h4>
+<p>为深入分析 I/O 访问模式，我们从 90 天内采集的 30,000 条轨迹池中选取了五个具有代表性的生产训练任务。如表 1 所示，这五个任务覆盖了当前主流生产负载，占集群总 GPU 小时的 70%，并在三个维度上具备充分多样性：</p>
+<ul>
+<li><strong>模态（Modality）：</strong>涵盖纯文本与多模态两大主流训练领域。</li>
+<li><strong>规模（Scale）：</strong>模型规模从十亿级覆盖至万亿级参数，对应训练集群规模介于约 4K 至 20K 张 GPU 之间。</li>
+<li><strong>训练策略（Training Strategy）：</strong>包含 FSDP [59]、FSDP2 [37] 和 Megatron [46]，覆盖我们生产环境中最主流的分布式并行范式。</li>
+</ul>
+<p>为了准确刻画这些负载，我们构建了跨越训练框架与存储层的多层轨迹采集体系。在存储层，我们从 HDFS 客户端与服务端采集逐操作记录，包含访问路径、操作类型（如 <code>open</code>、<code>read</code>、<code>pread</code>、<code>write</code> 和 <code>close</code>）、请求大小、起止时间戳及实测延迟。在训练层，我们借助 PyTorch Profiler [38] 与手动埋点，记录检查点读写、数据加载器拉取与变换、前向/反向计算、Logits 落盘，以及伴随评测合并与重切分等主要阶段的起止时间。随后我们按时间戳关联两层日志，从而区分底层存储服务耗时与框架可见的端到端延迟，这是解读表 2 中数据加载耗时的前提。我们将在完成脱敏后公开这批轨迹数据。</p>
+
+<h4 id="sec2-2-2-datatypes">2.2.2 数据类型与访问特征</h4>
+<p>根据采样轨迹，流经数据流水线的数据可分为三类：数据集、检查点和 Logits。表 1 汇总了五个代表性任务的训练策略、模态类型与检查点规模，表 2 进一步量化了每类数据在单台训练宿主机上的平均 I/O 大小、端到端延迟与触发周期。</p>
+
+<div class="tbl-wrap">
+<div class="tbl-caption">表 1：本研究选取的五个代表性生产训练任务（均运行在数千张 GPU 规模的生产集群上）</div>
+<table>
+<thead>
+<tr><th>轨迹标识（Trace）</th><th>并行策略</th><th>模态类型</th><th>检查点规模</th></tr>
+</thead>
+<tbody>
+<tr><td>Text Small (T-S)</td><td>FSDP2</td><td>纯文本</td><td>约 1–5 TB</td></tr>
+<tr><td>Text Large (T-L)</td><td>Megatron</td><td>纯文本</td><td>约 5–10 TB</td></tr>
+<tr><td>MultiModal Small (MM-S)</td><td>FSDP</td><td>多模态</td><td>约 1–5 TB</td></tr>
+<tr><td>Multimodal Large (MM-L)</td><td>FSDP2</td><td>多模态</td><td>约 1–5 TB</td></tr>
+<tr><td>Multimodal Omni (MM-O)</td><td>FSDP</td><td>多模态</td><td>约 5–10 TB</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="tbl-wrap">
+<div class="tbl-caption">表 2：单台训练宿主机的平均 I/O 大小、端到端延迟与执行间隔统计（“-”表示该训练任务关闭了此功能）</div>
+<table>
+<thead>
+<tr>
+<th rowspan="2">轨迹</th>
+<th colspan="2">读检查点（Read ckpt）</th>
+<th colspan="3">数据加载（Data loading）</th>
+<th colspan="3">写检查点（Save ckpt）</th>
+<th colspan="3">写 Logits（Save logits）</th>
+<th>单步耗时</th>
+</tr>
+<tr>
+<th>大小 (GB)</th><th>延迟 (s)</th>
+<th>大小 (GB)</th><th>延迟 (s)</th><th>间隔 (步)</th>
+<th>大小 (GB)</th><th>延迟 (s)</th><th>间隔 (步)</th>
+<th>大小 (GB)</th><th>延迟 (s)</th><th>间隔 (步)</th>
+<th>Step (s)</th>
+</tr>
+</thead>
+<tbody>
+<tr><td><strong>T-S</strong></td><td>688</td><td>137.58</td><td>0.01</td><td>5.77</td><td>1</td><td>11.21</td><td>56.27</td><td>500</td><td>–</td><td>–</td><td>–</td><td>14.03</td></tr>
+<tr><td><strong>T-L</strong></td><td>606.57</td><td>109.79</td><td>0.009</td><td>5.51</td><td>1</td><td>7.03</td><td>25.74</td><td>200</td><td>1.99</td><td>2.96</td><td>1</td><td>8.27</td></tr>
+<tr><td><strong>MM-S</strong></td><td>351.27</td><td>300.33<sup>*</sup></td><td>0.05</td><td>8.64</td><td>1</td><td>1.40</td><td>106.83</td><td>200</td><td>–</td><td>–</td><td>–</td><td>19.20</td></tr>
+<tr><td><strong>MM-L</strong></td><td>373.81</td><td>139.25</td><td>0.02</td><td>5.29</td><td>1</td><td>5.84</td><td>68.31</td><td>200</td><td>0.18</td><td>2.34</td><td>1</td><td>18.17</td></tr>
+<tr><td><strong>MM-O</strong></td><td>1133.63</td><td>106.83</td><td>0.01</td><td>6.16</td><td>1</td><td>13.93</td><td>128.605</td><td>200</td><td>–</td><td>–</td><td>–</td><td>14.39</td></tr>
+</tbody>
+</table>
+<div class="tbl-footnote"><sup>*</sup> 标注该项数据采集于部署主动热点预测（第 4 节）之前。</div>
+</div>
+
+<p><strong>数据集（Dataset）：</strong>每个训练步中，数据加载器从存储层读取部分数据集，经解码、裁剪、分词等操作将样本转换为模型就绪的张量，再送入 GPU 计算。模型模态直接塑造了数据集特征：例如纯文本任务 T-L 的数据集总量约 20 TB，分布在约 20,000 个文件中；而多模态任务 MM-L 的数据集包含多种文件类型，总容量达 6 PB，文件数超过 300 万。论文原图 Figure 2 给出了 T-L 与 MM-L 数据集的文件大小累积分布（CDF）：T-L 的文件大小集中在约 1 GB 量级（在 1 GB 附近呈陡峭跃升），而 MM-L 的文件大小跨度从 1 KB 以下延伸至数十 GB（在 1 MB 至 10 GB 区间分布较宽，尾部文件极大）。表 2 报告的数据加载延迟为框架观测到的端到端耗时，同时涵盖数据读取与样本变换两部分，第 5 节将进一步拆解。</p>
+<p><strong>检查点数据（Checkpoint data）：</strong>训练检查点由模型参数、优化器状态、数据加载器状态及其他元数据组成，按固定步数（例如每 100 步或 500 步）持久化到底层存储，以提供容错保障 [29, 50]。表 1 列出了各采样任务的检查点总量；表 2 则展示了单宿主机维度的读、写检查点体量。由于写入时采用了去重保存机制，单机读检查点量（351–1134 GB）远大于写检查点量（1.40–13.93 GB），第 4 节将详细剖析这种读写不对称的成因。</p>
+<p><strong>Logits 数据（Logits data）：</strong>Logits 是每个 rank 上模型最后一层输出的原始未归一化预测向量，依模型配置不同，单 rank 数据量约为 30 MB 至 300 MB。与容错必需的检查点不同，持久化 Logits 主要用于调试与监控。开发者通常在训练初期、配置调整或排查发散问题时按需开启 Logits 保存，而在稳态运行阶段将其关闭以节省 I/O 带宽。开启后，每次前向传播都会生成 Logits 并逐步骤持久化。</p>
+
+<h3 id="sec2-3-challenges">2.3 新兴存储挑战</h3>
+<p>在预训练全生命周期中，不同阶段访问不同类型的数据，产生的 I/O 操作往往占据相当大比例的总耗时。本文将针对三个阶段各自特有的 I/O 瓶颈展开分析，并介绍我们已投入生产的应对机制：</p>
+<ol>
+<li><strong>伴随评测中的跨 DC I/O（第 3 节）。</strong>伴随评测是验证预训练模型质量的关键防线，但受调度与硬件约束，评测集群需要跨数据中心从远端训练集群拉取检查点。这引发了两重 I/O 难题：一是“小 I/O 延迟陷阱”，拉取数千个小张量受限于 WAN 往返时延而非链路带宽；二是数百个并发后台任务带来的严重带宽争用。为此，我们设计了<strong>预测式检查点复制</strong>（利用固定评测周期提前批量流水复制检查点）与<strong>信号驱动优先级</strong>（为训练异常触发的紧急评测优先分配带宽）。</li>
+<li><strong>初始化 I/O 风暴（第 4 节）。</strong>初始化阶段的同步检查点加载会在极少数热点文件（如全局元数据与副本型参数）上制造激烈的数据争用。争用打满存储节点后产生慢尾读取，阻塞整群 GPU 并浪费大量算力周期。为此，我们设计了<strong>主动热点预测</strong>，由训练框架向存储层显式传递确定性访问模式，在任务启动前预先扩容热点文件副本，将不可预测的长尾延迟转化为平稳可控的访问耗时。</li>
+<li><strong>多模态变换墙（第 5 节）。</strong>在 MM-L 等多模态预训练中，由于视频和图像解码、裁剪等计算代价高昂，数据加载从 I/O 密集转向计算密集。这道“变换墙”制造出严重的慢节点问题，宿主机侧处理缓慢迫使 GPU 空转，在迭代训练阶段持续消耗昂贵算力。直接做离线预处理并不可行，因为解压后的存储放大高达 50× 至 100×，且难以适配超参数变更。为此，我们提出<strong>存储侧变换卸载</strong>，借助确定性数据加载器的可预测样本序列以及存储节点上的闲置 CPU，将计算密集型变换下推到存储层，以即时流水方式与训练计算重叠，同时压低延迟与停顿时间。</li>
+</ol>
+
+<h2 id="sec3-cross-dc">3. 跨数据中心伴随评测</h2>
+<p>训练拥有数千亿参数的基础模型成本高昂且周期漫长，往往需要数千张 GPU 连续运行数周乃至数月。在这样的环境下，尽早发现训练异常至关重要。虽然监控训练 loss 是通行做法 [48, 56]，但我们的生产经验表明，loss、梯度范数等训练环内信号并不可靠：模型可能在 loss 曲线看似平稳时，在下游任务上已经出现遗忘或能力坍塌。这一缺陷促使我们建立<strong>伴随评测</strong>机制，即一条与训练并行运行的持续带外验证流水线，用来防止训练系统沿着已经发散的模型状态继续空耗算力。</p>
+<p>在我们的生产部署中，伴随评测运行在独立集群上，且通常位于与训练集群不同的数据中心。这一物理分离源于两项现实约束。首先，预训练任务要求数千张 GPU 严格同步推进，依赖组调度（gang scheduling）[12] 保持步调一致；如果把评测任务混部进同一集群，会打碎调度视图并拉低训练吞吐。其次，预训练必须使用配备高速互联的最新一代加速器以压缩单步耗时，而评测属于吞吐导向型负载，在上一代、性价比更高的硬件上即可高效运行。这类评测集群通常哪里有供电与机房空间就部署在哪里，最终在物理上与训练资源分离。</p>
+
+<h3 id="sec3-1-workflow">3.1 伴随评测工作流</h3>
+<p>图 1 下半部分展示了伴随评测的端到端流程。每次评测都需要将分布式训练检查点 [8] 转换为推理就绪的模型格式，再执行基准测试负载，整个过程分为三个阶段：</p>
+<p>第一阶段是<strong>检查点合并（checkpoint merging）</strong>，将分布式检查点分片转换为按模态划分的推理子模型。训练期间，框架会把检查点写成大量分布式分片，以换取大型训练集群上的并行写吞吐 [50]。但评测阶段需要标准的推理格式（如 <code>safetensors</code> [42]）。因此评测集群必须从远端存储拉取所需的参数分片，按模态分别执行合并：重构完整参数张量，丢弃推理用不到的优化器状态等辅助张量，并将各模态子模型以 <code>safetensors</code> 文件写入本地存储。</p>
+<p>第二阶段是<strong>模型重切分（model resharding）</strong>，将合并后的检查点按照评测集群的设备拓扑与并行配置重新组织，确保推理任务可以在可用设备上高效铺开。</p>
+<p>第三阶段是<strong>模型评测（model evaluation）</strong>，采用客户端-服务端架构。服务端加载重切分后的模型并拉起 HTTP 推理服务，客户端同时在多个基准数据集上并发发起推理，定量评估模型能力。系统随后将评测指标写入存储，供训练控制面消费。</p>
+<p>整条工作流涉及可观的数据搬运与本地处理，其端到端效率高度受制于检查点合并阶段的网络与存储表现。表 3 给出了 MM-L 模型在各阶段的读写数据量与耗时分布。</p>
+
+<div class="tbl-wrap">
+<div class="tbl-caption">表 3：MM-L 模型单次伴随评测各阶段数据读写量与耗时拆解（检查点合并因跨 DC 流量主导整体 I/O 耗时）</div>
+<table>
+<thead>
+<tr><th>阶段（Stage）</th><th>读取量 (GB)</th><th>写入量 (GB)</th><th>总耗时</th><th>其中 I/O 耗时</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>合并（Merging）</strong></td><td>2631<sup>*</sup></td><td>1742</td><td>2h 03m</td><td>2h 03m</td></tr>
+<tr><td><strong>重切分（Reshard）</strong></td><td>872</td><td>1435</td><td>18m</td><td>18m</td></tr>
+<tr><td><strong>推理评测（Evaluation）</strong></td><td>8954</td><td>0</td><td>1h 55m</td><td>4m</td></tr>
+</tbody>
+</table>
+<div class="tbl-footnote"><sup>*</sup> 标注该项读取为跨数据中心（Cross-DC）流量。</div>
+</div>
+
+<h3 id="sec3-2-bottlenecks">3.2 检查点合并瓶颈</h3>
+<p>我们在一个 30 天的观测窗口内追踪了 19 个不同参数规模的预训练任务。在此期间，系统共执行了 3,589 次伴随评测，成功拦截 156 次关键模型回归，大幅提升了研发与运维效率。但伴随评测的价值取决于反馈是否及时：一旦评测结果延迟到达，训练就会在已经退化的状态上继续推进，既白白消耗训练 GPU 时间，又增加后续回滚恢复的难度。</p>
+<p>延迟的根源在数据 I/O。以具有代表性的多模态大模型 MM-L 为例，表 3 显示单次评测周期超过 4 小时，其中数据 I/O 占比约 56.6%。这个 I/O 瓶颈的算力代价极其惊人：在我们统计的 156 次模型回归中，仅由 I/O 延迟导致的无效训练就浪费了约 <strong>260 万 GPU 小时</strong>，几乎抵消了评测系统原本能够挽回的 <strong>550 万训练 GPU 小时</strong>的一半。</p>
+<p>进一步拆解这段漫长的 I/O 耗时后，我们发现其中 <strong>84.8%</strong> 消耗在检查点合并阶段：该阶段必须跨越广域网读取约 2.6 TB 数据。与后续完全在本地存储上运行的阶段不同，合并阶段需要跨数据中心拉取张量，因而成为评测延迟的首要来源。具体而言，延迟由两大主因叠加造成：</p>
+<p><strong>小 I/O 延迟陷阱（Small-I/O latency trap）。</strong>Transformer 架构模型包含数以千计的离散张量，尤其是大量细碎的 LayerNorm 参数和偏置项（Bias）。论文原图 Figure 3 的张量大小 CDF 显示，MM-L 检查点中<strong>超过 60% 的张量小于 16 KB</strong>。由于第 3.1 节所述的按模态合并过程只拉取对应子模型所需的参数张量，发起的都是张量粒度的细碎读请求，而非整块批量传输。即便合并服务器采用并发拉取，每次请求仍需经历多轮跨 DC 广域网往返。这种高度碎片化的访问方式与面向 128 MB 粗粒度数据块设计的分布式文件系统格格不入，进而引发两个后果：</p>
+<ul>
+<li><strong>读放大（Read amplification）。</strong>读取一个 4 KB 的张量，在 HDFS DataNode 上往往需要读取远大于此的数据块区间，带来约 <strong>1.5×</strong> 的读放大。</li>
+<li><strong>RTT 主导吞吐（RTT-bound throughput）。</strong>在高延迟 WAN 链路（典型往返时延 100 ms）上，数千次小张量读取的吞吐受限于往返延迟而非物理带宽。在论文原图 Figure 4 展示的检查点读取吞吐曲线中，这表现为剧烈震荡的“锯齿状（sawtooth）”形态：读取吞吐在 0 到不足 3 GiB/s 之间反复跌落，链路实际利用率远低于 60 Gbps 的可用容量。</li>
+</ul>
+<p><strong>带宽争用（Bandwidth contention）。</strong>即使面向大张量，跨 DC 链路带宽依然是稀缺的共享资源，平均同时有 <strong>208 个并发任务</strong>参与争抢，包括数据迁移、日志汇总和多个并行评测任务。论文原图 Figure 5 记录了 11 月 24 日至 12 月 8 日期间生产环境的跨 DC 平均传输速率：尽管 Top 10% 任务可达 2–4 GB/s，但任务均值剧烈波动，频繁跌破 <strong>1 GB/s</strong>，Bottom 10% 更是长期徘徊在接近零的水平。朴素的“先到先服务（FCFS）”策略在这里完全失效，因为它对延迟敏感的模型评测和后台归档任务一视同仁。</p>
+
+<h3 id="sec3-3-optimization">3.3 训练感知的 I/O 优化</h3>
+<p>针对上述跨 DC I/O 瓶颈，我们设计了两项无需额外专用网络硬件的训练感知优化方案，架构对比如图 2 所示。</p>
+
+<figure class="paper-figure">
+<div class="paper-diagram-scroll" tabindex="0" role="region" aria-label="图 2：跨机房伴随评测的小张量 WAN 陷阱与预测式检查点复制架构，可横向滚动">
+<img src="/images/llm-pretraining-data-pipeline-old-dog/02-cross-dc-predictive-replication.svg" alt="图 2：跨机房伴随评测优化架构对比：被动逐张量 WAN 读取 vs 预测式批复制与 NNProxy 路由" loading="lazy">
+</div>
+<figcaption>图 2 · 跨机房伴随评测优化前后对照（论文第 3 节）：上半部分展示跨 DC 逐张量读取触发的 100 ms RTT 锯齿吞吐与 208 并发任务争用；下半部分展示训练框架周期/异常信号驱动的顺序批复制、优先级抢占与 NNProxy 本地路由机制。<a href="/images/llm-pretraining-data-pipeline-old-dog/02-cross-dc-predictive-replication.svg">打开原图</a></figcaption>
+</figure>
+
+<p><strong>预测式检查点复制（Predictive checkpoint replication）。</strong>伴随评测遵循可预测的固定步数间隔，通常每 1,000 个训练步触发一次。借助这一规律性，训练系统在预定步数刚开始落盘检查点时，存储侧就立即启动流水线式的检查点复制。我们不再放任合并脚本跨 WAN 发起数千次张量粒度的零散读取，而是由存储系统把所需检查点分片聚合成连续大块传输，提前缓存到评测集群的本地存储层。随后，轻量级服务端命名空间路由服务 <strong>NNProxy</strong> 将评测任务的读请求透明导向本地缓存分片。这一改动把大量广域网读转化为本地读，从绝大多数常规评测路径中同时消除了跨 DC RTT 惩罚与小读碎片化问题。</p>
+<p><strong>信号驱动优先级（Signal-driven prioritization）。</strong>并非所有评测都具备同等紧急度。常规周期评测按固定节奏运行，但另有一部分评测是由 loss 尖峰、梯度异常等训练故障信号触发的，必须以最快速度拿到诊断反馈。我们引入一个简洁的优先级信号，综合编码模型规模、任务重要度与异常严重程度。存储调度器依据该信号抢占后台归档流量，将跨机房网络带宽优先倾斜给紧急评测，在最需要快速排障的窗口期压低端到端延迟。</p>
+
+<h3 id="sec3-4-eval">3.4 评测结果</h3>
+<p>上线上述两项优化后，原本失控的跨 DC 带宽争用被转化为可预期的资源调度。实测数据显示，平均检查点合并延迟下降了 <strong>76.1%</strong>，其中 T-S 模型降幅达到 <strong>89.3%</strong>，MM-L 模型降幅达到 <strong>70.8%</strong>。同时，每次模型回归因 I/O 延迟导致的算力浪费从 <strong>16,800 GPU 小时</strong>降至 <strong>4,000 GPU 小时</strong>。在整个 30 天观测窗口内，这两项机制累计挽回近 <strong>200 万 GPU 小时</strong>。</p>
+
+<h3 id="sec3-5-future">3.5 未来方向</h3>
+<p>为了在跨地域分布式集群中进一步提效，我们计划在训练框架与存储层之间推进更深度的垂直协同设计，其中有两个方向潜力较大：</p>
+<ul>
+<li><strong>训练信息驱动的存储控制（Training-informed storage control）。</strong>训练框架应向存储控制面暴露评测间隔、收敛指标等更多运行时信号，使存储系统能够提前预判延迟敏感操作、预留资源并主动规避后台流量干扰。</li>
+<li><strong>I/O 感知的检查点格式（I/O-aware checkpoint formats）。</strong>现有分布式检查点布局几乎完全为训练时的并行高吞吐写入而优化，天然遗留了困扰跨 DC 选择性读取的结构碎片。未来可探索布局无关或多布局检查点格式：例如将细碎参数（LayerNorm、偏置项等）紧密打包为与存储块对齐的连续区间，并与易变的优化器状态物理分离，使框架无需繁重的服务端合并即可直接支持零开销的跨 WAN 选择性流式读取。</li>
+</ul>
+
+<h2 id="sec4-init-storm">4. 初始化 I/O 风暴</h2>
+<p>大规模模型训练并非始终平稳连续运行，而是伴随着频繁的中断与重启，诱因包括硬件故障、自动化系统维护，以及模型开发阶段高频次的调试循环 [18, 51]。初始化是一道彻底的同步屏障：必须等到每一个 rank 都从存储层加载完各自对应的最新检查点分片，训练才能恢复推进。当数千个 rank 步调一致地同时重启时，它们会在同一瞬间向极少数热点文件发起并发读请求，直接把存储层压成启动阶段的瓶颈。</p>
+
+<h3 id="sec4-1-bottleneck">4.1 同步加载瓶颈</h3>
+<p>生产环境观测表明，任务初始化开销不容小觑。表 4 拆解了 MM-S 轨迹中一次完整训练启动的各阶段耗时：总启动时间 751 秒中，仅从 HDFS 下载检查点文件的阻塞 I/O 就占了 <strong>300 秒</strong>，比例高达 <strong>39.95%</strong>，是单一最大瓶颈。</p>
+
+<div class="tbl-wrap">
+<div class="tbl-caption">表 4：MM-S 训练任务启动延迟各阶段拆解（单位：秒）</div>
+<table>
+<thead>
+<tr><th>阶段（Stage）</th><th>具体操作（Operation）</th><th>耗时 (s)</th><th>占比</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="2"><strong>任务初始化（Job Init.）</strong></td><td>集群拉起（Cluster Startup）</td><td>23</td><td>3.06%</td></tr>
+<tr><td>分布式通信上下文初始化（Dist. Context Init.）</td><td>130</td><td>17.31%</td></tr>
+<tr><td><strong>模型构建（Model Const.）</strong></td><td>模型结构构建（Model Construction）</td><td>118</td><td>15.71%</td></tr>
+<tr><td rowspan="3"><strong>检查点恢复（Ckpt. Recovery）</strong></td><td>加载协调（Coordination）</td><td>76</td><td>10.12%</td></tr>
+<tr><td><strong>从 HDFS 下载（Downloading from HDFS）</strong></td><td><strong>300</strong></td><td><strong>39.95%</strong></td></tr>
+<tr><td>参数装载至设备（Parameter Loading）</td><td>104</td><td>13.85%</td></tr>
+<tr><td colspan="2"><strong>总计（Total）</strong></td><td><strong>751</strong></td><td><strong>100.00%</strong></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>任务重启的阵发性进一步放大了这段加载延迟的运维代价。论文原图 Figure 6 统计了 MM-S 轨迹约 100 次试运行（trial run）中相邻两次重启之间的连续训练时长：尽管存在 28.6 小时、11.9 小时等较长稳定区间，但图中分布着大量不足 1 小时的密集短柱，对应开发者修改代码或调整超参时的反复重启。例如在一段 <strong>111 分钟</strong>的调试窗口内，同一任务连续重启了 <strong>4 次</strong>；按每次平均下载耗时 5 分钟计算，仅检查点下载 I/O 就吞掉了 <strong>18.02%</strong> 的墙钟时间，严重拖慢研发迭代速度并空耗昂贵的 GPU 周期。按此比例外推到全集群运维规模，启动加载延迟每年会造成超过 <strong>100 万 GPU 小时</strong>的算力损失。</p>
+
+<h3 id="sec4-2-anatomy">4.2 I/O 风暴解剖</h3>
+<p>为精确定位检查点加载缓慢的根因，我们在 <strong>2,048 张 GPU</strong> 规模下开展了受控实验，在存储客户端逐请求插桩拆解每条 I/O 的延迟构成。</p>
+<p>业界通常假设分布式文件系统的性能瓶颈出在元数据操作（如 <code>open</code>、<code>getattr</code>）[23]，但我们的实测得出了相反结论：真正的罪魁祸首是<strong>数据争用（data contention）</strong>。在论文原图 Figure 7（默认 3 副本策略下的读与打开操作延迟/吞吐曲线）中，<code>OpenFile</code> QPS 峰值约 13 KQPS、平均延迟保持在数毫秒级且 Max 延迟控制在约 40 ms 以内，全程平稳；然而 <code>Read</code> 操作在 QPS 冲向约 130–150 KQPS 的波峰期出现剧烈长尾延迟，P99.9 与 Max 延迟飙升至 2–3 秒，延迟尖峰与读 QPS 尖峰高度同步。</p>
+<p>论文原图 Figure 8a 给出的文件下载延迟 CDF 呈现显著长尾：绝大多数文件下载很快完成，但极少数任务遭遇高延迟。我们的归因拆解表明，正是这少数几个慢尾读（straggler reads）主导了整群同步完成时间，贡献了总等待耗时的 <strong>67.97%</strong>。</p>
+<p>通过以 0.5 秒为时间窗统计每个文件的峰值 QPS，我们在论文原图 Figure 8b 中观察到典型的重尾负载分布：累计负载定义为单文件峰值 QPS 占所有文件峰值总和的比例，其中<strong>热度前 5% 的文件承受了 38.8% 的总峰值访问压力</strong>。这些热点主要来自两个源头：一是所有 rank 都需要读取的全局元数据文件（例如 <code>.metadata</code> 或 <code>common_states</code>）；二是更核心的因素，即<strong>去重保存引发的访问偏斜</strong>。</p>
+<p>这种偏斜是现有检查点系统 [8, 35, 50, 52] 的设计副产物。为追求写入吞吐与存储空间效率，现有方案普遍采用“并行保存 + 冗余消除（去重）”。写入时确实省事，却埋下了读取不对称的隐患。以 Embedding 层和 MoE（混合专家）层为例对比：Embedding 属于跨 rank 复制的共享参数，系统为压缩写入开销只持久化唯一一份副本；于是恢复加载时，数百乃至数千个 rank 会在同一瞬间并发冲向这单个文件，形成“一对多”访问风暴。在 HDFS 默认的 3 副本策略下，区区 3 个副本瞬间被海量并发读击穿，延迟陡增。反观 MoE 专家参数，由于本身按并行组切分并保存为互不重叠的独立文件，各 rank 子集分别读取各自对应的文件，访问负载天然分散，因此不会出现 Embedding 层那样的单点热点。</p>
+
+<h3 id="sec4-3-proactive">4.3 主动热点预测</h3>
+<p>面对数据倾斜热点，传统存储系统普遍依赖<strong>被动复制（reactive replication）</strong>[3, 54]：通过运行时监控探测文件热度，超过阈值后再触发异步加副本。但在训练启动场景下，这套机制存在两个根本缺陷。第一，争用窗口极为短暂（往往只有几十秒），等存储系统探测到热点并完成新副本创建时，加载阶段早就结束了。第二，在 I/O 风暴爆发期间发起副本复制流量，会直接与正在读取数据的计算节点抢占已饱和的集群网络带宽，反而雪上加霜。因此，缓解策略必须是<strong>主动（proactive）</strong>的，必须借助训练框架的先验知识，在风暴到来之前让存储层提前布防。</p>
+
+<figure class="paper-figure">
+<div class="paper-diagram-scroll" tabindex="0" role="region" aria-label="图 3：初始化 I/O 风暴解剖与主动热点副本扩展机制，可横向滚动">
+<img src="/images/llm-pretraining-data-pipeline-old-dog/03-proactive-hotspot-replication.svg" alt="图 3：初始化 I/O 风暴根因剖析（去重导致的读写不对称）与 SetReplicationHints 主动扩容副本架构" loading="lazy">
+</div>
+<figcaption>图 3 · 初始化 I/O 风暴解剖与主动热点副本扩展（论文第 4 节）：左侧对比去重热点文件（Top 5% 承载 38.8% 峰值 QPS）与分片 MoE 参数的访问不对称，并总结被动复制失效原因；右侧展示 <code>SetReplicationHints</code> 协同扩容公式、TTL 自动回收及 2,048 GPU 受控实验耗时对比。<a href="/images/llm-pretraining-data-pipeline-old-dog/03-proactive-hotspot-replication.svg">打开原图</a></figcaption>
+</figure>
+
+<p>我们提出了一种训练与存储协同机制：训练框架通过 <code>SetReplicationHints</code> 接口显式向存储系统通告即将发生的访问模式。由于训练配置（并行策略、全局进程数 world size）在任务提交时已经完全确定，热点文件集合也是完全确定的。框架据此自动识别两类目标文件：一是<strong>全局元数据</strong>，目标副本数按任务全局规模 <em>N</em> 成比例设定；二是<strong>副本型张量（replicated tensors）</strong>，依据张量到 rank 的映射关系聚合访问需求，计算出每个文件 <em>f</em> 的预期并发读取度 <em>&omega;<sub>f</sub></em>。存储系统收到提示后（通常在检查点刚写完或任务调度启动前），按如下启发式策略提前扩容热点文件副本：</p>
+
+<div class="paper-formula">
+R<sub>target</sub>(f) = &lceil; &omega;<sub>f</sub> / C<sub>load</sub> &rceil; &nbsp;&nbsp;&nbsp;&nbsp; (1)
+</div>
+
+<p>其中 <em>C<sub>load</sub></em> 表示单个存储副本能够安全承载的并发读负载上限。为了防止长期占用集群容量造成存储膨胀，这些临时扩容副本均附带生存时间标签（TTL），在启动恢复阶段结束后由存储系统自动回收。</p>
+
+<h3 id="sec4-4-eval">4.4 评测与讨论</h3>
+<p>我们在前述 2,048 GPU 训练任务上评测了主动副本扩展的效果。依据集群规模和预测出的热点访问模式，策略在检查点恢复启动前将热点元数据及副本型参数文件的副本数提升至 128。</p>
+<p>论文原图 Figure 9 展示了 128 副本配置下的读写延迟与吞吐表现，收益体现在两个方面：首先，峰值聚合 Read QPS 从 3 副本时的约 150 KQPS 跃升至 <strong>800 KQPS</strong> 左右，说明计算节点不再被存储阻塞，能够更充分地并发拉取数据；其次，更关键的是平均读延迟与 P99/P99.9 尾延迟从秒级大幅回落至毫秒级（Max 延迟降至约 700 ms 以内），因为最热的文件不再挤在区区 3 个副本上排队。随着慢尾读取被消除，总检查点加载时间从 <strong>38.48 秒</strong>缩短至 <strong>22.78 秒</strong>，降幅达 <strong>40.8%</strong>。</p>
+<p>尽管在 2,048 GPU 的受控实验中绝对节省时间在数十秒量级，但其运维收益会随集群规模扩大而迅速放大。若不加干预，参与同步恢复的 rank 越多，热点争用就越剧烈；而提前扩容副本把原本随规模恶化、不可预测的存储瓶颈变成了平稳可控的加载过程。基于上述实验与线上验证，我们在生产环境中固化了副本配置规范：<strong>10k GPU 集群采用 64 副本，20k GPU 集群采用 128 副本</strong>。</p>
+<p>主动副本扩展的实际收益，也取决于训练并行策略在保存检查点时如何物化模型状态，可分为三种典型情形：</p>
+<ul>
+<li><strong>最理想情形（全分片数据并行）：</strong>参数分片天然均匀分布在各 rank 与独立文件中，剩余倾斜只集中在极少数共享结构（检查点元数据、公共状态及少量未分片张量）。只需针对这极小一部分结构扩容副本，就能以极低的额外存储开销实现均衡的恢复负载。</li>
+<li><strong>常见生产情形（细粒度归属）：</strong>每个 rank 通常只保存少数几个张量（常常是单个张量），大多数文件归属清晰，只有副本型张量与全局状态形成少量热点。此时副本扩展依然非常精准，只需扩容热点子集，不必抬高整个检查点的副本因子。</li>
+<li><strong>较不利情形（混合打包）：</strong>当一个副本型张量与体量大得多的分片参数被打包进同一个检查点文件时，由于 HDFS 副本扩展以文件为粒度，为共享张量加副本会顺带把同文件内无关的分片数据也一并复制，带来额外空间与复制开销。</li>
+</ul>
+
+<h3 id="sec4-5-future">4.5 未来方向</h3>
+<p>为了在更大规模集群上进一步压缩检查点恢复时间，后续系统可以在文件布局与网络扇出两个层面与副本扩展形成配合：</p>
+<ul>
+<li><strong>去重感知的检查点打包（Deduplication-aware checkpoint packing）。</strong>划分张量落盘任务时纳入恢复期副本需求：将经过激进去重、恢复时会被大量 rank 争抢的张量放入独立文件，或与具有相近扩容需求的张量同文件打包，使文件级副本决策与张量级并发度严格对齐，避免扩热点时连带复制大量无关分片。</li>
+<li><strong>通信辅助的检查点加载（Communication-assisted checkpoint loading）。</strong>恢复加载计划本身已经明确记录了哪些 rank 共享同一份检查点分片，天然具备组织通信扇出（fanout）的元数据前提。结合集群规模、rank 物理局部性与框架集成约束，未来可以通过“增加存储副本 + 局部广播通路”或两者混合的方式服务热点分片。</li>
+</ul>
+
+<h2 id="sec5-transform-wall">5. 多模态大模型变换墙</h2>
+<p>在传统的纯文本模型训练中，数据加载过程基本可以完全隐藏在 GPU 计算背后：数据读取和轻量级分词在每一步开始前就能轻松完成，整个训练循环保持计算密集（compute-bound）。但当训练任务从纯文本迈向多模态模型时，数据加载器除了文本之外，还必须同时处理音频、视频和图像等异构数据。此时，数据准备耗时大幅超过 GPU 单步计算时间，无法再被异步重叠掩盖，转而成为训练停顿的最主要来源。</p>
+
+<h3 id="sec5-1-deterministic-loader">5.1 确定性数据加载器</h3>
+<p>我们生产环境中的多模态训练采用<strong>确定性数据加载器（deterministic dataloader）</strong>架构。与 PyTorch DataLoader [39] 或流式数据加载器（如 MosaicML Streaming [32]）在运行时执行动态打乱计算并维护复杂状态不同，我们的方案采用离线生成的全局执行计划，在数千个工作进程间保证严格的确定性消费顺序，同时实现全局随机打乱。</p>
+<p>如图 4 左侧所示（对应论文原图 Figure 10），底层存储通过三种相互配合的数据格式组织并供给原始训练数据：</p>
+<ol>
+<li><strong>合并二进制大文件（Consolidated Binary Bins）。</strong>音频、视频以及拼接后的图文等原始多模态数据被连续写入全局存储中的大二进制文件。我们选用 <strong>20 GB</strong> 作为单个 Bin 的目标大小，在文件元数据管理开销与合并整理代价之间取得平衡；读取时可直接按精确字节区间寻址，避免 Parquet [49] 等列式格式中常见的读放大问题。</li>
+<li><strong>元数据映射表（Metadata Maps）。</strong>作为逻辑到物理的翻译层，将样本标识符映射为二进制 Bin 内的具体字节偏移量（offset）与长度（length）。我们的生产数据集大约包含 <strong>10,000 个映射文件</strong>，总容量约 <strong>0.7 TB</strong>。</li>
+<li><strong>单步信息文件（Per-step Info Files）。</strong>用于管理消费次序。由于每个训练 epoch 需按随机顺序遍历全部样本，系统会离线生成一个清单文件，写明每一步要读取的精确样本 ID 序列。借此，全局打乱完全退化为离线重排索引条目，无需搬动或重写任何底层物理数据。</li>
+</ol>
+<p>在训练运行期间，数据加载器按以下三个步骤为下一步准备输入数据：</p>
+<ul>
+<li><strong>元数据解析（Metadata resolution）。</strong>读取当前步的 per-step info 文件获取待读样本 ID，再查询 metadata maps 将样本 ID 翻译为二进制 Bin 中的字节偏移与长度。</li>
+<li><strong>数据拉取（Data retrieval）。</strong>依据解析出的偏移量，调用 <code>read</code> 或 <code>pread</code> 系统调用从对应 Bin 中随机读取精确字节区间，只取回本批次真正需要的样本字节。</li>
+<li><strong>样本变换（Sample transformation）。</strong>拿到原始字节后，加载器按模态执行专属变换：视频样本需经历解码、抽帧、裁剪及转张量等一连串操作，图像样本需经历解码、缩放并转张量。为避开 GPU 侧变换的高昂显存占用、让 GPU 专注模型训练计算，上述操作均在宿主机 CPU 上执行，生成的张量暂存至内存，待下一步开始时送入 GPU。</li>
+</ul>
+
+<h3 id="sec5-2-stalls">5.2 变换停顿</h3>
+<p>表 5 将 MM-L 训练轨迹中的数据加载耗时细分为四个部分：元数据解析、数据拉取、样本变换，以及计时与线程调度等运行时开销。样本变换以压倒性占比主导关键路径，在 <strong>5.35 秒</strong>的平均总耗时中独占 <strong>5.05 秒</strong>，比例高达 <strong>94.4%</strong>。相比之下，存储 I/O 读取本身几乎可以忽略，原文正文测算平均读取耗时 <strong>13.6 ms</strong>（表 5 数据读列保留三位小数显示为 0.013 s）。这直接说明 MM-L 负载的数据加载瓶颈已经变成计算受限：真正拉长加载时间的是有限的宿主机 CPU 算力，而非存储带宽。</p>
+
+<div class="tbl-wrap">
+<div class="tbl-caption">表 5：MM-L 任务数据加载延迟各环节拆解（均值与最大值剧烈分化反映出严重的慢节点问题）</div>
+<table>
+<thead>
+<tr>
+<th rowspan="2">统计量</th>
+<th colspan="2">读取阶段 Read (s)</th>
+<th>处理阶段 Process (s)</th>
+<th>其他阶段 Other (s)</th>
+<th>合计 Total (s)</th>
+</tr>
+<tr>
+<th>元数据 Metadata</th><th>数据拉取 Data</th>
+<th>样本变换 Transform</th>
+<th>运行时开销 Overhead</th>
+<th>总耗时 Time</th>
+</tr>
+</thead>
+<tbody>
+<tr><td><strong>均值（Avg）</strong></td><td>0.007</td><td>0.013</td><td><strong>5.05</strong></td><td>0.279</td><td><strong>5.35</strong></td></tr>
+<tr><td><strong>最大值（Max）</strong></td><td>0.506</td><td>0.266</td><td><strong>41.52</strong></td><td>0.428</td><td><strong>42.72</strong></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>多模态数据天然高度异构，短文本与高分辨率图像、长视频片段混杂在同一批次内，导致单样本变换代价方差极大。论文原图 Figure 11 对比了 T-L 与 MM-L 轨迹在各宿主机上的最大数据加载延迟：纯文本 T-L 的延迟高度聚集在约 6–8 秒水平且平稳落在单步时间线之下，而多模态 MM-L 却频繁飙升出剧烈尖峰。在我们的采样时段内，最慢宿主机单步加载高达 <strong>42.72 秒</strong>（其中变换独占 41.52 秒），而同一步全集群均值仅 5.35 秒，单步之内便拉出 <strong>37.4 秒</strong>的落差。</p>
+<p>这种剧烈波动源于多模态数据集的样本长度差异，而非瞬时存储抖动。为保证训练样本分布覆盖，MM-L 批次必须同时容纳轻量样本和长视频片段，而视频变换开销会随片长、编解码复杂度及采样帧数陡增。随着 GPU 单步计算时间持续被压缩，宿主机侧的长尾愈发难以隐藏在计算背后。在采样阶段中，一台处理 <strong>161.9 MB</strong> 样本的宿主机耗费了 <strong>41.5 秒</strong>完成变换，而同批其他宿主机平均只处理 20 MB 数据，耗时 5.05 秒。在极端案例下，一台被分配到 <strong>500 MB、约 10 分钟长 H.264 视频</strong>的机器，即便启用 <code>decord</code> 硬件加速解码并开启 4 条并发解码线程，解码与抽帧仍需超过 <strong>2.18 分钟</strong>。这类慢节点会迫使数千张 GPU 集体空等。论文原图 Figure 12 统计了连续 800 多个训练步中各机器单步执行时间的极差（Max Step Difference）：单步内跨机器耗时差最高可达 <strong>5 秒</strong>。这种时间偏斜直接造成每天超过 <strong>10,000 GPU 小时</strong>的算力浪费。</p>
+
+<h3 id="sec5-3-offload">5.3 存储侧变换卸载</h3>
+<p>破解这一瓶颈必须大幅压低变换阶段的宿主机代价。初看之下，离线预处理（在训练前把原始样本全部解码变换成训练就绪张量落盘）似乎是最直接的思路，但在生产规模下因两大硬伤而不可行：</p>
+<ol>
+<li><strong>存储放大代价不可承受。</strong>高分辨率图像和视频通常以 JPEG [19]、H.265 [17] 等高压缩率格式归档。将其解码展开为浮点张量会引发剧烈的体积膨胀：视频占用空间暴增 <strong>40× 以上</strong>，图像也会放大数十倍。在 PB 级数据集体量下，解码产物会瞬间把存储需求推向 EB 量级，只是把在线 CPU 瓶颈转移成了无底洞般的裸存储容量危机。</li>
+<li><strong>缺乏面向超参迭代的灵活性。</strong>样本变换高度依赖裁剪尺寸、采样帧数、分辨率等模型超参数，而这些参数在不同预训练实验中经常调整。只要模型结构或数据增强策略稍有改动，整套预变换数据集就必须全量重算，既耗费数百万计算小时，又严重拖累算法迭代效率。</li>
+</ol>
+<p>因此，我们转而挖掘集群里一笔已经付过费却长期闲置的资源：<strong>高吞吐存储集群中存储节点上的富余 CPU 算力</strong>。集群内部存在一种典型的“I/O 与计算资源错配”：训练宿主机同时被模型驱动与媒体解码打到算力/内存双饱和，而存储节点往往受限于机械硬盘寻道延迟或网卡带宽，其 CPU 利用率在生产遥测中常年只有 <strong>20%–30%</strong>，大部分周期都在空等 I/O 中断。我们正是利用这片算力洼地来消化格式变换成本。</p>
+
+<figure class="paper-figure">
+<div class="paper-diagram-scroll" tabindex="0" role="region" aria-label="图 4：确定性数据加载器落盘格式与存储侧 JIT 变换卸载架构，可横向滚动">
+<img src="/images/llm-pretraining-data-pipeline-old-dog/04-storage-side-transform-offload.svg" alt="图 4：确定性数据加载器三层落盘格式（Figure 10）与存储侧分离式预处理引擎（进度同步、JIT 消费者队列、80% CPU 熔断回退）" loading="lazy">
+</div>
+<figcaption>图 4 · 确定性数据加载器落盘格式与存储侧 JIT 变换卸载架构（整合论文 Figure 10 与第 5.3 节）：左侧为离线排布的 Step Info、Metadata Maps 与 20 GB Binary Bins；中间为利用存储节点空闲 CPU 的下推引擎与背压熔断机制；右侧为训练宿主机快路径/回退路径与实测收益。<a href="/images/llm-pretraining-data-pipeline-old-dog/04-storage-side-transform-offload.svg">打开原图</a></figcaption>
+</figure>
+
+<p>我们将存储层从单纯的数据仓库改造为<strong>分离式预处理引擎（Disaggregated Pre-processing Engine）</strong>。这一改造得以成立的基石，正是第 5.1 节确定性数据加载器所赋予的严格确定性：既然样本消费序列已固化在全局索引中，存储系统就能精准预判未来的数据访问顺序，提前动用空闲 CPU 核心完成变换。我们实现的<strong>下推变换引擎（Pushdown Transformation Engine）</strong>包含三项核心机制：</p>
+<ul>
+<li><strong>进度同步（Schedule synchronization）。</strong>训练任务初始化时，训练框架将数据集标识与当前步进进度同步给存储系统。存储节点由于可直接访问 per-step info 文件，能够自主解析后续待读的数据块序列，免去了训练客户端在关键路径上发起数百万次数据与元数据 RPC 的开销。</li>
+<li><strong>即时变换（Just-in-Time transformation）。</strong>存储节点为训练任务维护一个<strong>消费者队列（Consumer Queue）</strong>，在后台推测性读取原始二进制数据，并执行已注册的变换算子图（解码、随机裁剪、归一化等）。借助流水重叠，当 GPU 正在计算第 <em>N</em> 步时，存储层已经在后台准备第 <em>N</em> + 1 步的张量。针对视频样本，存储侧引擎会在数据发往训练集群之前先完成<strong>帧采样（frame sampling）</strong>：尽管解码瞬间会产生临时体积膨胀，但抽帧后的有效载荷受到严格约束，从而避免格式膨胀演变为新的网络尾延迟瓶颈。</li>
+<li><strong>负载感知回退（Load-aware fallback）。</strong>在多业务共享的生产存储环境中，保障存储节点稳定是不可突破的硬约束。为此，我们实现了动态背压保护：一旦某个存储节点的 CPU 利用率突破安全阈值（例如 <strong>80%</strong>），该节点立即中止存储侧变换，直接将原始二进制字节返回给训练侧数据加载器。训练客户端自动识别返回载荷的格式（张量 Tensor 还是原始二进制 Binary），遇到原始字节即自动回退到本地处理。这种混合模式既能汇聚整个存储集群的富余算力削平变换波峰，又能牢牢护住存储控制面不被压垮。</li>
+</ul>
+
+<h3 id="sec5-4-eval">5.4 评测结果</h3>
+<p>生产环境实测验证了将预处理算力下推至存储层的有效性。把繁重的多模态变换卸载到存储池之后，<strong>P99 数据加载延迟下降了 85.7%</strong>，大幅压平了慢尾效应。在训练效率维度，由变换慢节点造成的训练停顿时间减少了 <strong>63.2%</strong>，转化为集群整体 <strong>MFU 相对提升 10.8%</strong>。在宿主机资源维度，训练节点上数据加载相关的 CPU 占用率下降了 <strong>94%</strong>，基本清除了宿主机侧瓶颈。</p>
+
+<h3 id="sec5-5-future">5.5 未来方向</h3>
+<p>存储侧变换卸载成立的前提，是存储层具备与数据并置的富余计算余量。这一前提在我们的环境中成立，因为同一套存储集群同时服务大规模数据处理业务，在等待磁盘或网络时往往留有可观的空闲 CPU 周期。但对于云对象存储或近数据端几乎不开放可编程算力的精简存储设备 [2, 28]，该前提未必成立。针对此类场景，仍有两条互补优化路线可进一步缓解变换拖累：</p>
+<ul>
+<li><strong>预处理样本缓存（Processed-sample caching）。</strong>正如早期研究 [22, 30, 58] 所探讨的，当训练反复回访同一批数据时，缓存预处理后的样本可与存储侧卸载形成互补。在本文聚焦的大规模预训练场景中，全局打乱后的样本在缓存有效生命周期内极少被重复访问，因此缓存命中率收益微弱，反而增加一致性维护与容量压力；但在强化学习（RL）或针对较小语料的多轮微调等高频复访场景下，缓存存储侧引擎输出的变换结果便能发挥可观作用。</li>
+<li><strong>预测式变换感知组批（Predictive transform-aware batching）。</strong>既然确定性数据加载器在离线阶段就掌握完整样本序列，便可用轻量级代价模型根据原始样本大小、编码格式、分辨率与视频时长提前预估每个样本的变换开销。据此在离线组批时把重样本与轻样本搭配均衡，确保没有任何一台宿主机被连续塞入过多高代价视频片段。</li>
+</ul>
+
+<h2 id="sec6-what-if">6. 架构替代方案探讨：What If?</h2>
+<p>构建 EB 级预训练数据流水线，必须在存储成本、计算效率与工程复杂度之间反复权衡。在生产演进过程中，我们也认真评估过几条替代路线，最终因大规模落地时的硬约束而放弃。本节以三个“如果……会怎样（What If）”的问题归纳这些架构取舍。</p>
+
+<h3 id="sec6-q1">Q1：如果用点对点（P2P）分发来加载模型检查点会怎样？</h3>
+<p>第 4 节中，我们通过在存储节点上主动扩容副本来化解初始化 I/O 风暴。尽管基于 NCCL [10] 或 UCX [45] 的点对点（P2P）分发在理论上可随集群规模线性扩展，但出于多租户干扰与尾延迟敏感度两项考量，我们坚持采用分层客户端-服务端模型。</p>
+<p>首先，大型 GPU 集群通常会并发运行多个训练任务。P2P 非结构化的全互联（all-to-all）流量模式容易诱发网络拥塞，打满交换机缓冲区，进而干扰同集群其他并发任务中对延迟高度敏感的 NCCL 集合通信。其次，训练初始化是一道受制于最慢节点的同步屏障，而 P2P 分发的性能本质上是概率性的：只要某一个节点因限流或局部拥塞变慢，就会拖累整组任务的启动进度。相比之下，分层存储副本扩展把流量严格约束在南北向通路内，既避免了跨租户东西向干扰，也能提供确定性的 SLA，隔离概率性长尾风险。</p>
+
+<h3 id="sec6-q2">Q2：如果部署独立的样本变换集群替代存储侧处理会怎样？</h3>
+<p>第 5 节中，我们把多模态变换卸载到了存储节点。另一种常见架构是部署专用的样本变换集群，即用一批高配 CPU 机器专门负责解码和变换，再把张量转发给训练宿主机，代表系统包括 <code>tf.data service</code> [33] 和 Ray Data [31]。我们否决了这一解耦方案，原因在于网络放大与运维容量规划的双重代价。</p>
+<p>第一，解码后的张量体积远超压缩源数据。视频解压会使数据量膨胀 <strong>50×–100×</strong>；若经由数据中心网络将这些庞大的张量从独立变换集群转发至训练宿主机，瓶颈立刻从 CPU 转移到网络带宽，并打满共享数据中心织网。第二，独立集群带来了沉重的资源配置复杂度：容量必须按多模态训练的峰值需求配置，但在纯文本训练阶段又会大面积闲置。反观存储侧卸载，它直接利用存储节点上已有的空闲 CPU，既避免了中间跳数的网络放大，也免除了维护独立计算资源池的开销。</p>
+
+<h3 id="sec6-q3">Q3：如果从 HDFS 迁移到专用 AI 原生存储系统会怎样？</h3>
+<p>近期涌现出一批面向 AI 负载设计的专用存储系统（如 3FS [11]、AIStore [9]），在小文件性能与内核旁路网络方面表现突出。我们之所以选择保留并优化传统大数据系统 HDFS，而非转向从零建设的专用存储，核心原因在于<strong>数据引力（data gravity）</strong>与<strong>业务连续性</strong>。</p>
+<p>HDFS 是公司级统一数据湖，承载着 AI 训练之外众多业务线的 EB 级数据。将如此庞大的存量数据整体迁移至新存储栈，在运维上难以落地，经济成本也难以承受。此外，AI 原生存储往往依赖特定硬件形态（如全 NVMe 集群）或定制客户端，会破坏与既有大数据生态（如基于 Spark 的数据清洗流水线）的兼容性。我们的实践表明，只要把应用层的确定性模式暴露给存储层，HDFS 这类传统系统同样可以在不推倒重来的前提下满足严苛的 LLM 训练 SLA，以软件定义的方式支撑基础设施渐进演进与现网服务稳定。</p>
+
+<h2 id="sec7-related-work">7. 相关工作</h2>
+<p><strong>面向模型训练的存储基础设施。</strong>传统并行文件系统（PFS），如 Lustre [44] 和 GPFS [43]，具备较高的检查点吞吐能力，但在多模态数据集带来的海量元数据压力下性能退化明显。另一端，存算分离的云对象存储如 Amazon S3 [2] 和 Azure Blob [28] 具备出色的扩展性，却面临高访问延迟与有限的随机读吞吐。新兴的 AI 原生存储系统（如 3FS [11]、AIStore [9]）通过内核旁路网络与专用缓存缓解了上述限制，但往往要求新建（greenfield）部署。正如第 6 节所述，把 EB 级历史数据迁移至专用技术栈在运维上不可行。本文证明，通过暴露应用层确定性，HDFS [47] 等通用大数据系统无需颠覆底层架构也能满足严格的训练 SLA。</p>
+<p><strong>数据加载与全局协调。</strong>既有研究多通过领域定制缓存（如 Quiver [22]、SiloD [58]）或协同预取（如 CoorDL [30]）优化数据加载，但这些方案本质上仍是被动的，高度依赖运行时缓存命中率。相比之下，本文第 5.1 节的确定性数据加载器利用 LLM 训练的确定性，把随机访问转化为可预测的顺序流。在数据格式方面，TFRecord [33]、WebDataset [53] 与 Lance [36] 通过聚合样本减少随机寻道，却增加了全局随机打乱的复杂度；我们基于离线索引的设计在不搬动底层物理数据的前提下实现了全局随机性。最后，虽然 CrossPipe [5] 等工作优化了跨数据中心流水线调度，但本文第 3 节着眼于伴随评测的存储物流难题，通过命名空间级的预测式检查点复制掩盖了跨 DC 延迟。</p>
+
+<h2 id="sec8-conclusion">8. 结论</h2>
+<p>本文识别了大规模预训练任务中的三类关键存储瓶颈：伴随评测的跨数据中心延迟、同步初始化 I/O 风暴，以及多模态样本变换开销。依托预训练负载的确定性，我们落地了预测式检查点复制、主动热点副本扩展和存储侧变换卸载三项软件定义优化，把原本被动的存储层转变为与训练协同的主动伙伴。这些机制在生产环境中大幅压缩了伴随评测延迟、启动加载时间与数据加载停顿。我们的经验证明，借助训练与存储的垂直协同设计，HDFS 这类传统大数据存储系统依然能够有效支撑 EB 级大模型训练。</p>
+
+<h2 id="acknowledgments">致谢</h2>
+<p>感谢匿名审稿人与论文引导人（shepherd）提出的建设性修改意见，同时感谢存储、训练基础设施和预训练团队的同事在系统部署与生产评测中提供的支持。本研究部分受到国家自然科学基金资助（项目编号：U25B2020、62572454）。Weidong Zhang 与 Youhui Bai 为本文通信作者。</p>
+
+<h2 id="translator-commentary">译后评注：深模块与接缝视角下的大规模预训练数据底座取舍</h2>
+<div class="paper-note">
+<p>以下评注独立于原文翻译，从<strong>深模块与接缝设计</strong>以及<strong>系统基准评测纪律</strong>两个工程视角，补充审视这篇 OSDI '26 最佳论文的架构品味与适用边界。</p>
+
+<p><strong>1. 窄接口与深实现（Depth &amp; Leverage）：把确定性压缩成三枚极窄控制信号。</strong>这篇论文最见功力之处，是没有因为旧底座不合脚就另起炉灶，也没有把存储内部复杂度泄漏给算法工程师，而是抓住了“存储被动响应 vs 训练高度确定”这一核心矛盾，只切出三个极窄的跨层控制信号：伴随评测的周期/异常优先级信号、初始化的 <code>SetReplicationHints(N, &omega;<sub>f</sub>)</code>、以及多模态加载的 <code>(dataset_id, step)</code> 进度同步。调用方付出的认知与侵入成本极低，但存储侧背后收拢消化了 WAN 批聚合与抢占调度、临时副本的 TTL 生命周期回收，以及后台 Consumer Queue 预取、视频抽帧防膨胀与 80% CPU 熔断背压等整套复杂状态机。</p>
+
+<p><strong>2. 接缝真实性与删除测试（Real Seam &amp; Deletion Test）：为什么 NNProxy 和格式双态回退不是多余包装。</strong>第 3 节的 <code>NNProxy</code> 接缝上至少存在两个真实适配器：本地缓存分片直读与远端训练集群跨 DC 读；第 5 节的客户端格式探测接缝上同样存在两个真实适配器：存储侧直出的 <code>Tensor</code> 快路径与高负载熔断后退回的 <code>Binary</code> 本地解码路径。做一次删除测试就能看出它们的价值：如果删掉 <code>NNProxy</code>，每个评测脚本都得自己感知副本是否复制完成并手动切路径；如果删掉负载感知回退，一次突发的多模态视频波峰就会打挂多业务共享的 HDFS 控制面，迫使每个训练作业自己做限流兜底。</p>
+
+<p><strong>3. 废弃方案与诚实边界（Honest Limitations）：这项设计的成立前提在哪里？</strong>论文第 6 节的三个 What If 坦诚交代了工程约束，但作为读者仍需留意它的边界条件。第一，第 5.3 节存储侧卸载的关键前提是“HDFS DataNode 上常年有 70%–80% 空闲 CPU”；这一条件在自建存算混部或高吞吐 HDD/混闪集群里成立，但在全托管云对象存储（如 S3/TOS）或 CPU 配比极低的精简存储节点上无法直接复刻（作者在第 5.5 节也明确指出了这一点）。第二，第 5.3 节虽指出视频在存储侧先抽帧可控制网络载荷，但若未来训练任务需要高帧率稠密采样（如长视频原生多帧理解），抽帧后的张量回传带宽仍可能重新逼近机架网卡上限，并与 Q2 中否决独立变换集群时担心的“50×–100× 体积膨胀”产生正面交锋。第三，第 4.4 节主动副本扩展受制于 HDFS 的文件粒度，一旦上层框架把共享小张量与大型分片参数混装进同一文件，就会引发连带复制放大，因此长期看仍离不开第 4.5 节提出的去重感知打包协同。</p>
+
+<p><strong>4. 基准评测纪律审视（硬件包络与口径一致性）。</strong>作为一篇 Operational Systems 论文，作者在关键处给出了较扎实的物理锚点：例如第 4 节专门用 2,048 GPU 受控实验对照 3 副本（38.48 s）与 128 副本（22.78 s），并给出 10k/20k GPU 的副本换算规范；第 3 节也明确交待了 30 天、19 个任务、3,589 次评测与 156 次回归的观测窗口。同时有几处统计口径在引用时需保持清醒：一是表 5 中 MM-L 数据拉取均值标为 <code>0.013 s</code>，而第 5.2 节正文写作 <code>13.6 ms</code>（四舍五入差异）；二是第 5.4 节的“MFU 相对提升 10.8%、停顿减少 63.2%、P99 降 85.7%”与第 3.4 节的“合并延迟降 76.1%”均来自生产集群观测对比，论文未披露对比组对应的精确 GPU 型号、单卡显存带宽与存储集群节点/NIC 配比，因此不能简单把这些百分比当作跨硬件环境的绝对定值直接套用，而应结合自身集群的存储 CPU 富余度、WAN 往返时延与重启频率重新算账。</p>
+</div>
+
+<h2 id="references">参考文献（原文编号索引）</h2>
+<div class="paper-refs">
+<p>原文共引用 60 篇文献，以下按原文编号列出文中重点提及的核心参考文献（完整 60 条书目请参见<a target="_blank" rel="noopener" href="https://www.usenix.org/system/files/osdi26-chen-luofan.pdf">官方 PDF 第 362–365 页</a>）：</p>
+<ol>
+<li value="1">J. Achiam et al. GPT-4 Technical Report. arXiv:2303.08774, 2023.</li>
+<li value="2">Amazon. Amazon S3 - Cloud Object Storage - AWS, 2026.</li>
+<li value="3">G. Ananthanarayanan et al. Scarlett: Coping with Skewed Content Popularity in MapReduce Clusters. EuroSys '11, pp. 287–300.</li>
+<li value="5">T. Chen et al. CrossPipe: Towards Optimal Pipeline Schedules for Cross-Datacenter Training. USENIX ATC '25, pp. 1089–1108.</li>
+<li value="6">A. Chowdhery et al. PaLM: Scaling Language Modeling with Pathways. JMLR, 24(240):1–113, 2023.</li>
+<li value="8">PyTorch Contributors. Getting Started with Distributed Checkpoint (DCP), 2026.</li>
+<li value="9">NVIDIA Corporation. NVIDIA/AIStore, 2026.</li>
+<li value="10">NVIDIA Corporation. NVIDIA/NCCL, 2026.</li>
+<li value="11">DeepSeek-AI. DeepSeek-AI/3FS: A High-Performance Distributed File System for AI Training and Inference Workloads, 2026.</li>
+<li value="12">D. G. Feitelson and L. Rudolph. Gang Scheduling Performance Benefits for Fine-Grain Synchronization. JPDC, 16(4):306–318, 1992.</li>
+<li value="18">Z. Jiang et al. MegaScale: Scaling Large Language Model Training to More Than 10,000 GPUs. NSDI '24, pp. 745–760.</li>
+<li value="22">A. V. Kumar and M. Sivathanu. Quiver: An Informed Storage Cache for Deep Learning. FAST '20, pp. 283–296.</li>
+<li value="23">J. Li et al. Mantle: Efficient Hierarchical Metadata Management for Cloud Object Storage Services. SOSP '25, pp. 928–943.</li>
+<li value="28">Microsoft. Azure Blob Storage, 2026.</li>
+<li value="29">J. Mohan et al. CheckFreq: Frequent, Fine-Grained DNN Checkpointing. FAST '21, pp. 203–216.</li>
+<li value="30">J. Mohan et al. Analyzing and Mitigating Data Stalls in DNN Training. PVLDB, 14(5):771–784, 2021.</li>
+<li value="31">P. Moritz et al. Ray: A Distributed Framework for Emerging AI Applications. OSDI '18, pp. 561–577.</li>
+<li value="32">MosaicML. MosaicML/streaming, 2026.</li>
+<li value="33">D. G. Murray et al. tf.data: A Machine Learning Data Processing Framework. PVLDB, 14(12):2945–2958, 2021.</li>
+<li value="35">NVIDIA. Dist_checkpointing Package — Megatron Core, 2026.</li>
+<li value="36">W. Pace et al. Lance: Efficient Random Access in Columnar Storage through Adaptive Structural Encodings, 2025.</li>
+<li value="37">PyTorch. Getting Started with Fully Sharded Data Parallel (FSDP2), 2026.</li>
+<li value="38">PyTorch. PyTorch Profiler, 2026.</li>
+<li value="39">PyTorch. torch.utils.data, 2026.</li>
+<li value="40">S. Rajbhandari et al. ZeRO: Memory Optimizations Toward Training Trillion Parameter Models. SC '20.</li>
+<li value="42">Safetensors Contributors. safetensors, 2026.</li>
+<li value="43">F. Schmuck and R. Haskin. GPFS: A Shared-Disk File System for Large Computing Clusters. FAST '02.</li>
+<li value="44">P. Schwan et al. Lustre: Building a File System for 1000-Node Clusters. Linux Symposium, 2003.</li>
+<li value="45">P. Shamis et al. UCX: An Open Source Framework for HPC Network APIs and Beyond. HotI '15.</li>
+<li value="46">M. Shoeybi et al. Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism, 2020.</li>
+<li value="47">K. Shvachko et al. The Hadoop Distributed File System. MSST '10, pp. 1–10.</li>
+<li value="49">D. Vohra. Apache Parquet. Practical Hadoop Ecosystem, Apress, 2016.</li>
+<li value="50">B. Wan et al. ByteCheckpoint: A Unified Checkpointing System for Large Foundation Model Development. NSDI '25, pp. 559–578.</li>
+<li value="51">B. Wan et al. Robust LLM Training Infrastructure at ByteDance. SOSP '25, pp. 186–203.</li>
+<li value="52">G. Wang et al. FastPersist: Accelerating Model Checkpointing in Deep Learning. arXiv:2406.13768, 2024.</li>
+<li value="53">WebDataset Contributors. WebDataset, 2026.</li>
+<li value="54">O. Wolfson et al. An Adaptive Data Replication Algorithm. ACM TODS, 22(2):255–314, 1997.</li>
+<li value="58">H. Zhao et al. SiloD: A Co-design of Caching and Scheduling for Deep Learning Clusters. EuroSys '23, pp. 883–898.</li>
+<li value="59">Y. Zhao et al. PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel, 2023.</li>
+</ol>
+</div>
+
+</div>
+
+  </div>
+</article>
+
+        
+          <div id="footer-post-container">
+  <div id="footer-post">
+
+    <div id="nav-footer" style="display: none">
+      <ul>
+         
+          <li><a href="/">Home</a></li>
+         
+          <li><a href="/categories/technology">Technology</a></li>
+         
+          <li><a href="/categories/life">Life</a></li>
+         
+          <li><a href="/archives/">Archives</a></li>
+         
+          <li><a href="/tags/">Tags</a></li>
+         
+          <li><a href="/about">About</a></li>
+        
+      </ul>
+    </div>
+
+    <div id="toc-footer" style="display: none">
+      <ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#abstract"><span class="toc-number">1.</span> <span class="toc-text">摘要</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec1-introduction"><span class="toc-number">2.</span> <span class="toc-text">1. 引言</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec2-background"><span class="toc-number">3.</span> <span class="toc-text">2. 背景与动机</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-1-pipeline"><span class="toc-number">3.1.</span> <span class="toc-text">2.1 预训练数据流水线</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-2-data"><span class="toc-number">3.2.</span> <span class="toc-text">2.2 预训练中的数据</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#sec2-2-1-traces"><span class="toc-number">3.2.1.</span> <span class="toc-text">2.2.1 轨迹数据采集</span></a></li><li class="toc-item toc-level-4"><a class="toc-link" href="#sec2-2-2-datatypes"><span class="toc-number">3.2.2.</span> <span class="toc-text">2.2.2 数据类型与访问特征</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec2-3-challenges"><span class="toc-number">3.3.</span> <span class="toc-text">2.3 新兴存储挑战</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec3-cross-dc"><span class="toc-number">4.</span> <span class="toc-text">3. 跨数据中心伴随评测</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-1-workflow"><span class="toc-number">4.1.</span> <span class="toc-text">3.1 伴随评测工作流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-2-bottlenecks"><span class="toc-number">4.2.</span> <span class="toc-text">3.2 检查点合并瓶颈</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-3-optimization"><span class="toc-number">4.3.</span> <span class="toc-text">3.3 训练感知的 I&#x2F;O 优化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-4-eval"><span class="toc-number">4.4.</span> <span class="toc-text">3.4 评测结果</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec3-5-future"><span class="toc-number">4.5.</span> <span class="toc-text">3.5 未来方向</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec4-init-storm"><span class="toc-number">5.</span> <span class="toc-text">4. 初始化 I&#x2F;O 风暴</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-1-bottleneck"><span class="toc-number">5.1.</span> <span class="toc-text">4.1 同步加载瓶颈</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-2-anatomy"><span class="toc-number">5.2.</span> <span class="toc-text">4.2 I&#x2F;O 风暴解剖</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-3-proactive"><span class="toc-number">5.3.</span> <span class="toc-text">4.3 主动热点预测</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-4-eval"><span class="toc-number">5.4.</span> <span class="toc-text">4.4 评测与讨论</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec4-5-future"><span class="toc-number">5.5.</span> <span class="toc-text">4.5 未来方向</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec5-transform-wall"><span class="toc-number">6.</span> <span class="toc-text">5. 多模态大模型变换墙</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-1-deterministic-loader"><span class="toc-number">6.1.</span> <span class="toc-text">5.1 确定性数据加载器</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-2-stalls"><span class="toc-number">6.2.</span> <span class="toc-text">5.2 变换停顿</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-3-offload"><span class="toc-number">6.3.</span> <span class="toc-text">5.3 存储侧变换卸载</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-4-eval"><span class="toc-number">6.4.</span> <span class="toc-text">5.4 评测结果</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec5-5-future"><span class="toc-number">6.5.</span> <span class="toc-text">5.5 未来方向</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec6-what-if"><span class="toc-number">7.</span> <span class="toc-text">6. 架构替代方案探讨：What If?</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-q1"><span class="toc-number">7.1.</span> <span class="toc-text">Q1：如果用点对点（P2P）分发来加载模型检查点会怎样？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-q2"><span class="toc-number">7.2.</span> <span class="toc-text">Q2：如果部署独立的样本变换集群替代存储侧处理会怎样？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#sec6-q3"><span class="toc-number">7.3.</span> <span class="toc-text">Q3：如果从 HDFS 迁移到专用 AI 原生存储系统会怎样？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec7-related-work"><span class="toc-number">8.</span> <span class="toc-text">7. 相关工作</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#sec8-conclusion"><span class="toc-number">9.</span> <span class="toc-text">8. 结论</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#acknowledgments"><span class="toc-number">10.</span> <span class="toc-text">致谢</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#translator-commentary"><span class="toc-number">11.</span> <span class="toc-text">译后评注：深模块与接缝视角下的大规模预训练数据底座取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#references"><span class="toc-number">12.</span> <span class="toc-text">参考文献（原文编号索引）</span></a></li></ol>
+    </div>
+
+    <div id="share-footer" style="display: none">
+      <ul>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.facebook.com/sharer.php?u=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/"><i class="fab fa-facebook fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://twitter.com/share?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&text=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-twitter fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.linkedin.com/shareArticle?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-linkedin fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://pinterest.com/pin/create/bookmarklet/?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&is_video=false&description=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-pinterest fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" href="mailto:?subject=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）&body=Check out this article: https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/"><i class="fas fa-envelope fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://getpocket.com/save?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-get-pocket fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://reddit.com/submit?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-reddit fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.stumbleupon.com/submit?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-stumbleupon fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://digg.com/submit?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&title=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-digg fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="http://www.tumblr.com/share/link?url=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&name=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）&description=&lt;style&gt;
+body:has(.paper-translation) #header-post #toc .toc-level-2::before,
+body:has(.paper-translation) #toc-footer .toc-level-2::before { display:none; }
+.paper-translation .paper-meta { padding:1rem 1.25rem; background:#F2F1ED; border-left:2px solid #58758A; margin:1.25rem 0 1.75rem; font-size:14px; line-height:1.75; }
+.paper-translation .paper-meta p { margin:.35rem 0; }
+.paper-translation .paper-meta p:first-child { margin-top:0; }
+.paper-translation .paper-meta p:last-child { margin-bottom:0; }
+.paper-translation .paper-figure { margin:2rem 0; }
+.paper-translation .paper-diagram-scroll { max-width:100%; overflow-x:auto; }
+.paper-translation .paper-diagram-scroll img { display:block; width:100%; min-width:960px; max-width:none; height:auto; }
+.paper-translation .paper-diagram-scroll:focus-visible { outline:1px solid #58758A; outline-offset:4px; }
+.paper-translation figcaption { margin-top:.65rem; color:#706B63; font-size:13px; line-height:1.7; }
+.paper-translation .tbl-wrap { max-width:100%; overflow-x:auto; margin:1.5rem 0; }
+article.post .paper-translation .tbl-wrap &gt; table { display:table; width:100%; min-width:640px; max-width:none; border-collapse:collapse; }
+.paper-translation .tbl-caption { font-size:13px; color:#706B63; margin-bottom:.5rem; font-weight:600; }
+.paper-translation .tbl-footnote { font-size:12.5px; color:#706B63; margin-top:.45rem; }
+.paper-translation .paper-formula { margin:1.25rem 0; padding:.85rem 1.2rem; background:#F8F7F4; border:1px solid #E5E2DC; border-radius:4px; font-family:&#39;SF Mono&#39;,&#39;Menlo&#39;,monospace; font-size:14px; text-align:center; overflow-x:auto; }
+.paper-translation .paper-note { padding:1.1rem 1.35rem; background:#F2F1ED; border-left:2px solid #B6A088; margin:1.5rem 0; }
+.paper-translation .paper-note &gt; p:first-child { margin-top:0; }
+.paper-translation .paper-note &gt; p:last-child { margin-bottom:0; }
+.paper-translation .paper-refs { font-size:13px; line-height:1.7; color:#5A5650; }
+.paper-translation .paper-refs ol { padding-left:1.5rem; }
+.paper-translation .paper-refs li { margin:.25rem 0; }
+.paper-translation .paper-toc { margin:1.6rem 0 2.1rem; padding:1rem 1.25rem; background:#FAF7F1; border:1px solid #E5E2DC; border-radius:6px; }
+.paper-translation .paper-toc-title { margin:0 0 .55rem; font-weight:600; color:#3A5468; font-size:.95rem; }
+.paper-translation .paper-toc ol { margin:0; padding-left:1.1rem; columns:2; column-gap:2.2rem; line-height:1.85; }
+.paper-translation .paper-toc li { break-inside:avoid; list-style:none; margin:.25rem 0; font-size:14.5px; }
+@media (max-width:720px) { .paper-translation .paper-toc ol { columns:1; } }
+@media print { .paper-translation .paper-diagram-scroll img { min-width:0; } }
+&lt;/style&gt;
+
+&lt;div class=&#34;post-body paper-translation&#34;&gt;
+
+&lt;div class=&#34;paper-meta&#34;&gt;
+&lt;p&gt;&lt;strong&gt;原文标题：&lt;/strong&gt;&lt;em&gt;Teaching The Old Dog New Tricks: Building Efficient Data Pipelines for Large-Scale LLM Pre-training (Operational Systems)&lt;/em&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;会议与奖项：&lt;/strong&gt;第 20 届 USENIX 操作系统设计与实现研讨会（OSDI &#39;26），Jay Lepreau 最佳论文奖（2026 年 7 月 13–15 日，美国西雅图，论文集第 349–365 页，ISBN 978-1-939133-55-7）&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;作者与机构：&lt;/strong&gt;Luofan Chen&lt;sup&gt;1,2*†&lt;/sup&gt;、Chenhan Wang&lt;sup&gt;1,2*†&lt;/sup&gt;、Weidong Zhang&lt;sup&gt;2‡&lt;/sup&gt;、Jinxin Chi&lt;sup&gt;2&lt;/sup&gt;、Hequan Zhang&lt;sup&gt;2&lt;/sup&gt;、Zanbo Wang&lt;sup&gt;2&lt;/sup&gt;、Chenyuan Wang&lt;sup&gt;2&lt;/sup&gt;、Lishu Luo&lt;sup&gt;2&lt;/sup&gt;、Sijin Wu&lt;sup&gt;2&lt;/sup&gt;、Junqi Hu&lt;sup&gt;2&lt;/sup&gt;、Jun Wang&lt;sup&gt;2&lt;/sup&gt;、Cheng Chen&lt;sup&gt;2&lt;/sup&gt;、Lixin Huang&lt;sup&gt;3&lt;/sup&gt;、Liyang Zhao&lt;sup&gt;3&lt;/sup&gt;、Yong Tian&lt;sup&gt;3&lt;/sup&gt;、Jun Guo&lt;sup&gt;3&lt;/sup&gt;、Youhui Bai&lt;sup&gt;1‡&lt;/sup&gt;、Wencong Xiao&lt;sup&gt;2&lt;/sup&gt;、Kang Chen&lt;sup&gt;4&lt;/sup&gt;、Cheng Li&lt;sup&gt;1,5&lt;/sup&gt;（&lt;sup&gt;1&lt;/sup&gt;中国科学技术大学；&lt;sup&gt;2&lt;/sup&gt;ByteDance Seed；&lt;sup&gt;3&lt;/sup&gt;字节跳动；&lt;sup&gt;4&lt;/sup&gt;清华大学；&lt;sup&gt;5&lt;/sup&gt;合肥综合性国家科学中心人工智能研究院；&lt;sup&gt;*&lt;/sup&gt;共同第一作者，&lt;sup&gt;†&lt;/sup&gt;在 ByteDance Seed 实习期间完成，&lt;sup&gt;‡&lt;/sup&gt;通信作者）&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;官方来源：&lt;/strong&gt;&lt;a href=&#34;https://www.usenix.org/conference/osdi26/presentation/chen-luofan&#34;&gt;USENIX OSDI &#39;26 会议页面&lt;/a&gt; · &lt;a href=&#34;https://www.usenix.org/system/files/osdi26-chen-luofan.pdf&#34;&gt;官方开放获取 PDF（pp. 349–365）&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;翻译说明：&lt;/strong&gt;本文为原文全节完整中文译文，保留全部章节结构、实验数据、统计表格与公式；四张核心架构与机制图基于论文图件与定量数据重绘为语义化矢量 SVG，文末另附独立的&lt;a href=&#34;#translator-commentary&#34;&gt;译后评注&lt;/a&gt;。&lt;/p&gt;
+&lt;/div&gt;"><i class="fab fa-tumblr fa-lg" aria-hidden="true"></i></a></li>
+  <li><a class="icon" target="_blank" rel="noopener" href="https://news.ycombinator.com/submitlink?u=https://duanmeng.github.io/2027/01/02/llm-pretraining-data-pipeline-old-dog/&t=[译] 老树发新芽：为大规模 LLM 预训练构建高效数据流水线（OSDI &#39;26 最佳论文）"><i class="fab fa-hacker-news fa-lg" aria-hidden="true"></i></a></li>
+</ul>
+
+    </div>
+
+    <div id="actions-footer">
+        
+        <a class="icon footer-home" href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+        
+        <a id="menu" class="icon" href="#" onclick="$('#nav-footer').toggle();return false;"><i class="fas fa-bars fa-lg" aria-hidden="true"></i> Menu</a>
+        <a id="toc" class="icon" href="#" onclick="$('#toc-footer').toggle();return false;"><i class="fas fa-list fa-lg" aria-hidden="true"></i> TOC</a>
+        <a id="share" class="icon" href="#" onclick="$('#share-footer').toggle();return false;"><i class="fas fa-share-alt fa-lg" aria-hidden="true"></i> Share</a>
+        <a id="top" style="display:none" class="icon" href="#" onclick="$('html, body').animate({ scrollTop: 0 }, 'fast');"><i class="fas fa-chevron-up fa-lg" aria-hidden="true"></i> Top</a>
+    </div>
+
+  </div>
+</div>
+
+        
+        <footer id="footer">
+  <div class="footer-left">
+    Copyright &copy;
+    
+    
+    2017-2027
+    duanmeng
+  </div>
+  <div class="footer-right">
+    <nav>
+      <ul>
+        <!--
+       --><li><a href="/">Home</a></li><!--
+     --><!--
+       --><li><a href="/categories/technology">Technology</a></li><!--
+     --><!--
+       --><li><a href="/categories/life">Life</a></li><!--
+     --><!--
+       --><li><a href="/archives/">Archives</a></li><!--
+     --><!--
+       --><li><a href="/tags/">Tags</a></li><!--
+     --><!--
+       --><li><a href="/about">About</a></li><!--
+     -->
+      </ul>
+    </nav>
+  </div>
+</footer>
+
+    </div>
+    <!-- styles -->
+
+
+ 
+  <link
+    rel="preload"
+    href="/lib/font-awesome/css/all.min.css"
+    as="style"
+    onload="this.onload=null;this.rel='stylesheet'"
+  />
+  <noscript
+    ><link
+      rel="stylesheet"
+      href="/lib/font-awesome/css/all.min.css"
+  /></noscript>
+
+
+
+  
+    <script defer src="/lib/mermaid/mermaid.min.js"></script>
+  
+  <script type="application/json" id="mermaid-config">{"theme":"base","securityLevel":"strict","fontFamily":"-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif","themeVariables":{"background":"#FAF9F6","primaryColor":"#FAF9F6","primaryBorderColor":"#B6A088","primaryTextColor":"#302E2B","secondaryColor":"#EEE7ED","secondaryBorderColor":"#9A8097","secondaryTextColor":"#302E2B","tertiaryColor":"#E8EFE3","tertiaryBorderColor":"#74896B","tertiaryTextColor":"#302E2B","lineColor":"#B8B1A7","textColor":"#302E2B","mainBkg":"#FAF9F6","nodeBorder":"#B6A088","clusterBkg":"#F2F1ED","clusterBorder":"#B6A088","titleColor":"#302E2B","edgeLabelBackground":"#FAF9F6","actorBkg":"#F2F1ED","actorBorder":"#B6A088","actorTextColor":"#302E2B","actorLineColor":"#B8B1A7","signalColor":"#706B63","signalTextColor":"#302E2B","noteBkgColor":"#F8EED8","noteBorderColor":"#BEA16D","noteTextColor":"#302E2B","labelBoxBkgColor":"#EEE7ED","labelBoxBorderColor":"#9A8097","labelTextColor":"#302E2B","activationBkgColor":"#E8EFE3","activationBorderColor":"#74896B","fontSize":"15px"},"flowchart":{"curve":"linear","padding":16,"nodeSpacing":40,"rankSpacing":48,"useMaxWidth":true},"sequence":{"useMaxWidth":true,"actorMargin":48,"messageMargin":36}}</script>
+  <script defer src="/js/mermaid-init.js"></script>
+
+
+    <!-- jquery -->
+ 
+  
+<script src="/lib/jquery/jquery.min.js"></script>
+
+
+
+
+
+<!-- clipboard -->
+
+   
+    
+<script src="/lib/clipboard/clipboard.min.js"></script>
+
+  
+  <script type="text/javascript">
+  $(function() {
+    // copy-btn HTML
+    var btn = "<span class=\"btn-copy tooltipped tooltipped-sw\" aria-label=\"Copy to clipboard!\">";
+    btn += '<i class="far fa-clone"></i>';
+    btn += '</span>'; 
+    // mount it!
+    $(".highlight table").before(btn);
+    var clip = new ClipboardJS('.btn-copy', {
+      text: function(trigger) {
+        return Array.from(trigger.nextElementSibling.querySelectorAll('.code')).reduce((str,it)=>str+it.innerText+'\n','')
+      }
+    });
+    clip.on('success', function(e) {
+      e.trigger.setAttribute('aria-label', "Copied!");
+      e.clearSelection();
+    })
+  })
+  </script>
+
+
+<script src="/js/main.js"></script>
+
+<!-- search -->
+
+<!-- Google Analytics -->
+
+<!-- Baidu Analytics -->
+
+<!-- Cloudflare Analytics -->
+
+<!-- Umami Analytics -->
+
+<!-- Disqus Comments -->
+
+<!-- utterances Comments -->
+
+</body>
+</html>
